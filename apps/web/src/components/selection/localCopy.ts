@@ -30,33 +30,48 @@ export function canCopyLocally() {
   return !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
 }
 
-/** Thrown when the person cancels the picker or doesn't allow editing the folder. */
+/**
+ * The folder can't be used. `cancelled`: the picker, or the browser's "Let site edit files?"
+ * question, was closed or answered Cancel (Chrome reports both the same way). `denied`: the browser
+ * refused, e.g. file editing is blocked for this site in its settings.
+ */
 export class PermissionNeeded extends Error {
-  constructor() {
+  constructor(readonly reason: 'cancelled' | 'denied' = 'denied') {
     super('Permission needed to copy selected photos')
     this.name = 'PermissionNeeded'
   }
 }
 
+/** The picked folder, and whether the browser already lets us save the copy into it. */
+export interface PickedFolder {
+  dir: DirEntryHandle
+  writable: boolean
+}
+
 /**
- * Opens the browser's folder picker asking to edit the folder. The browser shows its own
- * "allow to edit files" prompt; cancelling or refusing it ends in PermissionNeeded.
+ * Opens the browser's folder picker asking to edit the folder; the browser asks "Let site edit
+ * files?" as part of it. When the folder comes back without that permission, asking again needs a
+ * new click (the picker used up this one), so it's returned with `writable: false` for the dialog
+ * to offer an Allow button, instead of asking here and being refused.
  */
-export async function pickOriginalsFolder(): Promise<DirEntryHandle> {
+export async function pickOriginalsFolder(): Promise<PickedFolder> {
   let dir: DirEntryHandle
   try {
     dir = await (window as WithPicker).showDirectoryPicker!({ mode: 'readwrite' })
   } catch (e) {
     const name = (e as Error).name
-    if (name === 'AbortError' || name === 'NotAllowedError' || name === 'SecurityError') throw new PermissionNeeded()
+    if (name === 'AbortError') throw new PermissionNeeded('cancelled')
+    if (name === 'NotAllowedError' || name === 'SecurityError') throw new PermissionNeeded('denied')
     throw e
   }
-  // Some browsers grant read first; ask for write explicitly when it isn't granted yet.
-  if (dir.queryPermission && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') {
-    const state = await dir.requestPermission?.({ mode: 'readwrite' }).catch(() => 'denied' as const)
-    if (state !== 'granted') throw new PermissionNeeded()
-  }
-  return dir
+  const state = dir.queryPermission ? await dir.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt' as const) : 'granted'
+  return { dir, writable: state === 'granted' }
+}
+
+/** From a click: asks the browser to let us save into the picked folder. True once allowed. */
+export async function allowSaving(dir: DirEntryHandle): Promise<boolean> {
+  if (!dir.requestPermission) return true
+  return (await dir.requestPermission({ mode: 'readwrite' }).catch(() => 'denied' as const)) === 'granted'
 }
 
 // ---------------------------------------------------------------- scanning and matching

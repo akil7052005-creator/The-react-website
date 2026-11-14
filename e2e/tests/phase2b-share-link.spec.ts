@@ -151,6 +151,8 @@ test('studio: Download Selected — permission refused, local copy of the exact 
   const dialog = page.getByRole('dialog', { name: 'Get selected files' })
   await expect(dialog.getByTestId('select-original-folder')).toContainText('Copy from my computer')
   await expect(dialog.getByText('Pick the top folder. We look inside every subfolder.')).toBeVisible()
+  // Before the browser's own question: click "Edit files", and don't pick the whole Desktop.
+  await expect(dialog.getByTestId('edit-files-hint')).toContainText('click Edit files')
   // Originals are never online: no cloud download.
   await expect(dialog.getByText(/Download from cloud/)).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -161,6 +163,8 @@ test('studio: Download Selected — permission refused, local copy of the exact 
   await page.getByTestId('download-selected').click()
   await page.getByTestId('select-original-folder').click()
   await expect(page.getByText('Permission needed to copy selected photos')).toBeVisible()
+  // …with what to do next.
+  await expect(page.getByText(/Site settings → File editing → Allow/)).toBeVisible()
 
   // Allowed: the pick is found in Haldi and copied into "Selected - …/Haldi".
   await page.evaluate(() => ((window as unknown as { __fsMode: string }).__fsMode = 'allow'))

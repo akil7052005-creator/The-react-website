@@ -318,6 +318,23 @@
   color: var(--text-muted);
   font-size: 13px;
 }
+/* "Click Edit files when the browser asks": before the browser's own permission question. */
+.dl-hint {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--info-bg);
+  color: var(--info);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.dl-hint .bi {
+  margin-top: 1px;
+  flex: none;
+}
 .dl-progress,
 .dl-summary {
   display: grid;

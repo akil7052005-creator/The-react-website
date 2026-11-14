@@ -6,6 +6,7 @@ import { api } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { Modal } from '../Modal'
 import {
+  allowSaving,
   canCopyLocally,
   copyFolderName,
   copyMatches,
@@ -17,18 +18,26 @@ import {
   pickOriginalsFolder,
   saveText,
   scanFolder,
+  type DirEntryHandle,
   type SelectedPhoto,
 } from './localCopy'
 import { refreshSelection } from './selectionUi'
 
 type Step =
   | { at: 'choose' }
+  /** A folder was picked, but the browser still needs an OK (from a click) to save into it. */
+  | { at: 'allow'; dir: DirEntryHandle }
   | { at: 'scanning'; found: number }
   | { at: 'matching'; done: number; total: number }
   | { at: 'copying'; done: number; total: number }
   | { at: 'copied'; copied: number; missing: SelectedPhoto[]; folder: string }
 
 const PERMISSION_MSG = 'Permission needed to copy selected photos'
+/** What to do next, under the message: the picker or "Let site edit files?" was cancelled. */
+const HOW_TO_ALLOW = 'Click “Copy from my computer” again, pick the shoot’s folder and click “Edit files” when the browser asks. That only lets us save the new “Selected” folder there; your originals are never changed.'
+/** …or the browser refused outright (file editing blocked for this site). */
+const HOW_TO_UNBLOCK =
+  'Click “Edit files” when the browser asks. If it doesn’t ask, file editing is blocked for this site: click the icon to the left of the web address → Site settings → File editing → Allow, then try again.'
 
 /** The client's picks, with what was recorded about each original when it was uploaded. */
 async function selectedPhotos(selection: SelectionDto, folders: SelectionFolderDto[]): Promise<SelectedPhoto[]> {
@@ -81,17 +90,61 @@ export function DownloadSelectedModal({
     refreshSelection(qc, selection.id)
   }
 
+  /** The browser didn't let us use the folder: say why and what to do. */
+  const permissionError = (e: unknown) => {
+    const name = (e as Error).name
+    if (e instanceof PermissionNeeded || name === 'NotAllowedError' || name === 'SecurityError') {
+      const cancelled = e instanceof PermissionNeeded && e.reason === 'cancelled'
+      toast.error(PERMISSION_MSG, { description: cancelled ? HOW_TO_ALLOW : HOW_TO_UNBLOCK, duration: 12_000 })
+    } else {
+      toastError(e)
+    }
+  }
+
+  /**
+   * The browser's folder picker or permission question is open. A second (double) click meanwhile
+   * is ignored: the browser would refuse it ("File picker already active") and we'd wrongly say
+   * permission is needed.
+   */
+  const asking = useRef(false)
+
   const copyLocal = async () => {
+    if (asking.current) return
+    asking.current = true
     stop.current = { cancelled: false }
-    let root
+    let picked
     try {
       // Straight from the click: the browser shows its own folder picker and edit prompt.
-      root = await pickOriginalsFolder()
+      picked = await pickOriginalsFolder()
     } catch (e) {
-      if (e instanceof PermissionNeeded) toast.error(PERMISSION_MSG)
-      else toastError(e)
+      permissionError(e)
+      return
+    } finally {
+      asking.current = false
+    }
+    if (picked.writable) await copyFrom(picked.dir)
+    else setStep({ at: 'allow', dir: picked.dir })
+  }
+
+  /** "Allow saving here": a fresh click, so the browser can ask for the edit permission. */
+  const allowAndCopy = async (dir: DirEntryHandle) => {
+    if (asking.current) return
+    asking.current = true
+    let allowed
+    try {
+      allowed = await allowSaving(dir)
+    } finally {
+      asking.current = false
+    }
+    if (allowed) {
+      await copyFrom(dir)
       return
     }
+    permissionError(new PermissionNeeded('denied'))
+    setStep({ at: 'choose' })
+  }
+
+  const copyFrom = async (root: DirEntryHandle) => {
     try {
       setStep({ at: 'scanning', found: 0 })
       const selected = await selectedPhotos(selection, folders)
@@ -113,8 +166,7 @@ export function DownloadSelectedModal({
       setStep({ at: 'copied', copied, missing: [...missing, ...failed], folder })
       if (copied > 0) await markDownloaded()
     } catch (e) {
-      if ((e as Error).name === 'NotAllowedError' || (e as Error).name === 'SecurityError') toast.error(PERMISSION_MSG)
-      else toastError(e)
+      permissionError(e)
       setStep({ at: 'choose' })
     }
   }
@@ -154,6 +206,13 @@ export function DownloadSelectedModal({
                 </span>
               </button>
               <p className="dl-fine">The exact originals are copied into a new “Selected - …” folder inside it. Your originals are never moved or changed.</p>
+              <p className="dl-hint" data-testid="edit-files-hint">
+                <i className="bi bi-shield-check" aria-hidden="true" />
+                <span>
+                  When your browser asks to let Wedmanage edit files, click <strong>Edit files</strong>. Pick the shoot’s own folder, not the whole Desktop, Documents or
+                  Downloads folder (the browser doesn’t allow those).
+                </span>
+              </p>
             </>
           ) : (
             <>
@@ -172,6 +231,25 @@ export function DownloadSelectedModal({
           <p className="dl-count">
             {selection.pickedCount} selected {selection.pickedCount === 1 ? 'photo' : 'photos'}
           </p>
+        </div>
+      )}
+
+      {step.at === 'allow' && (
+        <div className="dl-choices" data-testid="allow-saving-step">
+          <p className="dl-sub">
+            Your browser needs your OK to save the copy in “<strong>{step.dir.name}</strong>”.
+          </p>
+          <button type="button" className="dl-choice primary" onClick={() => void allowAndCopy(step.dir)} data-testid="allow-saving">
+            <i className="bi bi-unlock" aria-hidden="true" />
+            <span>
+              <strong>Allow saving here</strong>
+              <small>Then click “Edit files” when the browser asks</small>
+            </span>
+          </button>
+          <p className="dl-fine">Only the new “Selected - …” folder is written. Your originals are never moved or changed.</p>
+          <button type="button" className="dl-text-btn" onClick={() => setStep({ at: 'choose' })}>
+            Choose another folder
+          </button>
         </div>
       )}
 
