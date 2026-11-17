@@ -203,6 +203,12 @@ export class S3StorageService extends StorageService {
         endpoint: c.S3_ENDPOINT || undefined,
         forcePathStyle: c.S3_FORCE_PATH_STYLE,
         credentials: { accessKeyId: c.S3_ACCESS_KEY_ID!, secretAccessKey: c.S3_SECRET_ACCESS_KEY! },
+        // Checksums only where the API requires them. By default the SDK (3.729+) puts the CRC32
+        // of an empty body into every presigned PUT link (x-amz-checksum-crc32=AAAAAA==), so the
+        // bucket refuses the browser's real photo: every upload failed. R2 and other S3-compatible
+        // stores also don't support all of the SDK's default checksums.
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
       })
   }
 

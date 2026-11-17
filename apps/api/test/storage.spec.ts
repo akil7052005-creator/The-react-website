@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { Readable } from 'stream'
 import { resetConfigCache } from '../src/config'
-import { createStorage, LocalStorageService, S3StorageService } from '../src/infra/storage.service'
+import { createStorage, LocalStorageService, previewKey, S3StorageService } from '../src/infra/storage.service'
 
 const read = async (stream: Readable) => {
   const chunks: Buffer[] = []
@@ -92,6 +92,21 @@ describe('storage', () => {
     it('refuses keys that escape the upload folder', async () => {
       await expect(new LocalStorageService().open('../../etc/passwd')).rejects.toThrow('Invalid storage key')
     })
+  })
+
+  it('signed upload links carry no checksum, so the bucket accepts the browser’s photo', async () => {
+    // A real S3 client, as in production (fake account and keys: signing is local, nothing is sent).
+    setEnv({ S3_BUCKET: 'weddyzone-uploads', S3_ACCESS_KEY_ID: 'key', S3_SECRET_ACCESS_KEY: 'secret', S3_ENDPOINT: 'https://acct.r2.cloudflarestorage.com' })
+    const key = previewKey('3f2b8c1e-5d4a-4e7b-9c1d-2a6f8e0b4c3d', '7a1e9d2c-4b3f-4a8e-b6c5-1d0f2e3a4b5c', 'webp')
+    const signed = await new S3StorageService().signPut(key, 'image/webp', 12345)
+    const url = new URL(signed.url)
+    const params = [...url.searchParams.keys()].map((k) => k.toLowerCase())
+    // The SDK's default put the CRC32 of an *empty* body here: every real upload was refused.
+    expect(params.filter((k) => k.includes('checksum'))).toEqual([])
+    // Size and type are still part of the signature: the bucket refuses any other file.
+    expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host')
+    expect(url.host).toBe('weddyzone-uploads.acct.r2.cloudflarestorage.com')
+    expect(signed.headers).toEqual({ 'Content-Type': 'image/webp' })
   })
 
   it('uses the bucket when S3_BUCKET is set, local disk otherwise', () => {
