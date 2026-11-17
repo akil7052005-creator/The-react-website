@@ -124,14 +124,11 @@ test('studio: upload folders, block a duplicate, set a PIN, share', async ({ pag
   await expect(page.getByTestId('event-info')).toContainText('2 Folders')
   await expect(page.getByTestId('event-info')).toContainText('3 Images')
 
-  // The same folder again is blocked.
+  // The same folder again: its photo is already there, so nothing is uploaded twice.
   chooser = page.waitForEvent('filechooser')
   await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
   await (await chooser).setFiles(haldi)
-  // The duplicate is refused with a message naming the folder.
-  const refused = page.locator('[data-sonner-toast]', { hasText: 'A folder with this name already exists' }).first()
-  await expect(refused).toBeVisible()
-  await expect(refused).toContainText('Haldi')
+  await expect(page.locator('[data-sonner-toast]', { hasText: 'The photo in Haldi is already uploaded' }).first()).toBeVisible()
   await expect(dialog.getByText('Albums (0)')).toBeVisible()
   await expect(dialog.getByTestId('start-upload')).toBeDisabled()
   await dialog.getByRole('button', { name: 'Cancel' }).click()

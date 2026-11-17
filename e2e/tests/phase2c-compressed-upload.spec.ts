@@ -288,7 +288,64 @@ test('a dropped connection pauses and resumes; a closed tab resumes with no dupl
   expect(new Set(photos.map((p) => p.originalName)).size).toBe(12)
 })
 
-test("the album takes the picked folder's exact long name, studio side and customer side; a duplicate is refused", async ({ page, browser }) => {
+test('storage refusing every photo: stops early with a clear message; picking the folder again later fills the same folders, nothing twice', async ({ page }) => {
+  test.setTimeout(180_000)
+  await login(page)
+  const ev: { id: string } = await (await page.request.post('/api/v1/selections/details', { data: { customerName: `Nila ${tag}`, customerPhone: '98450 55673', eventName: `Nila ${tag} Engagement`, quota: 5 } })).json()
+  const root = join(dir, `Engagement${tag}`)
+  for (const album of ['Ring', 'Stage']) {
+    mkdirSync(join(root, album), { recursive: true })
+    for (let i = 1; i <= 8; i++) writeFileSync(join(root, album, `IMG_${album}_${i}.JPG`), await noisy(900, 600, 80 + i))
+  }
+  // Storage refuses every upload, the way a bucket without this site in its CORS rule does: the
+  // browser only sees a network error.
+  let signs = 0
+  page.on('request', (r) => r.url().includes('/uploads/sign') && signs++)
+  const blocked = '**/api/v1/uploads/local/**'
+  await page.route(blocked, (route) => (route.request().method() === 'PUT' ? route.abort('failed') : route.continue()))
+  await page.goto(`/photo-selection/${ev.id}`)
+  let chooser = page.waitForEvent('filechooser')
+  await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
+  await (await chooser).setFiles(root)
+  await page.getByTestId('start-upload').click()
+
+  // Stopped after 5 photos in a row, with what to do, instead of trying all 16 for minutes.
+  const stopped = page.getByTestId('upload-stopped')
+  await expect(stopped).toContainText('Photos aren’t getting through, so the upload stopped', { timeout: 120_000 })
+  await expect(stopped).toContainText('click “Retry failed” to carry on')
+  await expect(page.getByTestId('start-upload')).toHaveText(/Retry failed/)
+  expect(signs).toBeLessThan(16)
+  // The event folders were made, with no photos in them yet.
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByTestId('event-info')).toContainText('2 Folders')
+  await expect(page.getByTestId('event-info')).toContainText('0 Images')
+
+  // Later, storage works again and the studio simply picks the same folder: it isn't refused, the
+  // photos go into the folders already there.
+  await page.unroute(blocked)
+  chooser = page.waitForEvent('filechooser')
+  await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
+  await (await chooser).setFiles(root)
+  const dialog = page.getByRole('dialog', { name: 'Select Folders to Upload' })
+  await expect(dialog.getByText('Albums (2)')).toBeVisible()
+  await expect(dialog.getByTestId('adds-to-existing')).toHaveText(['Adds to existing folder', 'Adds to existing folder'])
+  await dialog.getByTestId('start-upload').click()
+  await expect(page.getByText('16 photos uploaded')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByTestId('event-info')).toContainText('2 Folders')
+  await expect(page.getByTestId('event-info')).toContainText('16 Images')
+
+  // And once more: everything is there, nothing is added.
+  chooser = page.waitForEvent('filechooser')
+  await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
+  await (await chooser).setFiles(root)
+  await expect(page.getByText('All 8 photos in Ring are already uploaded')).toBeVisible()
+  await expect(page.getByText('All 8 photos in Stage are already uploaded')).toBeVisible()
+  await expect(dialog.getByText('Albums (0)')).toBeVisible()
+  const photos: unknown[] = await (await page.request.get(`/api/v1/selections/${ev.id}/photos`)).json()
+  expect(photos).toHaveLength(16)
+})
+
+test("the album takes the picked folder's exact long name, studio side and customer side; picking it again uploads nothing twice", async ({ page, browser }) => {
   const album = 'Haldi Ceremony – Bride Side (Cam 1) – 25 Nov 2026 Morning Session'
   await login(page)
   const ev: { id: string; code: string; publicToken: string } = await (
@@ -312,11 +369,11 @@ test("the album takes the picked folder's exact long name, studio side and custo
   await expect(card).toHaveText(album)
   await expect(card).toHaveAttribute('title', album)
 
-  // Picking the same folder again: refused with a message, not skipped silently.
+  // Picking the same folder again: says it's already uploaded (not skipped silently, not uploaded twice).
   const again = page.waitForEvent('filechooser')
   await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
   await (await again).setFiles(picked)
-  await expect(page.getByText('A folder with this name already exists')).toBeVisible()
+  await expect(page.getByText(`The photo in ${album} is already uploaded`)).toBeVisible()
 
   // Customer: the album card shows the same name (cut with "…" if needed, full name in the tooltip).
   const customer = await (await browser.newContext()).newPage()

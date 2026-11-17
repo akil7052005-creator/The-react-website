@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UploadFoldersModal } from './UploadFoldersModal'
 
@@ -71,6 +72,57 @@ describe('UploadFoldersModal: remove before uploading', () => {
     renderModal()
     fireEvent.click(await screen.findByRole('button', { name: 'Clear all' }))
     expect(within(screen.getByTestId('selected-folders')).queryByText('Reception')).not.toBeInTheDocument()
+    expect(screen.getByTestId('start-upload')).toBeDisabled()
+  })
+})
+
+describe('UploadFoldersModal: a folder already in the event (e.g. an upload that failed part way)', () => {
+  const haldi = { id: 'f1', name: 'Haldi', position: 0, photoCount: 1, pickedCount: 0, videoCount: 0, type: 'photo' as const }
+
+  /** The event has Haldi with a.jpg; `uploaded` lists the photos the API returns for it. */
+  function pickInto(uploaded: { originalName: string; relativePath: string; originalSize: number }[], files: File[]) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).includes('/photos') ? uploaded.map((p, i) => ({ id: `p${i}`, folderId: 'f1', pickedBy: [], ...p })) : limits
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }),
+    )
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <UploadFoldersModal open onClose={() => {}} selectionId="s1" folders={[haldi]} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.change(screen.getByTestId('folder-input'), { target: { files } })
+  }
+
+  it('is added, not refused: only the photos not uploaded yet, marked as going into the existing folder', async () => {
+    pickInto([{ originalName: 'a.jpg', relativePath: 'Wedding/Haldi/a.jpg', originalSize: 2048 }], [
+      photo('Wedding/Haldi/a.jpg'),
+      photo('Wedding/Haldi/b.jpg'),
+      photo('Wedding/Reception/c.jpg'),
+    ])
+    const box = screen.getByTestId('selected-folders')
+    const row = (await within(box).findByLabelText(/^Haldi, 1 photos/)) as HTMLElement
+    expect(within(row).getByTestId('adds-to-existing')).toHaveTextContent('1 already uploaded')
+    expect(within(box).getByLabelText(/^Reception, 1 photos/)).toBeInTheDocument()
+    expect(screen.getByTestId('start-upload')).toBeEnabled()
+  })
+
+  it('an empty folder left by a failed upload takes all the photos again', async () => {
+    pickInto([], [photo('Haldi/a.jpg'), photo('Haldi/b.jpg')])
+    const row = (await within(screen.getByTestId('selected-folders')).findByLabelText(/^Haldi, 2 photos/)) as HTMLElement
+    expect(within(row).getByTestId('adds-to-existing')).toHaveTextContent('Adds to existing folder')
+  })
+
+  it('everything already uploaded: says so and adds nothing', async () => {
+    const info = vi.spyOn(toast, 'info')
+    pickInto([{ originalName: 'a.jpg', relativePath: 'Haldi/a.jpg', originalSize: 2048 }], [photo('Haldi/a.jpg')])
+    await vi.waitFor(() => expect(info).toHaveBeenCalledWith('The photo in Haldi is already uploaded', expect.anything()))
+    expect(screen.getByText('Albums (0)')).toBeInTheDocument()
     expect(screen.getByTestId('start-upload')).toBeDisabled()
   })
 })

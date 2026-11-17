@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { folderPathOf, groupInputFiles, isRaw, mediaOf, newPhotosFor, PHOTO_ACCEPT, rejectReason, scanInputFiles, targetsOf, toRow } from './folderUpload'
+import { folderPathOf, groupInputFiles, isRaw, mediaOf, newPhotosFor, PHOTO_ACCEPT, rejectReason, scanInputFiles, splitUploaded, targetsOf, toRow } from './folderUpload'
 
 const file = (name: string, path?: string) => ({ name, size: 10, type: '', webkitRelativePath: path ?? '' }) as unknown as File
 
@@ -24,13 +24,40 @@ describe('folder rows', () => {
     expect(r.files).toHaveLength(2)
   })
 
-  it('blocks a folder already listed or already in the event (any case), and empty ones', () => {
+  it('blocks a folder already in the list (any case), one named like a video folder, and empty ones', () => {
     const r = toRow({ name: 'Pictures', files: [file('a.jpg')] }, 'k')
-    const dup = { message: 'A folder with this name already exists', name: 'Pictures' }
-    expect(rejectReason(r, ['pictures'], [])).toEqual(dup)
-    expect(rejectReason(r, [], ['PICTURES'])).toEqual(dup)
+    expect(rejectReason(r, ['pictures'], [])).toEqual({ message: 'This folder is already in the list', name: 'Pictures' })
+    expect(rejectReason(r, [], ['PICTURES'])).toEqual({ message: 'A video folder with this name already exists', name: 'Pictures' })
     expect(rejectReason(r, ['Haldi'], ['Wedding'])).toBeNull()
     expect(rejectReason(toRow({ name: 'Docs', files: [file('a.pdf')] }, 'k'), [], [])).toEqual({ message: 'This folder has no photos', name: 'Docs' })
+  })
+})
+
+describe('splitUploaded: a folder already in the event gets only its missing photos', () => {
+  const pic = (path: string, size = 10) => ({ ...file(path.split('/').pop()!, path), size }) as unknown as File
+  const files = [pic('Haldi/IMG_1.jpg'), pic('Haldi/IMG_2.jpg'), pic('Haldi/Cam2/IMG_1.jpg'), pic('Haldi/IMG_3.jpg', 99)]
+
+  it('nothing uploaded yet (an earlier upload that failed): every photo goes', () => {
+    expect(splitUploaded(files, [])).toEqual({ fresh: files, already: 0 })
+  })
+
+  it('skips photos already there by path and size, any case; the rest go', () => {
+    const r = splitUploaded(files, [
+      { originalName: 'img_1.JPG', relativePath: 'haldi/IMG_1.jpg', originalSize: 10 },
+      { originalName: 'IMG_3.jpg', relativePath: 'Haldi/IMG_3.jpg', originalSize: 50 }, // a different file with that name
+    ])
+    expect(r.already).toBe(1)
+    expect(r.fresh.map((f) => (f as File & { webkitRelativePath: string }).webkitRelativePath)).toEqual(['Haldi/IMG_2.jpg', 'Haldi/Cam2/IMG_1.jpg', 'Haldi/IMG_3.jpg'])
+  })
+
+  it('the same folder picked from one level up (or down) still matches', () => {
+    expect(splitUploaded([pic('Wedding/Haldi/IMG_2.jpg')], [{ originalName: 'IMG_2.jpg', relativePath: 'Haldi/IMG_2.jpg', originalSize: 10 }]).already).toBe(1)
+    expect(splitUploaded([pic('Haldi/IMG_2.jpg')], [{ originalName: 'IMG_2.jpg', relativePath: 'Wedding/Haldi/IMG_2.jpg', originalSize: 10 }]).already).toBe(1)
+  })
+
+  it('photos added with Upload Photos (name only, no path) match by name and size', () => {
+    expect(splitUploaded([pic('Haldi/IMG_2.jpg')], [{ originalName: 'IMG_2.jpg', relativePath: null, originalSize: 10 }]).already).toBe(1)
+    expect(splitUploaded([pic('Haldi/IMG_2.jpg')], [{ originalName: 'IMG_2.jpg', relativePath: null, originalSize: 11 }]).already).toBe(0)
   })
 })
 

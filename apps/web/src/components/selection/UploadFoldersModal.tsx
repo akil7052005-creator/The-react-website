@@ -1,5 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ONLINE_BYTES_PER_PHOTO, type SelectionFolderDto, type UploadCompleteDto, type UploadLimitsDto, type UploadSign, type UploadSignDto } from '@weddyzone/shared'
+import {
+  ONLINE_BYTES_PER_PHOTO,
+  type SelectionFolderDto,
+  type StudioSelectionPhotoDto,
+  type UploadCompleteDto,
+  type UploadLimitsDto,
+  type UploadSign,
+  type UploadSignDto,
+} from '@weddyzone/shared'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -7,7 +15,7 @@ import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 import { Modal } from '../Modal'
 import { Spinner } from '../ui'
-import { newPhotosFor, rejectReason, relativePathOf, scanInputFiles, targetsOf, toRow, type FolderRow, type PickedFolder, type SkippedFile } from './folderUpload'
+import { newPhotosFor, rejectReason, relativePathOf, scanInputFiles, splitUploaded, targetsOf, toRow, type FolderRow, type PickedFolder, type SkippedFile } from './folderUpload'
 import { refreshSelection } from './selectionUi'
 import { copiesOf, stopCopyPool, uploadConcurrency } from './upload/copyPool'
 import { etaLabel, UploadQueue, type ItemResult, type QueueItem, type QueueProgress } from './upload/uploadQueue'
@@ -128,18 +136,49 @@ export function UploadFoldersModal({
 
   useEffect(() => () => stopCopyPool(), [])
 
-  const addFolders = (picked: PickedFolder[], resume: SavedUpload | null) => {
+  /**
+   * Adds picked folders to the list. A folder the event already has (an earlier upload, maybe one
+   * that failed part way) is added too: its photos go into that folder, and the ones already in it
+   * are left out, so nothing is uploaded twice.
+   */
+  const addFolders = async (picked: PickedFolder[]) => {
     const limits = limitsQ.data
+    const isPhotoFolder = (f: SelectionFolderDto) => (f.type ?? 'photo') === 'photo'
+    /** The event's photo folder with this name (any case), if there is one. */
+    const inEvent = (name: string) => folders.find((f) => isPhotoFolder(f) && f.name.trim().toLowerCase() === name.trim().toLowerCase())
+    const videoFolders = folders.filter((f) => !isPhotoFolder(f)).map((f) => f.name)
+    const candidates = picked.map((p) => toRow(p, `f${++keySeq.current}`))
+    // The event's photos, only when a picked folder is already there. If they can't be loaded, the
+    // server still skips any photo that is already uploaded.
+    const uploaded = candidates.some((r) => inEvent(r.name))
+      ? await api.get<StudioSelectionPhotoDto[]>(`/selections/${selectionId}/photos`).catch(() => [])
+      : []
+    const ready: FolderRow[] = []
+    for (const row of candidates) {
+      const there = inEvent(row.name)
+      if (!there || !row.files.length) {
+        ready.push(row)
+        continue
+      }
+      const { fresh, already } = splitUploaded(
+        row.files,
+        uploaded.filter((p) => p.folderId === there.id),
+      )
+      if (!fresh.length) {
+        toast.info(already === 1 ? `The photo in ${row.name} is already uploaded` : `All ${already.toLocaleString('en-IN')} photos in ${row.name} are already uploaded`, {
+          id: `uploaded-${row.name}`,
+        })
+        continue
+      }
+      ready.push({ ...row, files: fresh, images: fresh.length, existing: { id: there.id, uploaded: already } })
+    }
     setRows((current) => {
       const next = [...current]
-      for (const p of picked) {
-        const row = toRow(p, `f${++keySeq.current}`)
-        // Resuming: the folders from the first attempt already exist in the event, and that's fine.
-        const existing = resume ? folders.filter((f) => !resume.folders.includes(f.name)).map((f) => f.name) : folders.map((f) => f.name)
+      for (const row of ready) {
         const reason = rejectReason(
           row,
           next.map((r) => r.name),
-          existing,
+          videoFolders,
         )
         if (reason) {
           toast.error(reason.message, { id: `reject-${row.name}`, description: reason.name })
@@ -308,6 +347,8 @@ export function UploadFoldersModal({
     if (outcome.stopped) {
       const upgrade = outcome.stopped.code === 'PLAN_LIMIT'
       setStopped({ message: outcome.stopped.message, upgrade })
+      // Trying again carries on: the photos already uploaded are skipped.
+      setResuming({ ...writer.state, updatedAt: Date.now() })
       return
     }
     // Files that aren't photos (notes, .xmp sidecars…) are ignored quietly; only photos that couldn't go up are listed.
@@ -374,7 +415,7 @@ export function UploadFoldersModal({
         onChange={(e) => {
           if (e.target.files?.length) {
             const { folders: picked } = scanInputFiles(e.target.files)
-            if (picked.length) addFolders(picked, resuming)
+            if (picked.length) void addFolders(picked)
             else toast.error('No photos to upload', { description: 'Empty folders, hidden files and “Selected - …” folders are skipped.' })
           }
           e.target.value = ''
@@ -524,6 +565,11 @@ export function UploadFoldersModal({
                     {r.name}
                   </strong>
                   <span className="uf-count">{r.files.length.toLocaleString('en-IN')} photos</span>
+                  {r.existing && (
+                    <span className="uf-existing" data-testid="adds-to-existing" title="This folder is already in the event: these photos are added to it">
+                      {r.existing.uploaded ? `${r.existing.uploaded.toLocaleString('en-IN')} already uploaded` : 'Adds to existing folder'}
+                    </span>
+                  )}
                   {p ? (
                     <span className={`uf-progress-text${p.done === r.files.length ? ' ok' : ''}`}>
                       {p.done === r.files.length ? <i className="bi bi-check-circle-fill" /> : null} {p.done}/{r.files.length}
@@ -578,7 +624,7 @@ export function UploadFoldersModal({
           </p>
         )}
         <p className="uf-hint">
-          <i className="bi bi-info-circle" /> Each subfolder becomes an album. Duplicate folder names and already existing folders will be automatically prevented.
+          <i className="bi bi-info-circle" /> Each subfolder becomes an album. Picking a folder that’s already in this event adds only the photos not uploaded yet, so nothing is uploaded twice.
         </p>
         <p className="uf-hint uf-mode" data-testid="upload-mode">
           <i className="bi bi-shield-lock" /> {ORIGINALS_REMINDER}

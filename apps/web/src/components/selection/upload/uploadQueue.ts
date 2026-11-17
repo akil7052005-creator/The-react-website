@@ -10,6 +10,15 @@ import { Undecodable } from './copies'
 /** Waits before the 1st, 2nd and 3rd retry of a failed upload. */
 export const PUT_RETRY_DELAYS_MS = [1000, 3000, 9000]
 
+/**
+ * This many photos in a row that couldn't reach the server or storage at all (while the browser
+ * says it's online) stop the upload with UNREACHABLE_MESSAGE, instead of trying every photo for
+ * minutes while nothing gets through.
+ */
+export const STOP_AFTER_UNREACHABLE = 5
+export const UNREACHABLE_MESSAGE =
+  'Photos aren’t getting through, so the upload stopped. Check your internet connection, then click “Retry failed” to carry on: photos already uploaded are skipped. If it keeps happening, contact Wedmanage support.'
+
 export interface QueueItem {
   /** fileKey (path|size|lastModified): the resume store's id for the file. */
   key: string
@@ -104,6 +113,8 @@ export class UploadQueue {
   private stopped: StopUpload | null = null
   private gate: { promise: Promise<void>; open: () => void } | null = null
   private offline = false
+  /** Photos in a row that failed with a network error (reset by one that uploads). */
+  private unreachable = 0
   private readonly started: number
   private progress: QueueProgress
   private readonly sleep: (ms: number) => Promise<void>
@@ -282,7 +293,9 @@ export class UploadQueue {
       if (this.cancelled || this.stopped || this.next >= this.o.items.length) return
       const item = this.o.items[this.next++]
       try {
-        this.finish(await this.one(item))
+        const r = await this.one(item)
+        if (r.outcome === 'uploaded') this.unreachable = 0
+        this.finish(r)
       } catch (e) {
         if (e instanceof StopUpload) {
           if (e.message !== 'cancelled') this.stopped ??= e
@@ -290,6 +303,8 @@ export class UploadQueue {
         }
         const err = e as HttpLike
         this.finish({ key: item.key, outcome: 'failed', error: err.fields?.file ?? err.message ?? 'Upload failed' })
+        // Nothing reaches the server or storage (blocked, or the connection only looks online).
+        if (statusOf(e) === 0 && ++this.unreachable >= STOP_AFTER_UNREACHABLE) this.stopped ??= new StopUpload(UNREACHABLE_MESSAGE, 'UNREACHABLE')
       }
     }
   }

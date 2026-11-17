@@ -37,6 +37,11 @@ export interface FolderRow extends PickedFolder {
   videos: number
   /** "Photo", or "Video" when it holds only videos. */
   label: 'Photo' | 'Video'
+  /**
+   * The event already has a photo folder with this name (an earlier upload, maybe one that failed
+   * part way): the photos go into it, and `uploaded` photos already in it were left out.
+   */
+  existing?: { id: string; uploaded: number }
 }
 
 /** Keeps only photos and labels the folder. */
@@ -59,15 +64,54 @@ export function targetsOf(row: Pick<FolderRow, 'name' | 'images' | 'videos'>): {
 }
 
 /**
- * Why a picked folder can't be added, or null when it can: a folder it would create is already in
- * the list or already exists in this event (same name, any case), or it holds no photos.
+ * Why a picked folder can't be added, or null when it can: a folder with its name is already in the
+ * list, the event has a video folder with that name (photos can't go there), or it holds no photos.
+ * A photo folder of the same name already in the event is fine: the photos are added to it.
  */
-export function rejectReason(row: FolderRow, listed: string[], existing: string[]): { message: string; name: string } | null {
+export function rejectReason(row: FolderRow, listed: string[], videoFolders: string[]): { message: string; name: string } | null {
   const names = [row.name, ...targetsOf(row).map((t) => t.name)]
-  const taken = names.find((n) => listed.some((l) => same(l, n)) || existing.some((e) => same(e, n)))
-  if (taken) return { message: 'A folder with this name already exists', name: taken }
+  const inList = names.find((n) => listed.some((l) => same(l, n)))
+  if (inList) return { message: 'This folder is already in the list', name: inList }
+  const video = names.find((n) => videoFolders.some((v) => same(v, n)))
+  if (video) return { message: 'A video folder with this name already exists', name: video }
   if (row.files.length === 0) return { message: 'This folder has no photos', name: row.name }
   return null
+}
+
+/** A photo already in an event folder, as the studio photo list describes it. */
+export interface UploadedPhoto {
+  originalName: string
+  relativePath?: string | null
+  originalSize?: number | null
+}
+
+const normPath = (p: string) => p.replace(/\\/g, '/').trim().toLowerCase()
+/** "wedding/haldi/a.jpg" and "haldi/a.jpg" are the same file picked from a different level. */
+const samePlace = (a: string, b: string) => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`)
+
+/**
+ * A picked folder whose event folder already has photos (an earlier upload, maybe one that stopped
+ * part way): the photos not uploaded yet, and how many already are. A file counts as uploaded when
+ * a photo in the folder has its name, the same path (picked from this folder or one above it) and,
+ * when known, the same size.
+ */
+export function splitUploaded(files: File[], uploaded: UploadedPhoto[]): { fresh: File[]; already: number } {
+  const byName = new Map<string, UploadedPhoto[]>()
+  for (const p of uploaded) {
+    const n = p.originalName.trim().toLowerCase()
+    byName.set(n, [...(byName.get(n) ?? []), p])
+  }
+  const fresh: File[] = []
+  let already = 0
+  for (const f of files) {
+    const path = normPath(relativePathOf(f))
+    const there = (byName.get(f.name.trim().toLowerCase()) ?? []).some(
+      (p) => samePlace(path, normPath(p.relativePath || p.originalName)) && (!p.originalSize || p.originalSize === f.size),
+    )
+    if (there) already++
+    else fresh.push(f)
+  }
+  return { fresh, already }
 }
 
 const relativePathOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name

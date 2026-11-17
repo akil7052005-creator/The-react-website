@@ -1,7 +1,7 @@
 import type { UploadSign } from '@weddyzone/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { Undecodable, type Copies } from './copies'
-import { etaLabel, PUT_RETRY_DELAYS_MS, UploadQueue, type QueueDeps, type QueueItem } from './uploadQueue'
+import { etaLabel, PUT_RETRY_DELAYS_MS, STOP_AFTER_UNREACHABLE, UNREACHABLE_MESSAGE, UploadQueue, type QueueDeps, type QueueItem } from './uploadQueue'
 
 const blob = (n: number) => new Blob([new Uint8Array(n)])
 const copies = (name: string): Copies => ({ preview: blob(300), thumb: blob(30), format: 'webp', originalWidth: 6000, originalHeight: 4000, sha256: name.padEnd(64, '0').slice(0, 64) })
@@ -66,6 +66,49 @@ describe('UploadQueue', () => {
     expect(fails).toBe(4)
     expect(f.sleeps.slice(0, 3)).toEqual(PUT_RETRY_DELAYS_MS)
     expect(q.state).toMatchObject({ uploaded: 1, failed: 1 })
+  })
+
+  it('storage unreachable: stops after 5 photos in a row fail with a network error, with a clear message', async () => {
+    const f = fakeDeps({
+      put: async () => {
+        throw { status: 0, message: 'Network error' }
+      },
+    })
+    const items = Array.from({ length: 40 }, (_, i) => item(`IMG_${i}.jpg`))
+    const q = new UploadQueue({ selectionId: 's', items, concurrency: 1, deps: f.deps })
+    const outcome = await q.run()
+    expect(outcome.stopped).toMatchObject({ code: 'UNREACHABLE', message: UNREACHABLE_MESSAGE })
+    expect(UNREACHABLE_MESSAGE).toMatch(/aren’t getting through/)
+    // Five photos tried (each with its retries), the other 35 left for "Retry failed".
+    expect(q.state).toMatchObject({ done: STOP_AFTER_UNREACHABLE, failed: STOP_AFTER_UNREACHABLE, uploaded: 0 })
+  })
+
+  it('a photo that uploads resets the count: scattered network failures never stop the upload', async () => {
+    const f = fakeDeps({
+      put: async (url) => {
+        // Every other photo fails all its tries.
+        const id = Number(url.split('-')[1].slice(1))
+        if (id % 2 === 0) throw { status: 0, message: 'Network error' }
+      },
+    })
+    const items = Array.from({ length: 20 }, (_, i) => item(`IMG_${i}.jpg`))
+    const q = new UploadQueue({ selectionId: 's', items, concurrency: 1, deps: f.deps })
+    const outcome = await q.run()
+    expect(outcome.stopped).toBeNull()
+    expect(q.state).toMatchObject({ done: 20, uploaded: 10, failed: 10 })
+  })
+
+  it('failures that aren’t network errors (a refused photo) don’t stop the upload', async () => {
+    const f = fakeDeps({
+      complete: async () => {
+        throw { status: 422, message: 'Larger than 2 MB' }
+      },
+    })
+    const items = Array.from({ length: 8 }, (_, i) => item(`IMG_${i}.jpg`))
+    const q = new UploadQueue({ selectionId: 's', items, concurrency: 1, deps: f.deps })
+    const outcome = await q.run()
+    expect(outcome.stopped).toBeNull()
+    expect(q.state).toMatchObject({ done: 8, failed: 8 })
   })
 
   it('asks for a fresh link when the old one expired (403) and keeps the same photo id', async () => {
