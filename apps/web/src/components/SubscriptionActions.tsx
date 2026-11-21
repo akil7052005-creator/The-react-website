@@ -3,7 +3,10 @@ import {
   adminCancelSchema,
   adminChangePlanSchema,
   extendSubscriptionSchema,
+  istDate,
   REMINDER_CHANNELS,
+  setDeadlineSchema,
+  todayIST,
   type AdminAlertSettingsDto,
   type AdminPlanDto,
   type AdminSubscriptionRowDto,
@@ -17,7 +20,7 @@ import { toastError } from '../lib/query'
 import { applyApiErrors, FieldShell, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from './form/form'
 import { Modal } from './Modal'
 
-export type SubscriptionAction = 'extend' | 'change-plan' | 'cancel' | 'remind'
+export type SubscriptionAction = 'extend' | 'edit-deadline' | 'change-plan' | 'cancel' | 'remind'
 type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate'>
 
 const CHANNEL_LABELS: Record<ReminderChannel, string> = { IN_APP: 'In-app', EMAIL: 'Email', WHATSAPP: 'WhatsApp' }
@@ -61,6 +64,56 @@ function ExtendDialog({ row, onClose }: { row: Row; onClose: () => void }) {
     >
       <form id="extend-form" className="form-grid" onSubmit={form.handleSubmit((v) => save.mutate(v))} noValidate>
         <TextField form={form} name="days" label="Add days" type="number" min={1} max={366} required hint="Counted from the current deadline, or from today if it has passed." />
+        <TextAreaField form={form} name="note" label="Note (why)" required maxLength={500} rows={3} hint="Saved in the subscription's timeline and the audit log." />
+      </form>
+    </Modal>
+  )
+}
+
+/** Deadline → Edit: pick the exact deadline date (earlier or later); the time of day stays. */
+function EditDeadlineDialog({ row, onClose }: { row: Row; onClose: () => void }) {
+  const refresh = useRefresh()
+  const current = istDate(new Date(row.endDate))
+  const form = useZodForm(setDeadlineSchema, { defaultValues: { date: current, note: '' } })
+  const save = useMutation({
+    mutationFn: (body: object) => api.post(`/admin/subscriptions/${row.id}/deadline`, body),
+    onSuccess: async () => {
+      toast.success(`${row.studio.name}: deadline changed`)
+      await refresh()
+      onClose()
+    },
+    onError: (e) => applyApiErrors(form, e),
+  })
+  const close = useGuardedClose(form.formState.isDirty, onClose)
+  return (
+    <Modal
+      open
+      onClose={close}
+      title="Edit deadline"
+      subtitle={`${row.studio.name} · ${row.plan.name} · now ${formatIstDate(row.endDate)}`}
+      icon="calendar-event"
+      busy={save.isPending}
+      footer={
+        <>
+          <button className="btn btn-ghost" onClick={close} disabled={save.isPending}>
+            Cancel
+          </button>
+          <SubmitButton busy={save.isPending} form="deadline-form" icon="check2">
+            Save deadline
+          </SubmitButton>
+        </>
+      }
+    >
+      <form id="deadline-form" className="form-grid" onSubmit={form.handleSubmit((v) => save.mutate(v))} noValidate>
+        <TextField
+          form={form}
+          name="date"
+          label="New deadline"
+          type="date"
+          min={todayIST()}
+          required
+          hint="Earlier or later than now. The plan ends at the same time of day on this date (IST). The studio is told in the app."
+        />
         <TextAreaField form={form} name="note" label="Note (why)" required maxLength={500} rows={3} hint="Saved in the subscription's timeline and the audit log." />
       </form>
     </Modal>
@@ -234,6 +287,7 @@ function RemindDialog({ row, onClose }: { row: Row; onClose: () => void }) {
 
 export function SubscriptionActionDialog({ action, row, onClose }: { action: SubscriptionAction; row: Row; onClose: () => void }) {
   if (action === 'extend') return <ExtendDialog row={row} onClose={onClose} />
+  if (action === 'edit-deadline') return <EditDeadlineDialog row={row} onClose={onClose} />
   if (action === 'change-plan') return <ChangePlanDialog row={row} onClose={onClose} />
   if (action === 'cancel') return <CancelDialog row={row} onClose={onClose} />
   return <RemindDialog row={row} onClose={onClose} />

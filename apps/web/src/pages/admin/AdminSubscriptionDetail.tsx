@@ -19,6 +19,7 @@ const EVENT_LABELS: Record<SubscriptionEventType, string> = {
   GRACE_STARTED: 'Grace period started',
   PAYMENT_FAILED: 'Payment failed',
   EXTENDED_BY_ADMIN: 'Extended by admin',
+  DEADLINE_CHANGED_BY_ADMIN: 'Deadline changed by admin',
   PLAN_CHANGED_BY_ADMIN: 'Plan changed by admin',
   AUTO_RENEW_CHANGED: 'Auto-renew changed',
 }
@@ -108,7 +109,17 @@ export default function AdminSubscriptionDetail() {
       />
 
       <div className="grid grid-2">
-        <Card title="Deadline" action={<SubscriptionStatusPill status={s.status} />}>
+        <Card
+          title="Deadline"
+          action={
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <SubscriptionStatusPill status={s.status} />
+              <button className="btn btn-ghost btn-sm" onClick={() => setDialog('edit-deadline')} data-testid="edit-deadline">
+                <i className="bi bi-pencil" /> Edit
+              </button>
+            </div>
+          }
+        >
           <div className="stack" style={{ gap: 16 }}>
             {s.status === 'GRACE' && s.graceEndsAt ? <Countdown to={s.graceEndsAt} label="Read-only from" /> : <Countdown to={s.endDate} label={inGraceOrOver ? 'Deadline' : 'Expires'} />}
             <dl className="facts">

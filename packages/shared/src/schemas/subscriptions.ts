@@ -48,6 +48,13 @@ export const extendSubscriptionSchema = z.object({
 })
 export type ExtendSubscriptionInput = z.input<typeof extendSubscriptionSchema>
 
+/** Admin → Subscription → Deadline → Edit: the new deadline date (IST); the time of day stays. */
+export const setDeadlineSchema = z.object({
+  date: dateSchema,
+  note: adminNote,
+})
+export type SetDeadlineInput = z.input<typeof setDeadlineSchema>
+
 export const adminChangePlanSchema = z.object({
   planId: uuidSchema,
   billingCycle: z.enum(BILLING_CYCLES),

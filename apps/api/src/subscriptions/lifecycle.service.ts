@@ -7,6 +7,7 @@ import {
   computeStatus,
   CREDIT_PACKS,
   financialYearStart,
+  fromIst,
   istDate,
   istParts,
   platformInvoiceNumber,
@@ -771,6 +772,44 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
           message: `Your ${sub.plan.name} plan now runs until ${istDay(end)}`,
           link: '/my-subscription',
           icon: 'calendar-plus',
+          subscriptionId: id,
+        },
+        tx,
+      )
+      return { sub, end, queued }
+    })
+    await this.alerts.dispatch(queued)
+    return { sub, end }
+  }
+
+  /**
+   * Sets the deadline to another IST date (earlier or later), keeping its time of day. Today or
+   * later only: ending a plan now is Cancel. Like Extend, it reopens a plan an admin had cancelled.
+   */
+  async setDeadline(id: string, date: string, note: string, actorId: string) {
+    const now = new Date()
+    if (date < istDate(now)) throw badRequest('Choose today or a later date', { date: 'Choose today or a later date' })
+    if (date > istDate(addDays(now, 5 * 366))) throw badRequest('At most 5 years ahead', { date: 'At most 5 years ahead' })
+    const settings = await this.settings.alerts()
+    const { sub, end, queued } = await this.prisma.$transaction(async (tx) => {
+      const sub = await this.lockSubscription(tx, { id })
+      if (istDate(sub.currentPeriodEnd) === date) throw badRequest('That is already the deadline', { date: 'That is already the deadline' })
+      const [year, month, day] = date.split('-').map(Number)
+      const t = istParts(sub.currentPeriodEnd)
+      const end = fromIst({ year, month, day, hour: t.hour, minute: t.minute, second: t.second, ms: t.ms })
+      const next = { currentPeriodEnd: end, graceEndsAt: null }
+      const status = computeStatus({ ...stateOf({ ...sub, ...next }), status: 'ACTIVE' }, now, settings)
+      await tx.subscription.update({ where: { id }, data: { ...next, status, ...(sub.status === 'CANCELLED' ? { cancelledAt: null } : {}) } })
+      await this.event(tx, id, 'DEADLINE_CHANGED_BY_ADMIN', { fromPlan: sub.plan.name, toPlan: sub.plan.name, actorId, note: `${istDay(sub.currentPeriodEnd)} → ${istDay(end)}: ${note}` })
+      const queued = await this.alerts.queue(
+        {
+          to: { type: 'STUDIO', studioId: sub.studioId },
+          channels: ['IN_APP'],
+          type: 'SUBSCRIPTION_CHANGED',
+          title: 'Plan deadline changed',
+          message: `Your ${sub.plan.name} plan now runs until ${istDay(end)}`,
+          link: '/my-subscription',
+          icon: 'calendar-event',
           subscriptionId: id,
         },
         tx,

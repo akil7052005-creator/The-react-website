@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { addDays, daysLeft, fromIst, istParts, splitInclusiveGstPaise, TRIAL_OFFER_END } from '@weddyzone/shared'
+import { addDays, daysLeft, fromIst, istDate, istParts, splitInclusiveGstPaise, TRIAL_OFFER_END } from '@weddyzone/shared'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import request from 'supertest'
@@ -104,6 +104,7 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
         ['get', '/api/v1/admin/subscriptions/export.csv'],
         ['get', `/api/v1/admin/subscriptions/${id}`],
         ['post', `/api/v1/admin/subscriptions/${id}/extend`, { days: 5, note: 'please' }],
+        ['post', `/api/v1/admin/subscriptions/${id}/deadline`, { date: '2030-01-01', note: 'please' }],
         ['post', `/api/v1/admin/subscriptions/${id}/change-plan`, { planId: sub.planId, billingCycle: 'YEARLY', note: 'please' }],
         ['post', `/api/v1/admin/subscriptions/${id}/cancel`, { note: 'please' }],
         ['post', `/api/v1/admin/subscriptions/${id}/remind`, { channels: ['IN_APP'] }],
@@ -346,6 +347,34 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       const audit = await prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'subscription.extend', targetId: subId } })
       expect(audit.summary).toMatch(/Extended Pro by 10 day\(s\)/)
       // Writable again.
+      expect((await S.agent.get('/api/v1/me/subscription').expect(200)).body.readOnly).toBe(false)
+    })
+
+    it('lets an admin set the deadline to an exact date, later or earlier, keeping its time of day; logged', async () => {
+      const url = `/api/v1/admin/subscriptions/${subId}/deadline`
+      const before = await prisma.subscription.findUniqueOrThrow({ where: { id: subId } })
+      const later = istDate(addDays(new Date(), 40))
+      await admin.post(url).send({ date: later }).expect(400) // a note is required
+      await admin.post(url).send({ date: istDate(addDays(new Date(), -1)), note: 'Back-dated' }).expect(400) // not in the past
+      await admin.post(url).send({ date: istDate(before.currentPeriodEnd), note: 'No change' }).expect(400) // already the deadline
+
+      const res = await admin.post(url).send({ date: later, note: 'Annual deal agreed' }).expect(200)
+      expect(res.body.status).toBe('ACTIVE')
+      expect(res.body.events[0]).toMatchObject({ type: 'DEADLINE_CHANGED_BY_ADMIN', actorName: 'Priya Ops' })
+      expect(res.body.events[0].note).toMatch(/ → .*: Annual deal agreed$/)
+      const moved = await prisma.subscription.findUniqueOrThrow({ where: { id: subId } })
+      expect(istDate(moved.currentPeriodEnd)).toBe(later)
+      // Same time of day as before (e.g. 11:59 pm IST).
+      const t0 = istParts(before.currentPeriodEnd)
+      const t1 = istParts(moved.currentPeriodEnd)
+      expect([t1.hour, t1.minute, t1.second]).toEqual([t0.hour, t0.minute, t0.second])
+      const audit = await prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'subscription.set_deadline', targetId: subId } })
+      expect(audit.summary).toMatch(/Changed the Pro deadline .* → .*: Annual deal agreed/)
+
+      // Earlier works too.
+      const sooner = istDate(addDays(new Date(), 3))
+      await admin.post(url).send({ date: sooner, note: 'Trial of the deal ends sooner' }).expect(200)
+      expect(istDate((await prisma.subscription.findUniqueOrThrow({ where: { id: subId } })).currentPeriodEnd)).toBe(sooner)
       expect((await S.agent.get('/api/v1/me/subscription').expect(200)).body.readOnly).toBe(false)
     })
 

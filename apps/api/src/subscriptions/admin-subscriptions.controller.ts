@@ -9,6 +9,7 @@ import {
   alertSettingsSchema,
   extendSubscriptionSchema,
   remindSchema,
+  setDeadlineSchema,
   totpCodeSchema,
   type AdminSubscriptionQuery,
   type TwoFactorSetupDto,
@@ -94,6 +95,19 @@ export class AdminSubscriptionsController {
       action: 'subscription.extend',
       target: { type: 'subscription', id },
       summary: `Extended ${sub.plan.name} by ${body.days} day(s) to ${istDay(end)}: ${body.note}`,
+    })
+    return this.admin.detail(id)
+  }
+
+  @Post('subscriptions/:id/deadline')
+  @HttpCode(200)
+  @ApiZodBody(setDeadlineSchema)
+  async setDeadline(@CurrentUser() user: AuthUser, @Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body(zod(setDeadlineSchema)) body: z.output<typeof setDeadlineSchema>) {
+    const { sub, end } = await this.lifecycle.setDeadline(id, body.date, body.note, user.userId)
+    await this.audit.record(user.userId, req, {
+      action: 'subscription.set_deadline',
+      target: { type: 'subscription', id },
+      summary: `Changed the ${sub.plan.name} deadline ${istDay(sub.currentPeriodEnd)} → ${istDay(end)}: ${body.note}`,
     })
     return this.admin.detail(id)
   }

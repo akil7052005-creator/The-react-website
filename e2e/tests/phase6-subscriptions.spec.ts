@@ -169,3 +169,27 @@ test('grace rows show when grace ends, and paid plans link to a printable GST in
   await expect(page.getByText(/used this month · [\d,]+ left in balance/)).toBeVisible()
   await expect(page.getByText(/^(\d+ days?( \d+ hrs?)?|\d+ hrs?( \d+ min)?|\d+ min|under a minute) (left|ago)$/)).toBeVisible()
 })
+
+test('Deadline card: Edit sets the exact date (note required), shown at once and in the timeline', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password)
+  await page.goto('/admin/subscriptions')
+  await page.getByRole('searchbox', { name: 'Search studios' }).fill('hello@goldenhour.studio')
+  const link = page.getByRole('link', { name: /Golden Hour/ })
+  await expect(link).toHaveCount(1)
+  await link.click()
+  await expect(page.getByRole('heading', { name: /Golden Hour/ })).toBeVisible()
+
+  await page.getByTestId('edit-deadline').click()
+  const dl = page.getByRole('dialog', { name: 'Edit deadline' })
+  await expect(dl.getByLabel(/^New deadline/)).toHaveValue(/^\d{4}-\d{2}-\d{2}$/) // starts at the current deadline
+  const iso = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10)
+  await dl.getByLabel(/^New deadline/).fill(iso)
+  await dl.getByRole('button', { name: 'Save deadline' }).click()
+  await expect(dl.getByText('A note is required')).toBeVisible()
+  await dl.getByLabel(/^Note/).fill('Agreed a longer term')
+  await dl.getByRole('button', { name: 'Save deadline' }).click()
+  await expect(page.getByText(/deadline changed/)).toBeVisible()
+  await expect(page.getByText('Deadline changed by admin')).toBeVisible()
+  await expect(page.getByText(/Agreed a longer term/)).toBeVisible()
+  await expect(page.getByText(/(8[89]|9[0-2])\sdays/).first()).toBeVisible() // about 90 days left
+})
