@@ -1,0 +1,329 @@
+/* Expenses: the customers table (/expenses), a customer's entries, and the Add expenses form. */
+
+.ex-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ex-head-actions .btn,
+.ex-view,
+.ex-items-btn {
+  min-height: 44px;
+}
+
+.ex-toolbar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ex-date,
+.ex-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ex-date input,
+.ex-size select {
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.ex-table td {
+  vertical-align: middle;
+}
+.ex-c-sno {
+  width: 56px;
+  color: var(--text-3, var(--text-2));
+}
+.ex-name {
+  display: block;
+}
+.ex-sub {
+  display: block;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.ex-status {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.ex-status small {
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ex-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.ex-row-pill {
+  margin-left: 8px;
+}
+.ex-table .icon-btn,
+.ex-file-list .icon-btn,
+.ex-cat-actions .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.ex-danger:hover {
+  color: var(--danger);
+}
+.ex-total-row td {
+  border-top: 2px solid var(--border);
+  background: var(--surface-2);
+  font-weight: 700;
+}
+
+/* Expenses popup */
+.ex-items-table .ex-note {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+.ex-facts {
+  margin: 0;
+}
+.ex-bills {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Add expenses form */
+.ex-rows {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0;
+  padding: 0;
+  border: 0;
+}
+.ex-rows legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.ex-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(160px, 1.2fr) minmax(110px, 0.8fr) minmax(140px, 1.4fr);
+  gap: 10px;
+  align-items: start;
+  padding: 12px 12px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.ex-row-no {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 28px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ex-row-remove {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.ex-inline-cat {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-bottom: 6px;
+}
+.ex-inline-cat input {
+  flex: 1 1 200px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+}
+.ex-inline-cat .btn {
+  min-height: 44px;
+}
+.ex-inline-cat .field-error {
+  flex-basis: 100%;
+}
+.ex-rows-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ex-rows-foot .btn {
+  min-height: 44px;
+}
+.ex-live-total {
+  margin: 0;
+  font-size: 15px;
+}
+.ex-live-total strong {
+  margin-left: 6px;
+  font-size: 18px;
+}
+
+.ex-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ex-choice-opt {
+  position: relative;
+}
+.ex-choice-opt input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.ex-choice-opt span {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ex-choice-opt input:checked + span {
+  border-color: var(--primary, #e8174a);
+  background: var(--primary, #e8174a);
+  color: #fff;
+}
+.ex-choice-opt.paid input:checked + span {
+  border-color: var(--success);
+  background: var(--success);
+}
+.ex-choice-opt.pending input:checked + span {
+  border-color: var(--warning);
+  background: var(--warning);
+}
+.ex-choice-opt input:focus-visible + span {
+  outline: 2px solid var(--primary, #e8174a);
+  outline-offset: 2px;
+}
+.ex-file-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ex-file-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+/* Categories */
+.ex-cat-manage {
+  margin-top: 16px;
+}
+.ex-cat-manage summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ex-cat-list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ex-cat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+.ex-cat-edit {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+.ex-cat-edit input {
+  flex: 1;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+}
+.ex-cat-tag,
+.ex-small {
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .ex-row {
+    grid-template-columns: 1fr;
+    padding-top: 36px;
+  }
+  .ex-row-no {
+    position: absolute;
+    top: 6px;
+    left: 12px;
+    margin: 0;
+  }
+  .ex-inline-cat {
+    grid-column: 1;
+  }
+}
+
+/* Phones: dialogs fill the screen. */
+@media (max-width: 640px) {
+  .wz-modal-overlay:has(.ex-modal) {
+    padding: 0;
+  }
+  .wz-modal.ex-modal {
+    max-width: none;
+    width: 100%;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .wz-modal.ex-modal .wz-modal-body {
+    flex: 1;
+  }
+  .ex-date {
+    flex: 1 1 140px;
+  }
+  .ex-date input {
+    flex: 1;
+  }
+}

@@ -9,6 +9,8 @@ import { PublicSitesController, ReferralsController, WebsiteController } from '.
 import { AdminController, SupportController, SupportService } from './business/support.controller'
 import { DashboardController } from './dashboard/dashboard.controller'
 import { ClientsController, EventsController } from './events/clients-events.controller'
+import { ExpensesController } from './expenses/expenses.controller'
+import { ExpensesService } from './expenses/expenses.service'
 import { NotificationsController, SearchController } from './notifications/notifications.controller'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
@@ -52,6 +54,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PlansController,
     CreditsController,
     InvoicesController,
+    ExpensesController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -77,6 +80,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     AlbumsService,
     SubscriptionsService,
     InvoicesService,
+    ExpensesService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

@@ -8,6 +8,7 @@ import './styles/tokens.css'
 import './additions.css'
 import './styles/client-pages.css'
 import './styles/billing.css'
+import './styles/expenses.css'
 import './styles/business.css'
 import './styles/admin.css'
 import './styles/workflow.css'
@@ -43,6 +44,8 @@ const AllAccess = page(() => import('./pages/AllAccess'))
 const ReferAndEarn = page(() => import('./pages/ReferAndEarn'))
 const WhatsAppCredit = page(() => import('./pages/WhatsAppCredit'))
 const Billing = page(() => import('./pages/Billing'))
+const Expenses = page(() => import('./pages/Expenses'))
+const ExpenseCustomer = page(() => import('./pages/ExpenseCustomer'))
 const MyWebsite = page(() => import('./pages/MyWebsite'))
 const GalleryBanner = page(() => import('./pages/GalleryBanner'))
 const MyProfile = page(() => import('./pages/MyProfile'))
@@ -115,6 +118,8 @@ const studioRoutes: RouteObject[] = [
   { path: 'refer-and-earn', element: <ReferAndEarn /> },
   { path: 'whatsapp-credit', element: <WhatsAppCredit /> },
   { path: 'billing', element: <Billing /> },
+  { path: 'expenses', element: <Expenses /> },
+  { path: 'expenses/customer/:customerId', element: <ExpenseCustomer /> },
   { path: 'my-website', element: <MyWebsite /> },
   { path: 'gallery-banner', element: <GalleryBanner /> },
   { path: 'profile', element: <MyProfile /> },

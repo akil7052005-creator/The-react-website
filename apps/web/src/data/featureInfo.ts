@@ -128,6 +128,18 @@ export const featureInfo = {
     ],
     tip: 'Record each payment as it arrives so balances stay accurate.'
   },
+  expenses: {
+    title: 'Event Expenses',
+    badge: 'Know your costs',
+    icon: 'wallet2',
+    summary: 'Record what each event costs (photographer salaries, travel, food, stay and more) per customer.',
+    highlights: [
+      'Several costs in one entry, with bills and receipts attached',
+      'Paid and pending amounts at a glance, per customer and in total',
+      'Your own categories alongside the usual ones'
+    ],
+    tip: 'Add costs on the day so the grand total for each customer stays accurate.'
+  },
   myWebsite: {
     title: 'Portfolio Website Builder',
     badge: 'Your Website',

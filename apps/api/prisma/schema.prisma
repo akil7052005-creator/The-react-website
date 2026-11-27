@@ -252,6 +252,8 @@ model Studio {
   notifications   Notification[]
   counters        Counter[]
   usageAddons     UsageAddon[]
+  expenseCategories ExpenseCategory[]
+  expenseEntries  ExpenseEntry[]
 
   @@index([removedAt])
   @@map("studios")
@@ -351,6 +353,7 @@ model StoredFile {
   banner        Banner?
   ticket        Ticket?
   ticketMessage TicketMessage?
+  expenseAttachment ExpenseAttachment?
 
   @@index([studioId, kind])
   @@index([studioId, checksum])
@@ -374,6 +377,7 @@ model Client {
   studio   Studio    @relation(fields: [studioId], references: [id])
   events   Event[]
   invoices Invoice[]
+  expenseEntries ExpenseEntry[]
 
   @@index([studioId, phone])
   @@index([studioId, name])
@@ -403,6 +407,7 @@ model Event {
   selections Selection[]
   albums     Album[]
   invoices   Invoice[]
+  expenseEntries ExpenseEntry[]
 
   @@unique([studioId, code])
   @@index([studioId, createdAt])
@@ -1205,4 +1210,95 @@ model UsageAddon {
 
   @@index([studioId, windowStart])
   @@map("usage_addons")
+}
+
+// ---------------------------------------------------------------- expenses
+// Event costs (photographer salaries, travel, food…) per customer (Client) and event. One entry is
+// one save of the Add expenses form; its items keep the order they were added. Money is in paise.
+
+enum ExpensePaymentMode {
+  UPI
+  CASH
+  BANK_TRANSFER
+}
+
+enum ExpenseStatus {
+  PAID
+  PENDING
+}
+
+model ExpenseCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  studioId  String   @map("studio_id") @db.Uuid
+  name      String
+  /// Lower-cased, trimmed name: one category per name in a studio (any case).
+  nameKey   String   @map("name_key")
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  studio Studio        @relation(fields: [studioId], references: [id])
+  items  ExpenseItem[]
+
+  @@unique([studioId, nameKey])
+  @@map("expense_categories")
+}
+
+model ExpenseEntry {
+  id          String             @id @default(uuid()) @db.Uuid
+  studioId    String             @map("studio_id") @db.Uuid
+  customerId  String             @map("customer_id") @db.Uuid
+  /// null = General (no event).
+  eventId     String?            @map("event_id") @db.Uuid
+  date        DateTime           @db.Date
+  paymentMode ExpensePaymentMode @map("payment_mode")
+  status      ExpenseStatus
+  /// Sum of the items, worked out on the server on every save.
+  totalPaise  Int                @map("total_paise")
+  createdById String?            @map("created_by_id") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+  deletedAt   DateTime?          @map("deleted_at")
+
+  studio      Studio              @relation(fields: [studioId], references: [id])
+  customer    Client              @relation(fields: [customerId], references: [id])
+  event       Event?              @relation(fields: [eventId], references: [id])
+  items       ExpenseItem[]
+  attachments ExpenseAttachment[]
+
+  @@index([studioId, customerId, deletedAt])
+  @@index([studioId, date])
+  @@map("expense_entries")
+}
+
+model ExpenseItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  entryId     String  @map("entry_id") @db.Uuid
+  categoryId  String  @map("category_id") @db.Uuid
+  amountPaise Int     @map("amount_paise")
+  note        String?
+  /// 0, 1, 2…: the order the rows were added in the form.
+  position    Int
+
+  entry    ExpenseEntry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  category ExpenseCategory @relation(fields: [categoryId], references: [id])
+
+  @@unique([entryId, position])
+  @@index([categoryId])
+  @@map("expense_items")
+}
+
+/// A bill or receipt (image or PDF) for an entry. The file is a private StoredFile, served at
+/// /api/v1/files/:fileId to the studio only.
+model ExpenseAttachment {
+  id         String   @id @default(uuid()) @db.Uuid
+  entryId    String   @map("entry_id") @db.Uuid
+  fileId     String   @unique @map("file_id") @db.Uuid
+  fileName   String   @map("file_name")
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  entry ExpenseEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  file  StoredFile   @relation(fields: [fileId], references: [id])
+
+  @@index([entryId])
+  @@map("expense_attachments")
 }

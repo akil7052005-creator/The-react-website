@@ -35,6 +35,7 @@ const allSections: { label: string; items: NavItem[] }[] = [
     label: 'Business',
     items: [
       { to: '/billing', label: 'Billing', icon: 'receipt', featureKey: 'billing' },
+      { to: '/expenses', label: 'Expenses', icon: 'wallet2', featureKey: 'expenses' },
       { to: '/my-website', label: 'My Website', icon: 'globe2', featureKey: 'myWebsite' },
       { to: '/gallery-banner', label: 'Gallery Banner', icon: 'image', featureKey: 'galleryBanner' },
     ],
