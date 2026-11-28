@@ -23,7 +23,7 @@ describe('Settings', () => {
   const eventNotices = (studioId: string) => prisma.notification.count({ where: { studioId, type: 'EVENT_CREATED' } })
 
   it('notifications: every group is on by default; a group turned off is not shown, for that studio only', async () => {
-    expect((await A.agent.get('/api/v1/settings/notifications').expect(200)).body).toEqual({ selections: true, payments: true, leads: true, events: true })
+    expect((await A.agent.get('/api/v1/settings/notifications').expect(200)).body).toEqual({ selections: true, payments: true, leads: true, events: true, greetings: true })
 
     await newEvent(A, 'First')
     expect(await eventNotices(A.studioId)).toBe(1)

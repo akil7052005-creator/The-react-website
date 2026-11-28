@@ -9,6 +9,7 @@ export const NOTIFICATION_GROUPS = [
   { key: 'payments', label: 'Payments and credits', hint: 'An invoice is paid, WhatsApp credits are added, a referral reward arrives', types: ['INVOICE_PAID', 'CREDITS_ADDED', 'REFERRAL_REWARD'] },
   { key: 'leads', label: 'Leads and support', hint: 'A website enquiry, or a reply on a support ticket', types: ['LEAD_RECEIVED', 'TICKET_REPLY'] },
   { key: 'events', label: 'Events', hint: 'A new event is created', types: ['EVENT_CREATED'] },
+  { key: 'greetings', label: 'Festival greetings', hint: 'Wishes from Wedmanage on Diwali, Pongal, Christmas and other festivals', types: ['FESTIVAL_GREETING'] },
 ] as const satisfies readonly { key: string; label: string; hint: string; types: readonly NotificationType[] }[]
 
 export type NotificationGroupKey = (typeof NOTIFICATION_GROUPS)[number]['key']
@@ -26,6 +27,7 @@ export function isNotificationMuted(stored: unknown, type: string): boolean {
   return group ? notificationPrefs(stored)[group.key] === false : false
 }
 
+/** A group left out stays on (so an older page that doesn't know a newer group can still save). */
 export const notificationPrefsSchema = z.object(
-  Object.fromEntries(NOTIFICATION_GROUPS.map((g) => [g.key, z.boolean()])) as Record<NotificationGroupKey, z.ZodBoolean>,
+  Object.fromEntries(NOTIFICATION_GROUPS.map((g) => [g.key, z.boolean().optional()])) as Record<NotificationGroupKey, z.ZodOptional<z.ZodBoolean>>,
 )

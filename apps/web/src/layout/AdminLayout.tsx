@@ -14,6 +14,7 @@ const adminNav = [
     { to: '/admin/tickets', label: 'Support inbox', icon: 'headset' },
     { to: '/admin/help', label: 'Help Center', icon: 'question-circle' },
     { to: '/admin/plans', label: 'Plans', icon: 'box-seam' },
+    { to: '/admin/festivals', label: 'Festival greetings', icon: 'stars' },
     { to: '/admin/settings', label: 'Settings', icon: 'gear' },
   ] },
 ]

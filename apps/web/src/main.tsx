@@ -78,6 +78,7 @@ const AdminStudios = page(() => import('./pages/admin/AdminStudios'))
 const AdminSubscriptionDetail = page(() => import('./pages/admin/AdminSubscriptionDetail'))
 const AdminAlerts = page(() => import('./pages/admin/AdminAlerts'))
 const AdminSettings = page(() => import('./pages/admin/AdminSettings'))
+const AdminFestivals = page(() => import('./pages/admin/AdminFestivals'))
 const PlanInvoice = page(() => import('./pages/PlanInvoice'))
 const AdminPlanInvoice = page(() => import('./pages/PlanInvoice').then((m) => ({ default: m.AdminPlanInvoice })))
 
@@ -207,6 +208,7 @@ const router = createBrowserRouter([
           { path: 'tickets', element: <AdminTickets /> },
           { path: 'help', element: <AdminFaqs /> },
           { path: 'plans', element: <AdminPlans /> },
+          { path: 'festivals', element: <AdminFestivals /> },
           { path: 'logout', element: <Logout /> },
           { path: '*', element: <NotFound /> },
         ],

@@ -193,6 +193,8 @@ export const NOTIFICATION_TYPES = [
   'USAGE_HIGH',
   'WINBACK_COUPON',
   'ADMIN_DIGEST',
+  // A festival greeting from Wedmanage to every studio (admin → Festival greetings).
+  'FESTIVAL_GREETING',
 ] as const
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 

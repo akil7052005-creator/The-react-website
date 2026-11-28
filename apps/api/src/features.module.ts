@@ -17,6 +17,8 @@ import { ReminderSenderService } from './reminders/reminder-sender.service'
 import { BookingsController, PhotoSelectionRemindersController, RemindersController, ReminderTemplatesController, StaffController } from './reminders/reminders.controller'
 import { RemindersService } from './reminders/reminders.service'
 import { SettingsController } from './settings/settings.controller'
+import { FestivalGreetingsController } from './festivals/festival-greetings.controller'
+import { FestivalGreetingsService } from './festivals/festival-greetings.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -66,6 +68,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PhotoSelectionRemindersController,
     RemindersController,
     SettingsController,
+    FestivalGreetingsController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -95,6 +98,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     ReminderContextService,
     ReminderSenderService,
     RemindersService,
+    FestivalGreetingsService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

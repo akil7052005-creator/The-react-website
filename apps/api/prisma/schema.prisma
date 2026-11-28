@@ -1485,3 +1485,31 @@ model Reminder {
   @@index([studioId, status])
   @@map("reminders")
 }
+
+// ---------------------------------------------------------------- Festival greetings (admin → studios)
+
+enum FestivalGreetingStatus {
+  SCHEDULED
+  SENDING
+  SENT
+  CANCELLED
+}
+
+/// A greeting from Wedmanage to every studio, shown in their bell at sendAt (one notification per studio).
+model FestivalGreeting {
+  id             String                 @id @default(uuid()) @db.Uuid
+  title          String
+  message        String
+  icon           String                 @default("stars")
+  sendAt         DateTime               @map("send_at")
+  status         FestivalGreetingStatus @default(SCHEDULED)
+  sentAt         DateTime?              @map("sent_at")
+  recipientCount Int?                   @map("recipient_count")
+  createdById    String?                @map("created_by_id") @db.Uuid
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  deletedAt      DateTime?              @map("deleted_at")
+
+  @@index([status, sendAt])
+  @@map("festival_greetings")
+}

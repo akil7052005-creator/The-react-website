@@ -597,3 +597,75 @@
     align-items: start;
   }
 }
+
+/* Admin → Festival greetings */
+.fg-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.rm-chip.fg-chip {
+  min-height: 40px;
+  font-family: inherit;
+  font-size: 13px;
+  border-style: solid;
+}
+.fg-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fg-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 18px;
+  cursor: pointer;
+}
+.fg-icon.on {
+  border-color: var(--primary, #e8174a);
+  background: #fdecef;
+  color: var(--primary, #e8174a);
+}
+.fg-preview {
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.fg-preview-label {
+  display: inline-flex;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.fg-preview .fg-preview-item {
+  width: 100%;
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: default;
+}
+#fg-form textarea,
+#fg-form input:not([type='radio']) {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+#fg-form input:not([type='radio']) {
+  height: 44px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
