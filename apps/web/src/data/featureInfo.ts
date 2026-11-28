@@ -140,6 +140,34 @@ export const featureInfo = {
     ],
     tip: 'Add costs on the day so the grand total for each customer stays accurate.'
   },
+  reminders: {
+    title: 'WhatsApp Reminders',
+    badge: 'Never miss a follow-up',
+    icon: 'bell',
+    summary: 'Payment and event reminders for customers, and duty reminders for your staff, on WhatsApp.',
+    highlights: [
+      'Schedule a reminder for any date and time, or send it now',
+      'Reusable message templates with names, dates and amounts filled in',
+      'Due and payment status for every booking'
+    ],
+    tip: 'Set a payment reminder when you take the booking: it is cancelled by itself once it is fully paid.'
+  },
+  customerReminders: {
+    title: 'Customer reminders',
+    badge: 'Get paid on time',
+    icon: 'person-heart',
+    summary: 'Bookings with order price, advance and payments, and WhatsApp reminders for each.',
+    highlights: ['Due and status update as payments come in', 'Payment-due and event reminders from templates', 'Search and filter by status'],
+    tip: 'Record each payment so reminders always mention the right amount.'
+  },
+  staffReminders: {
+    title: 'Staff reminders',
+    badge: 'Team on time',
+    icon: 'people',
+    summary: 'Remind photographers, videographers and assistants of their duty: event, venue and report time.',
+    highlights: ['Pick the event from your bookings', 'Send one reminder to several staff at once', 'See each person’s next duty'],
+    tip: 'Schedule duty reminders the evening before each event.'
+  },
   myWebsite: {
     title: 'Portfolio Website Builder',
     badge: 'Your Website',

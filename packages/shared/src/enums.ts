@@ -139,6 +139,8 @@ export const MESSAGE_TEMPLATE_KEYS = [
   'INVOICE_SEND',
   'EVENT_CONFIRMATION',
   'REFERRAL_INVITE',
+  'CUSTOMER_REMINDER',
+  'STAFF_REMINDER',
 ] as const
 export type MessageTemplateKey = (typeof MESSAGE_TEMPLATE_KEYS)[number]
 export const MESSAGE_TYPE_LABELS: Record<MessageTemplateKey, string> = {
@@ -148,6 +150,8 @@ export const MESSAGE_TYPE_LABELS: Record<MessageTemplateKey, string> = {
   INVOICE_SEND: 'Invoice',
   EVENT_CONFIRMATION: 'Event confirmation',
   REFERRAL_INVITE: 'Referral invite',
+  CUSTOMER_REMINDER: 'Customer reminder',
+  STAFF_REMINDER: 'Staff reminder',
 }
 
 export const WEBSITE_THEMES = ['Ivory Classic', 'Midnight Noir', 'Blush Editorial', 'Heritage Gold'] as const

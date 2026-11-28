@@ -12,6 +12,10 @@ import { ClientsController, EventsController } from './events/clients-events.con
 import { ExpensesController } from './expenses/expenses.controller'
 import { ExpensesService } from './expenses/expenses.service'
 import { NotificationsController, SearchController } from './notifications/notifications.controller'
+import { ReminderContextService } from './reminders/reminder-context'
+import { ReminderSenderService } from './reminders/reminder-sender.service'
+import { BookingsController, PhotoSelectionRemindersController, RemindersController, ReminderTemplatesController, StaffController } from './reminders/reminders.controller'
+import { RemindersService } from './reminders/reminders.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -55,6 +59,11 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     CreditsController,
     InvoicesController,
     ExpensesController,
+    ReminderTemplatesController,
+    BookingsController,
+    StaffController,
+    PhotoSelectionRemindersController,
+    RemindersController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -81,6 +90,9 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     SubscriptionsService,
     InvoicesService,
     ExpensesService,
+    ReminderContextService,
+    ReminderSenderService,
+    RemindersService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

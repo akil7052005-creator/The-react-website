@@ -173,6 +173,7 @@ export function RowActionsSheet({
   onReopen,
   onDelete,
   onCopyCode,
+  reminder,
 }: {
   s: SelectionDto
   onClose: () => void
@@ -181,6 +182,8 @@ export function RowActionsSheet({
   onReopen: (s: SelectionDto) => void
   onDelete: (s: SelectionDto) => void
   onCopyCode: (code: string) => void
+  /** Reminders: opens the project's WhatsApp reminder (not usable until the photos are sent). */
+  reminder?: { onOpen: (s: SelectionDto) => void; sent: boolean; done: boolean }
 }) {
   const navigate = useNavigate()
   const sheet = useRef<HTMLDivElement>(null)
@@ -234,6 +237,12 @@ export function RowActionsSheet({
             <button type="button" onClick={then(() => onSend(s))}>
               <i className="bi bi-send" aria-hidden="true" /> Send again <small>WhatsApp · SMS · Copy · QR</small>
             </button>
+            {reminder && (
+              <button type="button" onClick={then(() => reminder.onOpen(s))} disabled={!reminder.sent && !reminder.done} title={reminder.sent ? undefined : 'Send the photos first'}>
+                <i className={`bi bi-${reminder.done ? 'check2-circle' : 'bell'}`} aria-hidden="true" /> {reminder.done ? 'Selection done' : 'Reminder'}
+                {!reminder.sent && !reminder.done && <small>Send the photos first</small>}
+              </button>
+            )}
             <button type="button" onClick={then(() => onCopyCode(s.code))}>
               <i className="bi bi-clipboard" aria-hidden="true" /> Copy code <small>{s.code}</small>
             </button>

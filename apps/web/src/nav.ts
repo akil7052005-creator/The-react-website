@@ -10,6 +10,8 @@ export interface NavItem {
   badge?: string
   /** Only shown when this feature flag is on. */
   flag?: keyof typeof features
+  /** A collapsible group: the item expands to these sub-items (its own `to` is the group's path prefix). */
+  children?: NavItem[]
 }
 
 const allSections: { label: string; items: NavItem[] }[] = [
@@ -36,6 +38,16 @@ const allSections: { label: string; items: NavItem[] }[] = [
     items: [
       { to: '/billing', label: 'Billing', icon: 'receipt', featureKey: 'billing' },
       { to: '/expenses', label: 'Expenses', icon: 'wallet2', featureKey: 'expenses' },
+      {
+        to: '/reminders',
+        label: 'Reminders',
+        icon: 'bell',
+        featureKey: 'reminders',
+        children: [
+          { to: '/reminders/customers', label: 'Customer reminders', icon: 'person-heart', featureKey: 'customerReminders' },
+          { to: '/reminders/staff', label: 'Staff reminders', icon: 'people', featureKey: 'staffReminders' },
+        ],
+      },
       { to: '/my-website', label: 'My Website', icon: 'globe2', featureKey: 'myWebsite' },
       { to: '/gallery-banner', label: 'Gallery Banner', icon: 'image', featureKey: 'galleryBanner' },
     ],

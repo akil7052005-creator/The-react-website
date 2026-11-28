@@ -1,0 +1,509 @@
+/* Reminders: the sidebar group, Customer / Staff reminders pages, templates, reminder forms, and the
+   Photo Selection Reminder button and popup. */
+
+/* Sidebar: Reminders ▾ with its two sub-items. */
+.nav-group-toggle {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-group-toggle .nav-group-caret {
+  margin-left: auto;
+  font-size: 12px;
+  width: auto;
+}
+.nav-group-toggle.has-active {
+  color: #fff;
+}
+.nav-sub {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 4px 18px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+.nav-sublink {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  font-size: 13.5px;
+}
+.nav-sublink.active::before {
+  left: -23px;
+}
+
+/* Pages */
+.rm-tabs {
+  align-self: flex-start;
+}
+.rm-tabs button {
+  min-height: 44px;
+}
+.rm-toolbar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.rm-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.rm-select select {
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.rm-card-pad {
+  padding: 16px 20px 20px;
+}
+.rm-table td {
+  vertical-align: middle;
+}
+/* Eleven columns: tighter cells so Edit / Delete / Reminders stay in view on a laptop. */
+.rm-table th,
+.rm-table td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.rm-table th:first-child,
+.rm-table td:first-child {
+  padding-left: 18px;
+}
+.rm-c-sno {
+  width: 56px;
+  color: var(--text-3, var(--text-2));
+}
+.rm-table .rm-c-act {
+  width: 56px;
+  text-align: center;
+}
+.rm-table .icon-btn,
+.rm-bell {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.rm-table .icon-btn:disabled,
+.rm-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.rm-disabled {
+  display: inline-grid;
+  place-items: center;
+}
+.rm-danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+.rm-name,
+.rm-sub {
+  display: block;
+}
+.rm-sub {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.rm-error {
+  color: var(--danger);
+}
+.rm-nowrap {
+  white-space: nowrap;
+}
+.rm-table td.rm-msg-cell {
+  min-width: 240px;
+  width: 45%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.rm-bell {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+.rm-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--primary, #e8174a);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.rm-status {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.rm-wa-btn {
+  min-height: 36px;
+  border: 1px solid #9fd8b4;
+  background: #ecf8f0;
+  color: #1c7a43;
+  font-weight: 700;
+}
+.rm-tab-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.rm-tab-head p {
+  margin: 0;
+  max-width: 620px;
+}
+
+/* Banners */
+.rm-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid;
+}
+.rm-banner p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.rm-banner.warn {
+  border-color: #f6d49a;
+  background: var(--warning-bg);
+  color: var(--text);
+}
+.rm-banner.info {
+  border-color: #b9dcf5;
+  background: var(--info-bg);
+  color: var(--text);
+}
+.rm-banner .btn {
+  min-height: 40px;
+}
+
+/* Message editor */
+.rm-message textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+.rm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.rm-chip {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px dashed var(--border);
+  border-radius: 99px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+}
+.rm-chip:hover,
+.rm-chip:focus-visible {
+  border-color: var(--primary, #e8174a);
+  color: var(--primary, #e8174a);
+}
+.rm-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #e7f8ee;
+  border: 1px solid #c4ebd3;
+}
+.rm-preview-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #1c7a43;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rm-preview p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rm-preview .rm-missing {
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.rm-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+}
+
+/* Reminder form */
+.rm-form-card {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.rm-form-card h3,
+.rm-history-title,
+.rm-pay h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.rm-history-title {
+  margin-top: 20px;
+}
+.rm-form .field select,
+.rm-form .field input,
+.rm-pay .field input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.rm-also,
+.rm-when {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+.rm-also legend,
+.rm-when legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.rm-also-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.rm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.rm-check input {
+  width: 18px;
+  height: 18px;
+}
+.rm-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rm-choice-opt {
+  position: relative;
+}
+.rm-choice-opt input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.rm-choice-opt span {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
+}
+.rm-choice-opt input:checked + span {
+  border-color: var(--primary, #e8174a);
+  background: var(--primary, #e8174a);
+  color: #fff;
+}
+.rm-choice-opt input:disabled + span {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.rm-choice-opt input:focus-visible + span {
+  outline: 2px solid var(--primary, #e8174a);
+  outline-offset: 2px;
+}
+.rm-when-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 220px));
+  gap: 12px;
+  margin-top: 10px;
+}
+.rm-repeat {
+  margin-top: 10px;
+}
+.rm-repeat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+.rm-repeat-row input,
+.rm-auto-row input {
+  width: 64px;
+  height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  text-align: center;
+}
+.rm-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.rm-form-actions .btn,
+.rm-add-reminder {
+  min-height: 44px;
+}
+.rm-add-reminder {
+  margin-top: 16px;
+}
+.rm-empty-line {
+  margin: 4px 0 0;
+}
+
+/* Booking payments */
+.rm-pay {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.rm-pay-list {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.rm-pay-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rm-pay-due {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.rm-pay-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+.rm-pay-form .btn {
+  min-height: 44px;
+  margin-bottom: 18px;
+}
+
+/* Photo Selection: the Reminder action (after Upload & Download) and the studio default. */
+/* Icon only (bell), so Manage and Delete keep their place in the row. */
+.pl-act.rm-sel-act {
+  justify-content: center;
+  min-width: 36px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-color: #f6d49a;
+  background: #fff8e8;
+  color: #9a5b00;
+}
+.pl-act.rm-sel-act.off {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pl-act.rm-sel-act.done {
+  border-color: #c9dcf5;
+  background: #eef5ff;
+  color: #1f5fa8;
+}
+.rm-auto-card .toggle {
+  max-width: 720px;
+}
+.rm-auto-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 720px) {
+  .rm-when-row,
+  .rm-pay-form {
+    grid-template-columns: 1fr;
+  }
+  .rm-pay-form .btn {
+    margin-bottom: 0;
+  }
+}
+
+/* A wide table scrolls inside the dialog instead of stretching it. */
+.wz-modal.rm-modal,
+.rm-modal .wz-modal-body {
+  min-width: 0;
+}
+.rm-modal .table-wrap {
+  max-width: 100%;
+}
+
+/* Phones: dialogs fill the screen. */
+@media (max-width: 640px) {
+  .wz-modal-overlay:has(.rm-modal) {
+    padding: 0;
+  }
+  .wz-modal.rm-modal {
+    max-width: 100vw;
+    width: 100%;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .wz-modal.rm-modal .wz-modal-body {
+    flex: 1;
+  }
+  .rm-card-pad {
+    padding: 12px;
+  }
+}

@@ -32,7 +32,7 @@ test('Expenses sits below Billing; three rows save as one entry; the Total row a
     expect(labels.slice(labels.indexOf('Billing'), labels.indexOf('Billing') + 2)).toEqual(['Billing', 'Expenses'])
   }
   await page.goto('/expenses')
-  await expect(page.getByRole('heading', { name: 'Expenses' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Expenses', exact: true })).toBeVisible()
 
   // Yesterday: three rows from Page 1 (customer picked in the form).
   await page.getByRole('button', { name: /Add expenses/ }).first().click()

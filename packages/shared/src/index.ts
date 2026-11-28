@@ -9,6 +9,7 @@ export * from './uploads'
 export * from './plans'
 export * from './selection'
 export * from './expenses'
+export * from './reminders'
 export * from './schemas/common'
 export * from './schemas/auth'
 export * from './schemas/studio'
@@ -17,6 +18,7 @@ export * from './schemas/billing'
 export * from './schemas/business'
 export * from './schemas/subscriptions'
 export * from './schemas/expenses'
+export * from './schemas/reminders'
 
 export const ERROR_CODES = {
   VALIDATION: 'VALIDATION_ERROR',

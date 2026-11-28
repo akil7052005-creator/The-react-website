@@ -223,6 +223,8 @@ model Studio {
   creditBalance     Int      @default(0) @map("credit_balance")
   // Defaults for new selections: { watermark, allowDownload, galleryDays, notesAllowed }.
   selectionDefaults Json?    @map("selection_defaults")
+  // Reminders: auto-send a Photo Selection reminder this many days after sending (null = off).
+  selectionAutoReminderDays Int? @map("selection_auto_reminder_days")
   // Removed by a platform admin: closed at once, restorable for 30 days, then purged (row kept for tax records).
   removedAt         DateTime? @map("removed_at")
   removedById       String?   @map("removed_by_id") @db.Uuid
@@ -254,6 +256,10 @@ model Studio {
   usageAddons     UsageAddon[]
   expenseCategories ExpenseCategory[]
   expenseEntries  ExpenseEntry[]
+  reminderTemplates ReminderTemplate[]
+  bookings        Booking[]
+  staff           Staff[]
+  reminders       Reminder[]
 
   @@index([removedAt])
   @@map("studios")
@@ -516,6 +522,7 @@ model Selection {
   folders  SelectionFolder[]
   log      SelectionLog[]
   albums   Album[]
+  reminders Reminder[]
 
   @@unique([studioId, code])
   @@index([studioId, deadline])
@@ -1301,4 +1308,176 @@ model ExpenseAttachment {
 
   @@index([entryId])
   @@map("expense_attachments")
+}
+
+// ---------------------------------------------------------------- Reminders (WhatsApp)
+
+enum ReminderAudience {
+  CUSTOMER
+  STAFF
+  PHOTO_SELECTION
+}
+
+enum TemplateApprovalStatus {
+  READY
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReminderStatus {
+  SCHEDULED
+  SENDING
+  READY
+  SENT
+  FAILED
+  CANCELLED
+}
+
+enum StaffRole {
+  PHOTOGRAPHER
+  VIDEOGRAPHER
+  ASSISTANT
+  EDITOR
+  OTHER
+}
+
+/// A studio's message template. Name unique per studio and audience (case-insensitive via name_key).
+model ReminderTemplate {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  studioId             String                 @map("studio_id") @db.Uuid
+  audience             ReminderAudience
+  name                 String
+  nameKey              String                 @map("name_key")
+  body                 String
+  /// Set on the seeded defaults (PAYMENT_DUE and so on): editable, never deleted.
+  defaultKey           String?                @map("default_key")
+  approvalStatus       TemplateApprovalStatus @default(READY) @map("approval_status")
+  rejectionReason      String?                @map("rejection_reason")
+  /// The provider's approved template name, once approved (WhatsApp Business API).
+  providerTemplateName String?                @map("provider_template_name")
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+
+  studio    Studio     @relation(fields: [studioId], references: [id])
+  reminders Reminder[]
+
+  @@unique([studioId, audience, nameKey])
+  @@unique([studioId, defaultKey])
+  @@map("reminder_templates")
+}
+
+/// Customer reminders: a booking (customer, event, order price) with its payments.
+model Booking {
+  id              String    @id @default(uuid()) @db.Uuid
+  studioId        String    @map("studio_id") @db.Uuid
+  customerName    String    @map("customer_name")
+  phone           String
+  eventName       String    @map("event_name")
+  eventDate       DateTime  @map("event_date") @db.Date
+  orderPricePaise Int       @map("order_price_paise")
+  /// Sum of its payments (advance included), kept with every payment.
+  paidPaise       Int       @default(0) @map("paid_paise")
+  bookingDate     DateTime  @map("booking_date") @db.Date
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  studio         Studio           @relation(fields: [studioId], references: [id])
+  payments       BookingPayment[]
+  reminders      Reminder[]       @relation("BookingReminders")
+  staffReminders Reminder[]       @relation("StaffReminderEvent")
+
+  @@index([studioId, deletedAt, createdAt])
+  @@index([studioId, phone])
+  @@map("bookings")
+}
+
+model BookingPayment {
+  id          String   @id @default(uuid()) @db.Uuid
+  studioId    String   @map("studio_id") @db.Uuid
+  bookingId   String   @map("booking_id") @db.Uuid
+  amountPaise Int      @map("amount_paise")
+  paidOn      DateTime @map("paid_on") @db.Date
+  /// The "Advance paid" entered on the booking form.
+  isAdvance   Boolean  @default(false) @map("is_advance")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("booking_payments")
+}
+
+model Staff {
+  id           String    @id @default(uuid()) @db.Uuid
+  studioId     String    @map("studio_id") @db.Uuid
+  name         String
+  phone        String
+  role         StaffRole
+  dayRatePaise Int?      @map("day_rate_paise")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  studio    Studio     @relation(fields: [studioId], references: [id])
+  reminders Reminder[]
+
+  @@index([studioId, deletedAt, name])
+  @@map("staff")
+}
+
+/// One WhatsApp message to send at sendAt. The scheduler moves SCHEDULED to SENDING (a lock, so it is
+/// sent at most once), then SENT, READY, back to SCHEDULED for a retry, or FAILED.
+model Reminder {
+  id                String           @id @default(uuid()) @db.Uuid
+  studioId          String           @map("studio_id") @db.Uuid
+  type              ReminderAudience
+  /// The booking, staff member or selection it belongs to.
+  refId             String           @map("ref_id") @db.Uuid
+  bookingId         String?          @map("booking_id") @db.Uuid
+  staffId           String?          @map("staff_id") @db.Uuid
+  selectionId       String?          @map("selection_id") @db.Uuid
+  /// Staff reminders: the booking whose event it is about.
+  eventBookingId    String?          @map("event_booking_id") @db.Uuid
+  templateId        String?          @map("template_id") @db.Uuid
+  /// The message with {placeholders}; filled on the server when it is sent.
+  body              String
+  /// Values typed on the form: { duePaise, venue, reportTime }.
+  vars              Json?
+  renderedMessage   String?          @map("rendered_message")
+  toName            String           @map("to_name")
+  phone             String
+  sendAt            DateTime         @map("send_at")
+  nextAttemptAt     DateTime         @map("next_attempt_at")
+  status            ReminderStatus   @default(SCHEDULED)
+  attempts          Int              @default(0)
+  providerMessageId String?          @map("provider_message_id")
+  /// The studio's message log row (whatsapp_messages) once sent.
+  messageId         String?          @map("message_id") @db.Uuid
+  error             String?
+  sentAt            DateTime?        @map("sent_at")
+  sentById          String?          @map("sent_by_id") @db.Uuid
+  /// Created by the Photo Selection studio default rather than by hand.
+  auto              Boolean          @default(false)
+  /// Auto-repeat: the reminders created together share this id.
+  repeatGroupId     String?          @map("repeat_group_id") @db.Uuid
+  createdById       String?          @map("created_by_id") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+  deletedAt         DateTime?        @map("deleted_at")
+
+  studio       Studio            @relation(fields: [studioId], references: [id])
+  template     ReminderTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  booking      Booking?          @relation("BookingReminders", fields: [bookingId], references: [id], onDelete: Cascade)
+  eventBooking Booking?          @relation("StaffReminderEvent", fields: [eventBookingId], references: [id], onDelete: SetNull)
+  staff        Staff?            @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  selection    Selection?        @relation(fields: [selectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([studioId, type, refId])
+  @@index([studioId, status])
+  @@map("reminders")
 }

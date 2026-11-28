@@ -9,6 +9,7 @@ import './additions.css'
 import './styles/client-pages.css'
 import './styles/billing.css'
 import './styles/expenses.css'
+import './styles/reminders.css'
 import './styles/business.css'
 import './styles/admin.css'
 import './styles/workflow.css'
@@ -45,6 +46,8 @@ const ReferAndEarn = page(() => import('./pages/ReferAndEarn'))
 const WhatsAppCredit = page(() => import('./pages/WhatsAppCredit'))
 const Billing = page(() => import('./pages/Billing'))
 const Expenses = page(() => import('./pages/Expenses'))
+const CustomerReminders = page(() => import('./pages/CustomerReminders'))
+const StaffReminders = page(() => import('./pages/StaffReminders'))
 const ExpenseCustomer = page(() => import('./pages/ExpenseCustomer'))
 const MyWebsite = page(() => import('./pages/MyWebsite'))
 const GalleryBanner = page(() => import('./pages/GalleryBanner'))
@@ -120,6 +123,9 @@ const studioRoutes: RouteObject[] = [
   { path: 'billing', element: <Billing /> },
   { path: 'expenses', element: <Expenses /> },
   { path: 'expenses/customer/:customerId', element: <ExpenseCustomer /> },
+  { path: 'reminders', element: <Navigate to="/reminders/customers" replace /> },
+  { path: 'reminders/customers', element: <CustomerReminders /> },
+  { path: 'reminders/staff', element: <StaffReminders /> },
   { path: 'my-website', element: <MyWebsite /> },
   { path: 'gallery-banner', element: <GalleryBanner /> },
   { path: 'profile', element: <MyProfile /> },

@@ -7,6 +7,7 @@ import { useConfirm } from '../components/Modal'
 import { phoneGroup, RowActionsSheet, SelectionRowCard, useIsPhoneList, useRowSheet, type PhoneGroup } from '../components/photoSelectionList/SelectionRowCard'
 import { DownloadSelectedModal } from '../components/selection/DownloadSelectedModal'
 import { EventDetailsModal } from '../components/selection/EventDetailsModal'
+import { SelectionAutoReminderCard, selectionDone, SelectionReminderButton, SelectionReminderModal, selectionWasSent } from '../components/reminders/SelectionReminder'
 import { ResetSelectionModal } from '../components/selection/ResetSelectionModal'
 import { LIVE_POLL_MS, refreshSelection, selectionPath } from '../components/selection/selectionUi'
 import { SelectionStatusPill } from '../components/selection/SelectionStatusPill'
@@ -117,6 +118,7 @@ function PhotoSelection() {
   const [search, setSearch] = useDebouncedUrlSearch(url.search, (v) => setUrl({ search: v, page: '1' }))
   const [sharing, setSharing] = useState<SelectionDto | null>(null)
   const [reopening, setReopening] = useState<SelectionDto | null>(null)
+  const [reminderFor, setReminderFor] = useState<SelectionDto | null>(null)
   // Phones (≤ 640px) show cards, filter chips and a ⋮ sheet instead of the table.
   const phone = useIsPhoneList()
   const [chip, setChip] = useState<PhoneGroup | 'all'>('all')
@@ -360,6 +362,7 @@ function PhotoSelection() {
                           <Link className="pl-act upload" to={selectionPath(s.id)} aria-label={`Upload & Download: ${s.event.title}`}>
                             <i className="bi bi-cloud-arrow-up" /> Upload &amp; Download
                           </Link>
+                          <SelectionReminderButton s={s} onOpen={setReminderFor} />
                           <Link className="pl-act manage" to={`/photo-selection/${s.id}/settings`} aria-label={`Manage ${s.event.title}`}>
                             <i className="bi bi-gear" /> Manage
                           </Link>
@@ -405,6 +408,7 @@ function PhotoSelection() {
       </section>
 
       <StudioDefaultsCard />
+      <SelectionAutoReminderCard />
 
       {phone && (
         <div className="plm-add-bar">
@@ -422,6 +426,7 @@ function PhotoSelection() {
           onReopen={setReopening}
           onDelete={(s) => void remove(s)}
           onCopyCode={(code) => void copyCode(code)}
+          reminder={{ onOpen: setReminderFor, sent: selectionWasSent(sheet.row), done: selectionDone(sheet.row) }}
         />
       )}
       {downloading && (
@@ -445,6 +450,7 @@ function PhotoSelection() {
       />
       {sharing && <ShareModal key={sharing.id} selection={sharing} onClose={() => setSharing(null)} />}
       {reopening && <ResetSelectionModal key={reopening.id} selection={reopening} onClose={() => setReopening(null)} />}
+      {reminderFor && <SelectionReminderModal key={reminderFor.id} selection={reminderFor} onClose={() => setReminderFor(null)} />}
     </div>
   )
 }
