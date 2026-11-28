@@ -46,7 +46,7 @@ function toFormValues(s: StudioDto): ProfileInput {
   }
 }
 
-function ProfileForm({ studio }: { studio: StudioDto }) {
+export function ProfileForm({ studio }: { studio: StudioDto }) {
   const qc = useQueryClient()
   const [saved, setSaved] = useState(() => toFormValues(studio))
   const form = useZodForm(profileSchema, { defaultValues: saved, mode: 'onChange' })
@@ -98,7 +98,7 @@ function ProfileForm({ studio }: { studio: StudioDto }) {
   )
 }
 
-function ChangePassword() {
+export function ChangePassword() {
   const form = useZodForm(changePasswordSchema, { defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' } })
   const change = useMutation({
     mutationFn: (body: object) => api.post('/auth/change-password', body),
@@ -126,7 +126,7 @@ function ChangePassword() {
   )
 }
 
-function LogoControls({ studio }: { studio: StudioDto }) {
+export function LogoControls({ studio }: { studio: StudioDto }) {
   const qc = useQueryClient()
   const confirm = useConfirm()
   const input = useRef<HTMLInputElement>(null)

@@ -306,4 +306,6 @@ export interface RemindersStatusDto {
   /** Reminders due and waiting for "Send on WhatsApp". */
   ready: number
   selectionAutoReminderDays: number | null
+  /** Default time for a new reminder ("HH:MM", India), or null for "in about an hour". */
+  reminderDefaultTime: string | null
 }

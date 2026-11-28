@@ -25,7 +25,7 @@ export function useCreateCategory(onCreated?: (c: ExpenseCategoryDto) => void) {
 }
 
 /** One custom category in "Manage categories": rename in place, or delete when it isn't used. */
-function CategoryRow({ c }: { c: ExpenseCategoryDto }) {
+export function CategoryRow({ c }: { c: ExpenseCategoryDto }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(c.name)

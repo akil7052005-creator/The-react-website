@@ -225,6 +225,10 @@ model Studio {
   selectionDefaults Json?    @map("selection_defaults")
   // Reminders: auto-send a Photo Selection reminder this many days after sending (null = off).
   selectionAutoReminderDays Int? @map("selection_auto_reminder_days")
+  // Settings → Reminders: the time a new reminder is scheduled for by default ("HH:MM", India; null = in an hour).
+  reminderDefaultTime String? @map("reminder_default_time")
+  // Settings → Notifications: in-app notification groups turned off, e.g. { "leads": false } (null = all on).
+  notificationPrefs Json? @map("notification_prefs")
   // Removed by a platform admin: closed at once, restorable for 30 days, then purged (row kept for tax records).
   removedAt         DateTime? @map("removed_at")
   removedById       String?   @map("removed_by_id") @db.Uuid

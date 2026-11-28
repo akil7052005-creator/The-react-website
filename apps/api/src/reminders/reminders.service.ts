@@ -676,7 +676,7 @@ export class RemindersService {
 
   async status(studioId: string): Promise<RemindersStatusDto> {
     const [studio, noCredit, ready] = await Promise.all([
-      this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { creditBalance: true, selectionAutoReminderDays: true } }),
+      this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { creditBalance: true, selectionAutoReminderDays: true, reminderDefaultTime: true } }),
       this.prisma.reminder.count({ where: { studioId, status: 'FAILED', error: NO_CREDIT_ERROR, deletedAt: null, updatedAt: { gte: new Date(Date.now() - 30 * DAY) } } }),
       this.prisma.reminder.count({ where: { studioId, status: 'READY', deletedAt: null } }),
     ])
@@ -686,12 +686,20 @@ export class RemindersService {
       noCreditFailures: noCredit,
       ready,
       selectionAutoReminderDays: studio.selectionAutoReminderDays,
+      reminderDefaultTime: studio.reminderDefaultTime,
     }
   }
 
-  async updateSettings(studioId: string, input: { selectionAutoReminderDays: number | null }) {
+  /** Only the settings sent are changed. */
+  async updateSettings(studioId: string, input: { selectionAutoReminderDays?: number | null; reminderDefaultTime?: string | null }) {
     await this.usage.assertWritable(studioId)
-    await this.prisma.studio.update({ where: { id: studioId }, data: { selectionAutoReminderDays: input.selectionAutoReminderDays } })
+    await this.prisma.studio.update({
+      where: { id: studioId },
+      data: {
+        ...(input.selectionAutoReminderDays !== undefined ? { selectionAutoReminderDays: input.selectionAutoReminderDays } : {}),
+        ...(input.reminderDefaultTime !== undefined ? { reminderDefaultTime: input.reminderDefaultTime } : {}),
+      },
+    })
     return this.status(studioId)
   }
 

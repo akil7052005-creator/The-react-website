@@ -7,27 +7,59 @@ import { liveFeatureInfo } from '../lib/liveFeatures'
 
 const planTag: Record<string, string> = { STARTER: 'STARTER', PRO: 'PRO', STUDIO: 'STUDIO', ALL_ACCESS: 'VIP' }
 
-/** A collapsible item (Reminders ▾): open while one of its pages is showing, or when clicked. */
+const groupKey = (item: NavItem) => `wz.nav.${item.featureKey}.open`
+/** The open / closed state this session (sessionStorage can be blocked: then it just isn't remembered). */
+function readOpen(item: NavItem): boolean | null {
+  try {
+    const v = sessionStorage.getItem(groupKey(item))
+    return v === null ? null : v === '1'
+  } catch {
+    return null
+  }
+}
+function writeOpen(item: NavItem, open: boolean) {
+  try {
+    sessionStorage.setItem(groupKey(item), open ? '1' : '0')
+  } catch {
+    /* not remembered */
+  }
+}
+
+/**
+ * A collapsible item (Reminders ▸). Closed by default; clicking only opens / closes it (no navigation).
+ * Opens by itself on one of its pages, and remembers open / closed for the session.
+ */
 function NavGroup({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
   const { pathname } = useLocation()
   const inside = pathname === item.to || pathname.startsWith(`${item.to}/`)
-  const [open, setOpen] = useState(inside)
-  const shown = open || inside
+  const [open, setOpen] = useState(() => inside || (readOpen(item) ?? false))
+  // Arriving on one of its pages opens it (adjusted during render, not in an effect).
+  const [wasInside, setWasInside] = useState(inside)
+  if (inside !== wasInside) {
+    setWasInside(inside)
+    if (inside && !open) setOpen(true)
+  }
+  const toggle = () => {
+    writeOpen(item, !open)
+    setOpen(!open)
+  }
   const id = `nav-group-${item.featureKey}`
   return (
-    <div className="nav-group">
-      <button type="button" className={`nav-link nav-group-toggle${inside ? ' has-active' : ''}`} aria-expanded={shown} aria-controls={id} onClick={() => setOpen(!shown)}>
+    <div className={`nav-group${open ? ' open' : ''}`}>
+      <button type="button" className={`nav-link nav-group-toggle${inside ? ' has-active' : ''}`} aria-expanded={open} aria-controls={id} onClick={toggle}>
         <i className={`bi bi-${item.icon}`} />
         <span>{item.label}</span>
-        <i className={`bi bi-chevron-${shown ? 'up' : 'down'} nav-group-caret`} aria-hidden="true" />
+        <i className="bi bi-chevron-right nav-group-caret" aria-hidden="true" />
       </button>
-      <div id={id} className="nav-sub" hidden={!shown}>
-        {item.children?.map((c) => (
-          <NavLink key={c.to} to={c.to} className="nav-link nav-sublink" onClick={onNavigate}>
-            <i className={`bi bi-${c.icon}`} />
-            <span>{c.label}</span>
-          </NavLink>
-        ))}
+      <div id={id} className="nav-sub-wrap" aria-hidden={!open}>
+        <div className="nav-sub">
+          {item.children?.map((c) => (
+            <NavLink key={c.to} to={c.to} className="nav-link nav-sublink" onClick={onNavigate} tabIndex={open ? undefined : -1}>
+              <i className={`bi bi-${c.icon}`} />
+              <span>{c.label}</span>
+            </NavLink>
+          ))}
+        </div>
       </div>
     </div>
   )

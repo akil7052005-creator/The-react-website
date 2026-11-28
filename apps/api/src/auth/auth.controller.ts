@@ -69,6 +69,15 @@ export class AuthController {
     return { ok: true }
   }
 
+  /** Settings → Security: signs this user out everywhere (other devices need to log in again). */
+  @Post('logout-all')
+  @HttpCode(200)
+  async logoutAll(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response) {
+    const sessions = await this.auth.logoutAll(user.userId)
+    clearAuthCookies(res)
+    return { ok: true, sessions }
+  }
+
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.me(user.userId)

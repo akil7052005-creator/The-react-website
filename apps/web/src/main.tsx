@@ -10,6 +10,7 @@ import './styles/client-pages.css'
 import './styles/billing.css'
 import './styles/expenses.css'
 import './styles/reminders.css'
+import './styles/settings.css'
 import './styles/business.css'
 import './styles/admin.css'
 import './styles/workflow.css'
@@ -48,6 +49,7 @@ const Billing = page(() => import('./pages/Billing'))
 const Expenses = page(() => import('./pages/Expenses'))
 const CustomerReminders = page(() => import('./pages/CustomerReminders'))
 const StaffReminders = page(() => import('./pages/StaffReminders'))
+const Settings = page(() => import('./pages/Settings'))
 const ExpenseCustomer = page(() => import('./pages/ExpenseCustomer'))
 const MyWebsite = page(() => import('./pages/MyWebsite'))
 const GalleryBanner = page(() => import('./pages/GalleryBanner'))
@@ -126,6 +128,8 @@ const studioRoutes: RouteObject[] = [
   { path: 'reminders', element: <Navigate to="/reminders/customers" replace /> },
   { path: 'reminders/customers', element: <CustomerReminders /> },
   { path: 'reminders/staff', element: <StaffReminders /> },
+  { path: 'settings', element: <Settings /> },
+  { path: 'settings/:section', element: <Settings /> },
   { path: 'my-website', element: <MyWebsite /> },
   { path: 'gallery-banner', element: <GalleryBanner /> },
   { path: 'profile', element: <MyProfile /> },

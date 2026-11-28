@@ -16,6 +16,7 @@ import { ReminderContextService } from './reminders/reminder-context'
 import { ReminderSenderService } from './reminders/reminder-sender.service'
 import { BookingsController, PhotoSelectionRemindersController, RemindersController, ReminderTemplatesController, StaffController } from './reminders/reminders.controller'
 import { RemindersService } from './reminders/reminders.service'
+import { SettingsController } from './settings/settings.controller'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -64,6 +65,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     StaffController,
     PhotoSelectionRemindersController,
     RemindersController,
+    SettingsController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,

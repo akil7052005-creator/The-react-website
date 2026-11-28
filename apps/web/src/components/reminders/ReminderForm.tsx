@@ -40,8 +40,16 @@ interface Props {
 
 const rupees = (paise: number) => String(paise / 100)
 
-/** In ~1 hour, on the quarter hour (India), as the default schedule. */
-function nextSlot() {
+/**
+ * The default schedule: the studio's default send time (Settings → Reminders) today, or tomorrow if
+ * that has passed; without one, in about an hour on the quarter hour (India).
+ */
+function nextSlot(defaultTime?: string | null) {
+  if (defaultTime) {
+    const today = todayIST()
+    const at = new Date(`${today}T${defaultTime}:00+05:30`)
+    return at.getTime() > Date.now() + 5 * 60_000 ? { date: today, time: defaultTime } : { date: toIstParts(new Date(at.getTime() + 86_400_000)).date, time: defaultTime }
+  }
   const t = new Date(Date.now() + 60 * 60_000)
   t.setMinutes(Math.ceil(t.getMinutes() / 15) * 15, 0, 0)
   return toIstParts(t)
@@ -54,7 +62,7 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
   const bookings = useBookingOptions()
   const refresh = useRefreshReminders()
   const usable = useMemo(() => (templates.data ?? []).filter((t) => isTemplateSendable(t.approvalStatus)), [templates.data])
-  const slot = editing ? toIstParts(new Date(editing.sendAt)) : nextSlot()
+  const slot = editing ? toIstParts(new Date(editing.sendAt)) : nextSlot(status.data?.reminderDefaultTime)
 
   const [templateId, setTemplateId] = useState<string>(editing?.templateId ?? '')
   const [body, setBody] = useState(editing?.body ?? '')

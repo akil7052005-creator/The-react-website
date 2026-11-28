@@ -158,6 +158,8 @@ export type ReminderUpdateOutput = z.output<typeof reminderUpdateSchema>
 
 /** Photo Selection studio default: auto-send a reminder X days after sending (null = off). */
 export const reminderSettingsSchema = z.object({
-  selectionAutoReminderDays: z.union([z.null(), z.coerce.number().int().min(1, 'At least 1 day').max(60, 'At most 60 days')]),
+  selectionAutoReminderDays: z.union([z.null(), z.coerce.number().int().min(1, 'At least 1 day').max(60, 'At most 60 days')]).optional(),
+  /** Settings → Reminders: default send time ("HH:MM", India); null clears it. */
+  reminderDefaultTime: z.union([z.null(), z.string().regex(TIME_RE, 'Enter a time like 10:00')]).optional(),
 })
 export type ReminderSettingsInput = z.input<typeof reminderSettingsSchema>

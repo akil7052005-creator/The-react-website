@@ -1,0 +1,155 @@
+/* Settings: a section list on the left (tabs on phones) and the chosen section's cards. */
+
+.st-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.st-nav {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 16px);
+  background: var(--surface);
+}
+.st-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+.st-nav-link:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.st-nav-link.active {
+  background: #fdecef;
+  color: var(--primary, #e8174a);
+}
+.st-content {
+  min-width: 0;
+}
+.st-section {
+  display: grid;
+  gap: 16px;
+}
+.st-section-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.st-section-head p {
+  margin: 4px 0 0;
+}
+.st-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.st-row .field {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.st-row .field input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.st-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 26px;
+}
+.st-actions .btn,
+.st-links .btn,
+.st-credit .btn,
+.st-danger {
+  min-height: 44px;
+}
+.st-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.st-credit p {
+  margin: 0;
+  font-size: 15px;
+}
+.st-credit strong {
+  font-size: 20px;
+  margin: 0 4px;
+}
+.st-credit .bi-whatsapp {
+  color: #1c7a43;
+}
+.st-note {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+.st-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.st-toggles {
+  display: grid;
+  gap: 6px;
+}
+.st-toggle {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.st-toggle p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.st-toggles .st-actions {
+  padding-top: 8px;
+}
+.st-danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.st-content .sw-defaults,
+.st-content .rm-auto-card {
+  margin: 0;
+}
+
+/* Phones: the sections become a row of tabs that scrolls sideways. */
+@media (max-width: 860px) {
+  .st-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .st-nav {
+    position: static;
+    display: flex;
+    overflow-x: auto;
+    padding: 6px;
+    scrollbar-width: none;
+  }
+  .st-nav-link {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .st-actions {
+    padding-top: 0;
+  }
+}

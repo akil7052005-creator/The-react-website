@@ -152,6 +152,14 @@ export const featureInfo = {
     ],
     tip: 'Set a payment reminder when you take the booking: it is cancelled by itself once it is fully paid.'
   },
+  settings: {
+    title: 'Settings',
+    badge: 'All in one place',
+    icon: 'gear',
+    summary: 'Studio details, Photo Selection defaults, reminders, expense categories, notifications and security.',
+    highlights: ['The same settings as on each page, kept in sync', 'Choose which updates appear in the bell', 'Log out of all devices'],
+    tip: 'Set a default reminder time once, and every new reminder starts from it.'
+  },
   customerReminders: {
     title: 'Customer reminders',
     badge: 'Get paid on time',

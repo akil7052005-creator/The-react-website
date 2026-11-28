@@ -270,6 +270,12 @@ export class AuthService {
     throw expired()
   }
 
+  /** Settings → Security: ends every login of this user (all devices, this one included). */
+  async logoutAll(userId: string) {
+    const { count } = await this.prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } })
+    return count
+  }
+
   /** Ends this login: every token of its family (a parallel refresh can leave more than one). */
   async logout(token: string | undefined) {
     if (!token) return

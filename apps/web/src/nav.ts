@@ -24,16 +24,6 @@ const allSections: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: 'Plans & Wallet',
-    items: [
-      { to: '/subscriptions', label: 'All Subscriptions', icon: 'box-seam', featureKey: 'subscriptions' },
-      { to: '/my-subscription', label: 'My Subscription', icon: 'patch-check', featureKey: 'mySubscription' },
-      { to: '/all-access', label: 'VIP', icon: 'stars', badge: 'New', featureKey: 'allAccess' },
-      { to: '/refer-and-earn', label: 'Refer & Earn', icon: 'wallet2', featureKey: 'referAndEarn' },
-      { to: '/whatsapp-credit', label: 'WhatsApp Credit', icon: 'whatsapp', featureKey: 'whatsappCredit' },
-    ],
-  },
-  {
     label: 'Business',
     items: [
       { to: '/billing', label: 'Billing', icon: 'receipt', featureKey: 'billing' },
@@ -53,11 +43,22 @@ const allSections: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
+    label: 'Plans & Wallet',
+    items: [
+      { to: '/subscriptions', label: 'All Subscriptions', icon: 'box-seam', featureKey: 'subscriptions' },
+      { to: '/my-subscription', label: 'My Subscription', icon: 'patch-check', featureKey: 'mySubscription' },
+      { to: '/all-access', label: 'VIP', icon: 'stars', badge: 'New', featureKey: 'allAccess' },
+      { to: '/refer-and-earn', label: 'Refer & Earn', icon: 'wallet2', featureKey: 'referAndEarn' },
+      { to: '/whatsapp-credit', label: 'WhatsApp Credit', icon: 'whatsapp', featureKey: 'whatsappCredit' },
+    ],
+  },
+  {
     label: 'Account',
     items: [
       { to: '/profile', label: 'My Profile', icon: 'person-circle', featureKey: 'profile' },
       { to: '/help', label: 'Help Center', icon: 'question-circle', featureKey: 'help' },
       { to: '/support', label: 'Support Tickets', icon: 'headset', featureKey: 'support' },
+      { to: '/settings', label: 'Settings', icon: 'gear', featureKey: 'settings' },
     ],
   },
 ]
