@@ -535,3 +535,65 @@
     padding: 12px;
   }
 }
+
+/* 12-hour time picker: Hour : Minute and an AM / PM toggle (like Schedule / Send now). */
+.tp {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+/* Beats the forms' "every select is full width" rule. */
+.tp .tp-select,
+.rm-form .field .tp .tp-select {
+  flex: 0 0 auto;
+  width: 76px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.tp .tp-select[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.tp-colon {
+  font-weight: 700;
+}
+.tp-period {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 4px;
+}
+.tp-period-btn {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tp-period-btn.on {
+  border-color: var(--primary, #e8174a);
+  background: var(--primary, #e8174a);
+  color: #fff;
+}
+.tp-period-btn:focus-visible {
+  outline: 2px solid var(--primary, #e8174a);
+  outline-offset: 2px;
+}
+/* The When row: the picker needs more room than the old time box. */
+@media (min-width: 721px) {
+  .rm-when-row {
+    grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+    align-items: start;
+  }
+}

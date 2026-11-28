@@ -1,5 +1,8 @@
 import {
+  formatIstTime12h,
   formatReminderDate,
+  istDateTime,
+  nextFullHourIST,
   formatReminderMoney,
   REMINDER_TEMPLATE_NAME_MAX,
   REPEAT_EVERY_MAX_DAYS,
@@ -19,6 +22,7 @@ import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { FieldShell, SubmitButton } from '../form/form'
 import { MessageEditor } from './MessageEditor'
+import { TimePicker12h } from './TimePicker12h'
 import { sendReminderOnWhatsApp, useBookingOptions, useRefreshReminders, useReminderTemplates, useRemindersStatus } from './remindersApi'
 
 interface Props {
@@ -42,7 +46,7 @@ const rupees = (paise: number) => String(paise / 100)
 
 /**
  * The default schedule: the studio's default send time (Settings → Reminders) today, or tomorrow if
- * that has passed; without one, in about an hour on the quarter hour (India).
+ * that has passed; without one, the next full hour (India): at 2:31 PM, 3:00 PM.
  */
 function nextSlot(defaultTime?: string | null) {
   if (defaultTime) {
@@ -50,10 +54,11 @@ function nextSlot(defaultTime?: string | null) {
     const at = new Date(`${today}T${defaultTime}:00+05:30`)
     return at.getTime() > Date.now() + 5 * 60_000 ? { date: today, time: defaultTime } : { date: toIstParts(new Date(at.getTime() + 86_400_000)).date, time: defaultTime }
   }
-  const t = new Date(Date.now() + 60 * 60_000)
-  t.setMinutes(Math.ceil(t.getMinutes() / 15) * 15, 0, 0)
-  return toIstParts(t)
+  return nextFullHourIST()
 }
+
+/** "22 Nov 2026 at 3:30 PM" for a reminder's time. */
+const whenLabel = (iso: string) => `${formatReminderDate(toIstParts(new Date(iso)).date)} at ${formatIstTime12h(iso)}`
 
 /** Add / Edit reminder: template → editable message (with a live preview), the values it uses, and when. */
 export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, onDone, onCancel }: Props) {
@@ -77,6 +82,7 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
   const [times, setTimes] = useState('3')
   const [when, setWhen] = useState<'now' | 'later'>(editing ? 'later' : 'later')
   const [date, setDate] = useState(slot.date)
+  /** 24-hour "HH:MM" (India), as the API takes it; '' while hour, minute or AM/PM is missing. */
   const [time, setTime] = useState(slot.time)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -101,6 +107,11 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
     e.preventDefault()
     setErrors({})
     const sendNow = when === 'now'
+    if (!sendNow) {
+      if (!time) return setErrors({ time: 'Choose the hour, minute and AM or PM' })
+      if (!date) return setErrors({ date: 'Choose a date, or Send now' })
+      if (istDateTime(date, time).getTime() <= Date.now()) return setErrors({ time: 'Pick a time later than now' })
+    }
     const payload: Record<string, unknown> = { body, sendNow, ...(sendNow ? {} : { date, time }) }
     if (!editing) payload.templateId = templateId || undefined
     if (type === 'CUSTOMER') payload.due = due
@@ -125,7 +136,8 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
           else toast.success('Reminder ready to send')
         }
       } else {
-        toast.success(editing ? 'Reminder saved' : made.length > 1 ? `${made.length} reminders scheduled` : 'Reminder scheduled')
+        const at = whenLabel(made[0].sendAt)
+        toast.success(editing ? `Reminder saved for ${at}` : made.length > 1 ? `${made.length} reminders scheduled, the first on ${at}` : `Reminder scheduled for ${at}`)
       }
       await refresh()
       onDone()
@@ -230,8 +242,17 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
             <FieldShell label="Date" htmlFor={f('date')} required error={errors.date}>
               <input id={f('date')} type="date" min={todayIST()} value={date} onChange={(e) => setDate(e.target.value)} />
             </FieldShell>
-            <FieldShell label="Time (India)" htmlFor={f('time')} required error={errors.time}>
-              <input id={f('time')} type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <FieldShell label="Time (India)" htmlFor={f('time')} required error={errors.time === 'Choose a time in the future, or Send now' ? 'Pick a time later than now' : errors.time}>
+              <TimePicker12h
+                id={f('time')}
+                value={time}
+                invalid={Boolean(errors.time)}
+                describedBy={errors.time ? `${f('time')}-error` : undefined}
+                onChange={(v) => {
+                  setTime(v)
+                  setErrors(({ time: _drop, ...rest }) => rest)
+                }}
+              />
             </FieldShell>
           </div>
         )}

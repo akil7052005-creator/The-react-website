@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { EXPENSE_CATEGORY_NAME_MAX, NOTIFICATION_GROUPS, type NotificationPrefsDto, type StudioDto } from '@weddyzone/shared'
+import { EXPENSE_CATEGORY_NAME_MAX, formatTime12h, NOTIFICATION_GROUPS, type NotificationPrefsDto, type StudioDto } from '@weddyzone/shared'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -9,6 +9,7 @@ import { useExpenseCategories } from '../components/expenses/expensesApi'
 import { useConfirm } from '../components/Modal'
 import { useRefreshReminders, useRemindersStatus } from '../components/reminders/remindersApi'
 import { SelectionAutoReminderCard } from '../components/reminders/SelectionReminder'
+import { TimePicker12h, type TimePickerState } from '../components/reminders/TimePicker12h'
 import { StudioDefaultsCard } from '../components/selection/StudioDefaults'
 import { Card, CardSkeleton, ErrorState, PageHeader, Spinner, Toggle } from '../components/ui'
 import { api, isApiError } from '../lib/api'
@@ -82,14 +83,16 @@ function RemindersSection() {
   const saved = status.data?.reminderDefaultTime ?? null
   const [time, setTime] = useState<string | null>(null)
   const shown = time ?? saved ?? ''
+  const [picker, setPicker] = useState<TimePickerState>({ complete: Boolean(saved), empty: !saved })
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: (value: string | null) => api.patch('/reminders/settings', { reminderDefaultTime: value }),
     onSuccess: async (_, value) => {
       await refresh()
       setTime(null)
+      setPicker({ complete: Boolean(value), empty: !value })
       setError('')
-      toast.success(value ? `New reminders will default to ${value}` : 'Default send time cleared')
+      toast.success(value ? `New reminders will default to ${formatTime12h(value)}` : 'Default send time cleared')
     },
     onError: (e) => {
       setError(isApiError(e) ? (e.fields?.reminderDefaultTime ?? e.message) : 'Could not save')
@@ -98,7 +101,7 @@ function RemindersSection() {
   })
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (shown && !/^([01]\d|2[0-3]):[0-5]\d$/.test(shown)) return setError('Enter a time like 10:00')
+    if (!picker.empty && !picker.complete) return setError('Choose the hour, minute and AM or PM')
     save.mutate(shown || null)
   }
   if (status.isError) return <ErrorState error={status.error} onRetry={() => status.refetch()} />
@@ -109,13 +112,22 @@ function RemindersSection() {
         <form className="st-row" onSubmit={submit} noValidate>
           <div className={`field${error ? ' has-error' : ''}`}>
             <label htmlFor="st-default-time">New reminders are scheduled for (India time)</label>
-            <input id="st-default-time" type="time" value={shown} onChange={(e) => (setTime(e.target.value), setError(''))} aria-invalid={Boolean(error) || undefined} />
+            <TimePicker12h
+              id="st-default-time"
+              value={shown}
+              invalid={Boolean(error)}
+              onChange={(v, state) => {
+                setTime(v)
+                setPicker(state)
+                setError('')
+              }}
+            />
             {error ? (
               <p className="field-error" role="alert">
                 {error}
               </p>
             ) : (
-              <p className="field-hint">Today if that time hasn’t passed, otherwise tomorrow. Leave empty for “in about an hour”.</p>
+              <p className="field-hint">Today if that time hasn’t passed, otherwise tomorrow. Without one, the next full hour.</p>
             )}
           </div>
           <div className="st-actions">
@@ -124,7 +136,7 @@ function RemindersSection() {
                 Clear
               </button>
             )}
-            <button className="btn btn-primary" disabled={save.isPending || shown === (saved ?? '')}>
+            <button className="btn btn-primary" disabled={save.isPending || (shown === (saved ?? '') && picker.complete === Boolean(saved))}>
               {save.isPending ? <Spinner size={14} /> : <i className="bi bi-check2" />} Save
             </button>
           </div>

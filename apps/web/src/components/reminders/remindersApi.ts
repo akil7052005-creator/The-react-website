@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
+  formatIstTime12h,
   REMINDER_STATUS_LABELS,
   type BookingDetailDto,
   type ReminderAudience,
@@ -62,7 +63,7 @@ export function istDateLabel(iso: string) {
   return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso))
 }
 export function istTimeLabel(iso: string) {
-  return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso)).toUpperCase()
+  return formatIstTime12h(iso)
 }
 
 /**

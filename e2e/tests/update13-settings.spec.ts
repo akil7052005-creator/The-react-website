@@ -84,12 +84,14 @@ test('Settings: reminder send time, expense category and notifications save', as
   await login(page)
   const tag = uniqueTag()
   await page.goto('/settings/reminders')
-  const timeInput = page.getByLabel(/New reminders are scheduled for/)
-  await expect(timeInput).toBeVisible()
-  const next = (await timeInput.inputValue()) === '10:30' ? '11:15' : '10:30'
-  await timeInput.fill(next)
+  const hour = page.getByLabel('Hour')
+  await expect(hour).toBeVisible()
+  const next = (await hour.inputValue()) === '10' ? { h: '11', m: '15', label: '11:15 AM' } : { h: '10', m: '30', label: '10:30 AM' }
+  await hour.selectOption(next.h)
+  await page.getByLabel('Minute').selectOption(next.m)
+  await page.getByRole('group', { name: 'Time' }).getByRole('button', { name: 'AM', exact: true }).click()
   await page.getByRole('button', { name: /Save/ }).first().click()
-  await expect(page.getByText(`New reminders will default to ${next}`)).toBeVisible()
+  await expect(page.getByText(`New reminders will default to ${next.label}`)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Buy credit' })).toHaveAttribute('href', '/whatsapp-credit')
 
   await page.getByRole('link', { name: 'Expenses' }).filter({ has: page.locator('.bi-wallet2') }).last().click()
