@@ -11,6 +11,8 @@ import './styles/billing.css'
 import './styles/expenses.css'
 import './styles/reminders.css'
 import './styles/settings.css'
+import './styles/face.css'
+import { FaceRoute } from './pages/face/FaceRoute'
 import './styles/business.css'
 import './styles/admin.css'
 import './styles/workflow.css'
@@ -40,6 +42,10 @@ const PhotoSelection = page(() => import('./pages/PhotoSelection'))
 const SelectionEvent = page(() => import('./pages/SelectionEvent'))
 const SelectionSettings = page(() => import('./pages/SelectionSettings'))
 const FaceRecognition = page(() => import('./pages/FaceRecognition'))
+const FaceEvents = page(() => import('./pages/face/FaceEvents'))
+const FaceEventPage = page(() => import('./pages/face/FaceEventPage'))
+const FaceRegister = page(() => import('./pages/public/FaceRegister'))
+const FaceGallery = page(() => import('./pages/public/FaceGallery'))
 const AllSubscription = page(() => import('./pages/AllSubscription'))
 const MySubscription = page(() => import('./pages/MySubscription'))
 const AllAccess = page(() => import('./pages/AllAccess'))
@@ -116,8 +122,10 @@ const studioRoutes: RouteObject[] = [
   { path: 'photo-selection/:selectionId/settings', element: <SelectionSettings /> },
   // Digital Album was removed from the studio app; old bookmarks land on the dashboard.
   { path: 'digital-album', element: <Navigate to="/" replace /> },
-  // AI Face Recognition is out of scope for v1 — kept in the code, hidden behind FEATURE_FACE_RECOGNITION.
-  ...(features.faceRecognition ? [{ path: 'face-recognition', element: <FaceRecognition /> }] : []),
+  // Face Recognition (FACE_RECOGNITION_ENABLED, server). With it off: as before, the demo behind
+  // FEATURE_FACE_RECOGNITION, or not found.
+  { path: 'face-recognition', element: <FaceRoute live={<FaceEvents />} fallback={features.faceRecognition ? <FaceRecognition /> : <NotFound />} /> },
+  { path: 'face-recognition/:projectId', element: <FaceRoute live={<FaceEventPage />} fallback={<NotFound />} /> },
   { path: 'subscriptions', element: <AllSubscription /> },
   { path: 'my-subscription', element: <MySubscription /> },
   { path: 'all-access', element: <AllAccess /> },
@@ -165,6 +173,9 @@ const router = createBrowserRouter([
       { path: '/selection/:eventId/folders/:folderId', element: <ClientFolder /> },
       { path: '/a/:token', element: <PublicAlbum /> },
       { path: '/w/:slug', element: <PublicSite /> },
+      // Face Recognition: a guest's registration (/f/<code>) and private gallery (/p/<token>).
+      { path: '/f/:code', element: <FaceRegister /> },
+      { path: '/p/:token', element: <FaceGallery /> },
       {
         path: '/my-subscription/invoices/:id',
         element: (

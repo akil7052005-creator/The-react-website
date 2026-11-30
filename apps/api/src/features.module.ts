@@ -19,6 +19,11 @@ import { RemindersService } from './reminders/reminders.service'
 import { SettingsController } from './settings/settings.controller'
 import { FestivalGreetingsController } from './festivals/festival-greetings.controller'
 import { FestivalGreetingsService } from './festivals/festival-greetings.service'
+import { AdminFaceController, FaceController, PublicFaceController, PublicFaceGalleryController } from './face-recognition/face.controller'
+import { FaceJobsService } from './face-recognition/face-jobs.service'
+import { createFaceProvider, FACE_PROVIDER } from './face-recognition/face-provider'
+import { FacePublicService } from './face-recognition/face-public.service'
+import { FaceService } from './face-recognition/face.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -69,6 +74,10 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     RemindersController,
     SettingsController,
     FestivalGreetingsController,
+    FaceController,
+    PublicFaceController,
+    PublicFaceGalleryController,
+    AdminFaceController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -99,6 +108,10 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     ReminderSenderService,
     RemindersService,
     FestivalGreetingsService,
+    { provide: FACE_PROVIDER, useFactory: createFaceProvider },
+    FaceService,
+    FaceJobsService,
+    FacePublicService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

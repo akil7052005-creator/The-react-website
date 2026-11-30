@@ -1,0 +1,402 @@
+import { FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useParams } from 'react-router-dom'
+import { prepareSelfie, SelfieError } from '../../components/face/selfie'
+import { Spinner } from '../../components/ui'
+import { api, isApiError, request } from '../../lib/api'
+import { fileUrl } from '../../lib/env'
+import NotFound from '../NotFound'
+
+// Face Recognition: the page a wedding guest opens by scanning the QR (/f/<code>). No app, no login.
+// Welcome → details → selfie → consent → done. The selfie is prepared on the phone (selfie.ts) and
+// checked again on the server.
+
+type Step = 'welcome' | 'details' | 'selfie' | 'consent' | 'done'
+const CLOSED: Record<Exclude<FacePageDto['state'], 'open'>, [string, string, string]> = {
+  not_started: ['hourglass-split', 'Registration hasn’t opened yet', 'Please come back when the event begins.'],
+  closed: ['heart', 'Registration has closed', 'Thank you for being part of the day!'],
+  off: ['pause-circle', 'Registration is closed', 'Please ask the photographer.'],
+  inactive: ['info-circle', 'Registration isn’t available', 'Please ask the photographer.'],
+}
+
+const store = {
+  get(k: string) {
+    try {
+      return localStorage.getItem(k)
+    } catch {
+      return null
+    }
+  },
+  set(k: string, v: string) {
+    try {
+      localStorage.setItem(k, v)
+    } catch {
+      /* private mode */
+    }
+  },
+  del(k: string) {
+    try {
+      localStorage.removeItem(k)
+    } catch {
+      /* private mode */
+    }
+  },
+}
+
+function deviceId() {
+  const have = store.get('wm-face-device')
+  if (have && /^[A-Za-z0-9-]{16,64}$/.test(have)) return have
+  const id = crypto.randomUUID()
+  store.set('wm-face-device', id)
+  return id
+}
+
+/** The front camera in the page. Calls onUnavailable when there is no camera or no permission. */
+function FrontCamera({ onShot, onClose, onUnavailable }: { onShot: (b: Blob) => void; onClose: () => void; onUnavailable: () => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let stream: MediaStream | null = null
+    let alive = true
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
+      .then((s) => {
+        if (!alive) return s.getTracks().forEach((t) => t.stop())
+        stream = s
+        if (video.current) {
+          video.current.srcObject = s
+          void video.current.play().then(() => setReady(true))
+        }
+      })
+      .catch(() => alive && onUnavailable())
+    return () => {
+      alive = false
+      stream?.getTracks().forEach((t) => t.stop())
+    }
+  }, [onUnavailable])
+  const shoot = () => {
+    const v = video.current
+    if (!v?.videoWidth) return
+    const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight })
+    c.getContext('2d')?.drawImage(v, 0, 0)
+    c.toBlob((b) => b && onShot(b), 'image/jpeg', 0.92)
+  }
+  return (
+    <div className="fg-camera" role="dialog" aria-modal="true" aria-label="Selfie camera">
+      <video ref={video} playsInline muted />
+      <div className="fg-oval" aria-hidden="true" />
+      {!ready && (
+        <div className="fg-camera-wait">
+          <Spinner size={28} label="Starting the camera" />
+        </div>
+      )}
+      <div className="fg-camera-bar">
+        <button type="button" className="fg-cam-btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="fg-shutter" onClick={shoot} disabled={!ready} aria-label="Take selfie" />
+        <span />
+      </div>
+    </div>
+  )
+}
+
+export default function FaceRegister() {
+  const { code = '' } = useParams()
+  const [page, setPage] = useState<FacePageDto | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [step, setStep] = useState<Step>('welcome')
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [side, setSide] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [selfie, setSelfie] = useState<{ blob: Blob; url: string } | null>(null)
+  const [selfieError, setSelfieError] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState(false)
+  const [camera, setCamera] = useState(false)
+  const [cameraBlocked, setCameraBlocked] = useState(false)
+  const [consent, setConsent] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [deleted, setDeleted] = useState(false)
+  const pickRef = useRef<HTMLInputElement>(null)
+  const captureRef = useRef<HTMLInputElement>(null)
+  const tokenKey = `wm-face-del-${code}`
+
+  const load = useCallback(
+    () =>
+      api.get<FacePageDto>(`/public/face/${encodeURIComponent(code)}`).then(
+        (p) => {
+          setPage(p)
+          setLoadError(false)
+        },
+        (e: unknown) => (isApiError(e) && e.status === 404 ? setMissing(true) : setLoadError(true)),
+      ),
+    [code],
+  )
+  useEffect(() => {
+    void load()
+  }, [load])
+  useEffect(() => () => selfie && URL.revokeObjectURL(selfie.url), [selfie])
+
+  const onCameraUnavailable = useCallback(() => {
+    setCamera(false)
+    setCameraBlocked(true)
+    setSelfieError('The camera couldn’t open here. Tap “Take a selfie” again to use your phone’s camera, or choose a photo.')
+  }, [])
+
+  async function takeFile(file: Blob | undefined) {
+    if (!file) return
+    setCamera(false)
+    setSelfieError(null)
+    setPreparing(true)
+    try {
+      const blob = await prepareSelfie(file)
+      setSelfie({ blob, url: URL.createObjectURL(blob) })
+    } catch (e) {
+      setSelfie(null)
+      setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  function details(e: FormEvent) {
+    e.preventDefault()
+    const r = faceRegisterSchema.safeParse({ name, phone, side, consent: true, deviceId: 'x'.repeat(16) })
+    if (!r.success) {
+      setErrors(Object.fromEntries(r.error.issues.map((i) => [String(i.path[0]), i.message])))
+      return
+    }
+    setErrors({})
+    setStep('selfie')
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!consent || !selfie) return
+    setSending(true)
+    setSubmitError(null)
+    const fd = new FormData()
+    fd.append('name', name)
+    fd.append('phone', phone)
+    if (side) fd.append('side', side)
+    fd.append('consent', 'true')
+    fd.append('deviceId', deviceId())
+    fd.append('selfie', selfie.blob, 'selfie.jpg')
+    try {
+      const r = await request<FaceRegisterResultDto>('POST', `/public/face/${encodeURIComponent(code)}/register`, { body: fd })
+      store.set(tokenKey, r.deleteToken)
+      setStep('done')
+    } catch (err) {
+      if (isApiError(err) && err.fields?.selfie) {
+        setSelfieError(err.fields.selfie)
+        setSelfie(null)
+        setStep('selfie')
+      } else setSubmitError(isApiError(err) ? err.message : 'Couldn’t register. Check your connection and try again.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  async function deleteMine() {
+    const t = store.get(tokenKey)
+    if (!t || !window.confirm('Delete your selfie and phone number now? You won’t receive your photos.')) return
+    try {
+      await api.post(`/public/face/${encodeURIComponent(code)}/delete`, { deleteToken: t })
+      store.del(tokenKey)
+      setDeleted(true)
+    } catch {
+      setSubmitError('Couldn’t delete. Please try again.')
+    }
+  }
+
+  if (missing) return <NotFound />
+  if (!page) {
+    return (
+      <main className="fg-page">
+        {loadError ? (
+          <div className="fg-card fg-msg">
+            <i className="bi bi-wifi-off" aria-hidden="true" />
+            <h1>We couldn’t load this page</h1>
+            <button type="button" className="btn btn-primary fg-big" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <Spinner size={28} label="Loading" />
+        )}
+      </main>
+    )
+  }
+
+  const head = (
+    <header className="fg-head">
+      {page.coverUrl && <img className="fg-cover" src={fileUrl(page.coverUrl)} alt="" />}
+      <h1>{page.coupleName}</h1>
+      <p>Get your photos from {page.eventName}</p>
+    </header>
+  )
+
+  if (page.state !== 'open' && step !== 'done') {
+    const [icon, title, text] = CLOSED[page.state]
+    return (
+      <main className="fg-page">
+        <div className="fg-card fg-msg">
+          {head}
+          <i className={`bi bi-${icon}`} aria-hidden="true" />
+          <h2>{title}</h2>
+          <p>{text}</p>
+        </div>
+      </main>
+    )
+  }
+
+  return (
+    <main className="fg-page">
+      <div className="fg-card">
+        {head}
+        {step !== 'welcome' && step !== 'done' && (
+          <ol className="fg-steps" aria-label="Steps">
+            {(['details', 'selfie', 'consent'] as const).map((s, i) => (
+              <li key={s} className={step === s ? 'on' : ''} aria-current={step === s ? 'step' : undefined}>
+                {i + 1}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {step === 'welcome' && (
+          <div className="fg-welcome">
+            {page.welcomeMessage && <p className="fg-welcome-text">{page.welcomeMessage}</p>}
+            <p>Share your name, WhatsApp number and a selfie. We’ll send you only the photos you’re in.</p>
+            <button type="button" className="btn btn-primary fg-big" onClick={() => setStep('details')}>
+              Get started
+            </button>
+          </div>
+        )}
+
+        {step === 'details' && (
+          <form className="fg-form" onSubmit={details} noValidate>
+            <div className={`field${errors.name ? ' has-error' : ''}`}>
+              <label htmlFor="fg-name">Your name</label>
+              <input id="fg-name" value={name} maxLength={FACE_NAME_MAX} autoComplete="name" onChange={(e) => setName(e.target.value)} aria-invalid={Boolean(errors.name) || undefined} aria-describedby={errors.name ? 'fg-name-e' : undefined} />
+              {errors.name && (
+                <span id="fg-name-e" className="field-error">
+                  {errors.name}
+                </span>
+              )}
+            </div>
+            <div className={`field${errors.phone ? ' has-error' : ''}`}>
+              <label htmlFor="fg-phone">WhatsApp number</label>
+              <div className="fg-phone">
+                <span aria-hidden="true">+91</span>
+                <input id="fg-phone" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} aria-invalid={Boolean(errors.phone) || undefined} aria-describedby={errors.phone ? 'fg-phone-e' : undefined} />
+              </div>
+              {errors.phone && (
+                <span id="fg-phone-e" className="field-error">
+                  {errors.phone}
+                </span>
+              )}
+            </div>
+            <fieldset className="fg-side">
+              <legend>You are from (optional)</legend>
+              <div>
+                {FACE_SIDES.map((s) => (
+                  <label key={s} className={side === s ? 'on' : ''}>
+                    <input type="radio" name="fg-side" value={s} checked={side === s} onChange={() => setSide(s)} />
+                    {FACE_SIDE_LABELS[s]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <button type="submit" className="btn btn-primary fg-big">
+              Next
+            </button>
+          </form>
+        )}
+
+        {step === 'selfie' && (
+          <div className="fg-selfie">
+            <p>Take a clear selfie: just you, facing the camera, in good light.</p>
+            {selfie ? <img className="fg-selfie-preview" src={selfie.url} alt="Your selfie" /> : <div className="fg-selfie-empty" aria-hidden="true"><i className="bi bi-person-bounding-box" /></div>}
+            {preparing && <Spinner label="Checking your selfie" />}
+            {selfieError && (
+              <p className="fg-error" role="alert">
+                {selfieError}
+              </p>
+            )}
+            <button type="button" className="btn btn-primary fg-big" disabled={preparing} onClick={() => (navigator.mediaDevices?.getUserMedia && !cameraBlocked ? setCamera(true) : captureRef.current?.click())}>
+              <i className="bi bi-camera" aria-hidden="true" /> {selfie ? 'Retake selfie' : 'Take a selfie'}
+            </button>
+            <button type="button" className="btn btn-ghost fg-big" disabled={preparing} onClick={() => pickRef.current?.click()}>
+              <i className="bi bi-images" aria-hidden="true" /> Choose from gallery
+            </button>
+            <input ref={captureRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => (void takeFile(e.target.files?.[0]), (e.target.value = ''))} />
+            <input ref={pickRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" hidden onChange={(e) => (void takeFile(e.target.files?.[0]), (e.target.value = ''))} />
+            {selfie && (
+              <button type="button" className="btn btn-primary fg-big" onClick={() => setStep('consent')}>
+                Use this selfie
+              </button>
+            )}
+            <button type="button" className="link fg-back" onClick={() => setStep('details')}>
+              Back
+            </button>
+          </div>
+        )}
+
+        {step === 'consent' && (
+          <form className="fg-form" onSubmit={submit} noValidate>
+            <label className="fg-consent">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
+              <span>{page.consentText}</span>
+            </label>
+            <details className="fg-privacy">
+              <summary>Privacy note</summary>
+              <p>
+                Your selfie is used only to find you in this event’s photos, and your number only to send them to you. Nothing is shared with anyone else or used for any other event. Your selfie, phone number and face data are deleted {page.retentionDays} days after the
+                event, or at once if you tap “Delete my data”.
+              </p>
+            </details>
+            {submitError && (
+              <p className="fg-error" role="alert">
+                {submitError}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary fg-big" disabled={!consent || sending}>
+              {sending ? 'Registering…' : 'Register'}
+            </button>
+            <button type="button" className="link fg-back" onClick={() => setStep('selfie')}>
+              Back
+            </button>
+          </form>
+        )}
+
+        {step === 'done' && (
+          <div className="fg-done" role="status">
+            {deleted ? (
+              <>
+                <i className="bi bi-trash" aria-hidden="true" />
+                <h2>Your data was deleted</h2>
+                <p>Your selfie and phone number are gone.</p>
+              </>
+            ) : (
+              <>
+                <i className="bi bi-check-circle-fill" aria-hidden="true" />
+                <h2>You’re registered!</h2>
+                <p>We’ll send your photos on WhatsApp once they’re ready.</p>
+                {store.get(tokenKey) && (
+                  <button type="button" className="link fg-delete" onClick={() => void deleteMine()}>
+                    Delete my data
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {camera && <FrontCamera onShot={(b) => void takeFile(b)} onClose={() => setCamera(false)} onUnavailable={onCameraUnavailable} />}
+    </main>
+  )
+}

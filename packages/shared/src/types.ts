@@ -76,7 +76,7 @@ export interface UserDto {
 export interface MeDto {
   user: UserDto
   studio: StudioDto | null
-  features: { faceRecognition: boolean }
+  features: { faceRecognition: boolean; /** Face Recognition, the real feature (FACE_RECOGNITION_ENABLED). */ faceRecognitionLive?: boolean }
 }
 
 export interface ClientDto {

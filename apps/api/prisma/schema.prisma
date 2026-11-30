@@ -264,6 +264,8 @@ model Studio {
   bookings        Booking[]
   staff           Staff[]
   reminders       Reminder[]
+  faceEvents      FaceEvent[]
+  faceSetting     FaceStudioSetting?
 
   @@index([removedAt])
   @@map("studios")
@@ -527,6 +529,7 @@ model Selection {
   log      SelectionLog[]
   albums   Album[]
   reminders Reminder[]
+  faceEvent FaceEvent?
 
   @@unique([studioId, code])
   @@index([studioId, deadline])
@@ -1512,4 +1515,150 @@ model FestivalGreeting {
 
   @@index([status, sendAt])
   @@map("festival_greetings")
+}
+
+// ---------------------------------------------------------------- Face Recognition (VIP; FACE_RECOGNITION_ENABLED)
+
+/// One project's face-recognition setup. Guests register at /f/<code>; the project's photos are scanned.
+model FaceEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  studioId        String    @map("studio_id") @db.Uuid
+  projectId       String    @unique @map("project_id") @db.Uuid
+  enabled         Boolean   @default(false)
+  /// 24 URL-safe random characters; Regenerate replaces it.
+  code            String    @unique
+  openFrom        DateTime? @map("open_from")
+  openTill        DateTime? @map("open_till")
+  /// The couple's cover photo in storage (never a project photo).
+  coverKey        String?   @map("cover_key")
+  coverMime       String?   @map("cover_mime")
+  welcomeMessage  String    @default("") @map("welcome_message")
+  /// Folder ids of the project to scan.
+  scanFolderIds   Json      @default("[]") @map("scan_folder_ids")
+  autoScan        Boolean   @default(false) @map("auto_scan")
+  /// FaceMatchThreshold, 80–99.
+  threshold       Int       @default(90)
+  /// Watermark guest photos with the project's watermark.
+  watermark       Boolean   @default(true)
+  retentionDays   Int       @default(90) @map("retention_days")
+  messageTemplate String    @map("message_template")
+  /// The provider's collection for this project (one per project, never shared).
+  collectionId    String    @unique @map("collection_id")
+  /// Retention ended: guests, selfies and face data deleted (the wedding photos stay).
+  purgedAt        DateTime? @map("purged_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  studio  Studio         @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  project Selection      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  guests  FaceGuest[]
+  photos  FacePhoto[]
+  jobs    FaceScanJob[]
+
+  @@index([studioId, createdAt])
+  @@map("face_events")
+}
+
+/// A guest who registered with a selfie. One per phone number per event.
+model FaceGuest {
+  id              String    @id @default(uuid()) @db.Uuid
+  faceEventId     String    @map("face_event_id") @db.Uuid
+  name            String
+  /// +91XXXXXXXXXX
+  phone           String
+  side            String?
+  selfieKey       String    @map("selfie_key")
+  selfieMime      String    @map("selfie_mime")
+  consentText     String    @map("consent_text")
+  consentAt       DateTime  @map("consent_at")
+  consentIp       String    @map("consent_ip")
+  deviceId        String    @map("device_id")
+  /// WAITING | MATCHED | REVIEWED | SENT
+  status          String    @default("WAITING")
+  /// The private gallery link (/p/<token>).
+  galleryToken    String    @unique @map("gallery_token")
+  /// SHA-256 of the guest's "Delete my data" token.
+  deleteTokenHash String    @map("delete_token_hash")
+  searchedAt      DateTime? @map("searched_at")
+  sentAt          DateTime? @map("sent_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  event   FaceEvent   @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
+  matches FaceMatch[]
+
+  @@unique([faceEventId, phone])
+  @@index([faceEventId, status])
+  @@map("face_guests")
+}
+
+/// A project photo that was scanned: the provider's face ids found in it (no image or vector kept here).
+model FacePhoto {
+  id          String    @id @default(uuid()) @db.Uuid
+  faceEventId String    @map("face_event_id") @db.Uuid
+  /// The project photo (no foreign key: when it is deleted the cleanup removes its faces and matches).
+  photoId     String    @map("photo_id") @db.Uuid
+  scannedAt   DateTime? @map("scanned_at")
+  faceIds     Json      @default("[]") @map("face_ids")
+  faceCount   Int       @default(0) @map("face_count")
+  attempts    Int       @default(0)
+  error       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  event FaceEvent @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
+
+  @@unique([faceEventId, photoId])
+  @@index([faceEventId, scannedAt])
+  @@map("face_photos")
+}
+
+/// A photo found for a guest (by the AI, or added by the studio). Removed ones stay removed on re-matching.
+model FaceMatch {
+  id          String   @id @default(uuid()) @db.Uuid
+  faceGuestId String   @map("face_guest_id") @db.Uuid
+  photoId     String   @map("photo_id") @db.Uuid
+  similarity  Float?
+  /// ai | manual
+  source      String   @default("ai")
+  removed     Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  guest FaceGuest @relation(fields: [faceGuestId], references: [id], onDelete: Cascade)
+
+  @@unique([faceGuestId, photoId])
+  @@index([photoId])
+  @@map("face_matches")
+}
+
+/// A scan of the chosen folders, worked through in the background.
+model FaceScanJob {
+  id          String    @id @default(uuid()) @db.Uuid
+  faceEventId String    @map("face_event_id") @db.Uuid
+  total       Int       @default(0)
+  done        Int       @default(0)
+  /// QUEUED | RUNNING | DONE | FAILED
+  status      String    @default("QUEUED")
+  error       String?
+  startedAt   DateTime? @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  event FaceEvent @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("face_scan_jobs")
+}
+
+/// Admin → Studios: Face Recognition off for a studio, and its scan limits (no row = on, defaults).
+model FaceStudioSetting {
+  studioId    String   @id @map("studio_id") @db.Uuid
+  disabled    Boolean  @default(false)
+  maxPerEvent Int      @default(10000) @map("max_per_event")
+  maxPerMonth Int      @default(50000) @map("max_per_month")
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@map("face_studio_settings")
 }

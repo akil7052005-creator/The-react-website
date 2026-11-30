@@ -9,6 +9,7 @@ import { api, isApiError } from '../../lib/api'
 import { formatIstDate } from '../../lib/admin'
 import { toastError } from '../../lib/query'
 import { ChangeStudioPlanModal } from './ChangeStudioPlanModal'
+import { AdminFaceCell, useAdminFaceRows } from '../../components/face/AdminFaceCell'
 
 const PAGE_SIZES = ['10', '25', '50', '100']
 const PLAN_FILTERS = [
@@ -39,6 +40,7 @@ const STATUS: Record<AdminStudioRowDto['status'], { label: string; cls: string }
 
 /** Admin → Studios: every registered studio, newest first, with Change plan (the admin pays), remove (type the name) and restore. */
 function AdminStudios() {
+  const face = useAdminFaceRows()
   const qc = useQueryClient()
   const [url, setUrl] = useUrlState({ search: '', plan: 'all', page: '1', limit: '25' })
   const [search, setSearch] = useDebouncedUrlSearch(url.search, (v) => setUrl({ search: v, page: '1' }))
@@ -119,6 +121,7 @@ function AdminStudios() {
                   <th>Start date</th>
                   <th>Expiry date</th>
                   <th>Status</th>
+                  {face.live && <th>Face Recognition</th>}
                   <th className="pl-c-action">Remove</th>
                 </tr>
               </thead>
@@ -161,6 +164,11 @@ function AdminStudios() {
                     <td>
                       <span className={`as-status ${STATUS[s.status].cls}`}>{STATUS[s.status].label}</span>
                     </td>
+                    {face.live && (
+                      <td>
+                        <AdminFaceCell studioId={s.id} studioName={s.name} row={face.rows.get(s.id)} />
+                      </td>
+                    )}
                     <td className="pl-c-action">
                       {s.removed ? (
                         <span className="as-removed" title={`Removed ${formatIstDate(s.removed.at)}${s.removed.by ? ` by ${s.removed.by}` : ''}; deleted for good on ${formatIstDate(s.removed.purgeAt)}`}>

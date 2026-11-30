@@ -67,6 +67,13 @@ const schema = z.object({
   // too low and every user shares the proxy's IP (and its rate limit), too high and IPs can be spoofed.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   FEATURE_FACE_RECOGNITION: bool,
+  // Face Recognition (VIP), the real feature: off unless "true". Uses Amazon Rekognition (ap-south-1).
+  FACE_RECOGNITION_ENABLED: bool,
+  // rekognition (default) or mock (a stand-in for local testing only).
+  FACE_PROVIDER: z.enum(['rekognition', 'mock']).default('rekognition'),
+  FACE_AWS_ACCESS_KEY_ID: z.string().optional(),
+  FACE_AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  FACE_AWS_REGION: z.string().default('ap-south-1'),
   RATE_LIMIT_ADMIN_PER_MIN: z.coerce.number().int().default(120),
   // Photo uploads have their own bucket: a 1,000-photo folder is 1,000 requests within a minute or
   // two, far past the general limit. Login-only, and plan limits still apply.

@@ -10,6 +10,12 @@ export interface NavItem {
   badge?: string
   /** Only shown when this feature flag is on. */
   flag?: keyof typeof features
+  /** Only shown when the server turns this feature on (/auth/me → features). */
+  serverFlag?: 'faceRecognitionLive'
+  /** Hidden when the server turns this feature on (the item it replaces). */
+  hiddenByServerFlag?: 'faceRecognitionLive'
+  /** Shows a "VIP" badge to studios not on VIP. */
+  vipBadge?: boolean
   /** A collapsible group: the item expands to these sub-items (its own `to` is the group's path prefix). */
   children?: NavItem[]
 }
@@ -20,7 +26,8 @@ const allSections: { label: string; items: NavItem[] }[] = [
     items: [
       { to: '/', label: 'Dashboard', icon: 'grid-1x2', featureKey: 'dashboard' },
       { to: '/photo-selection', label: 'Photo Selection', icon: 'images', featureKey: 'photoSelection' },
-      { to: '/face-recognition', label: 'AI Face Recognition', icon: 'person-bounding-box', featureKey: 'faceRecognition', flag: 'faceRecognition' },
+      { to: '/face-recognition', label: 'Face Recognition', icon: 'person-bounding-box', featureKey: 'faceRecognitionLive', serverFlag: 'faceRecognitionLive', vipBadge: true },
+      { to: '/face-recognition', label: 'AI Face Recognition', icon: 'person-bounding-box', featureKey: 'faceRecognition', flag: 'faceRecognition', hiddenByServerFlag: 'faceRecognitionLive' },
     ],
   },
   {

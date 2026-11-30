@@ -86,6 +86,8 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
           <div className="nav-section" key={section.label}>
             <p className="nav-label">{section.label}</p>
             {section.items.map((item) => {
+              if (item.serverFlag && !me.features[item.serverFlag]) return null
+              if (item.hiddenByServerFlag && me.features[item.hiddenByServerFlag]) return null
               if (item.children) return <NavGroup key={item.to} item={item} onNavigate={onNavigate} />
               const feat = features[item.featureKey]
               const link = (
@@ -93,6 +95,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
                   <i className={`bi bi-${item.icon}`} />
                   <span>{item.label}</span>
                   {item.badge && <span className="nav-badge">{item.badge}</span>}
+                  {item.vipBadge && studio.plan.code !== 'ALL_ACCESS' && <span className="nav-badge">VIP</span>}
                 </NavLink>
               )
 
