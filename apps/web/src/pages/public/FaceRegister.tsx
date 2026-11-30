@@ -138,7 +138,12 @@ export default function FaceRegister() {
   useEffect(() => {
     void load()
   }, [load])
-  useEffect(() => () => selfie && URL.revokeObjectURL(selfie.url), [selfie])
+  useEffect(
+    () => () => {
+      if (selfie) URL.revokeObjectURL(selfie.url)
+    },
+    [selfie],
+  )
 
   const onCameraUnavailable = useCallback(() => {
     setCamera(false)
@@ -327,7 +332,7 @@ export default function FaceRegister() {
                 {selfieError}
               </p>
             )}
-            <button type="button" className="btn btn-primary fg-big" disabled={preparing} onClick={() => (navigator.mediaDevices?.getUserMedia && !cameraBlocked ? setCamera(true) : captureRef.current?.click())}>
+            <button type="button" className="btn btn-primary fg-big" disabled={preparing} onClick={() => (typeof navigator.mediaDevices?.getUserMedia === 'function' && !cameraBlocked ? setCamera(true) : captureRef.current?.click())}>
               <i className="bi bi-camera" aria-hidden="true" /> {selfie ? 'Retake selfie' : 'Take a selfie'}
             </button>
             <button type="button" className="btn btn-ghost fg-big" disabled={preparing} onClick={() => pickRef.current?.click()}>
