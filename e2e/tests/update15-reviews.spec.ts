@@ -35,6 +35,8 @@ test('studio: the "rate Wedmanage" popup on the dashboard', async ({ page }) => 
   const folder = await (await page.request.post(`/api/v1/selections/${sel.id}/folders`, { data: { name: 'Haldi' } })).json()
   const up = await page.request.post(`/api/v1/selections/${sel.id}/photos`, { multipart: { folderId: folder.id, file: { name: 'H0.png', mimeType: 'image/png', buffer: gradientPng(60, 40, 30, 90) } } })
   expect(up.ok()).toBe(true)
+  // A studio is asked once it has shared a selection (or after 7 days), so share it (copy link).
+  expect((await page.request.post(`/api/v1/selections/${sel.id}/mark-shared`)).ok()).toBe(true)
 
   await page.goto('/')
   const pop = page.getByRole('dialog', { name: 'How are you enjoying Wedmanage?' })
@@ -102,8 +104,10 @@ test('studio: bell, Reviews page, My Website; text stays plain text', async ({ p
   await expect(row).toContainText('<b>Amazing</b> photos <script>window.__xss = 1</script>')
   expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined()
   await expect(page.getByTestId('review-summary')).toContainText('Total reviews')
-  await row.getByRole('checkbox').check({ force: true })
+  // The switch turns on once the server confirms.
+  await row.getByRole('checkbox').click({ force: true })
   await expect(page.getByText('Shown on My Website')).toBeVisible()
+  await expect(row.getByRole('checkbox')).toBeChecked()
 
   // Photo Selection: the Reviewed badge.
   await page.goto(`/photo-selection?search=${encodeURIComponent(customer)}`)
@@ -124,8 +128,10 @@ test('admin: App Reviews → Show on Home → the home page section', async ({ p
   await expect(page.getByRole('heading', { name: 'App Reviews', level: 1 })).toBeVisible()
   const row = page.getByTestId('app-reviews-table').getByRole('row', { name: /Selection used to take us days/ })
   await expect(row).toContainText('Yes')
-  await row.getByRole('checkbox').check({ force: true })
+  // The switch turns on once the server confirms.
+  await row.getByRole('checkbox').click({ force: true })
   await expect(page.getByText('Shown on the home page')).toBeVisible()
+  await expect(row.getByRole('checkbox')).toBeChecked()
 
   const visitor = await (await browser.newContext()).newPage()
   await visitor.goto('/')
