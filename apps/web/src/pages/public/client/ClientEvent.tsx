@@ -1,6 +1,7 @@
 import type { ClientFolderDto, ClientSelectionDto } from '@weddyzone/shared'
 import type { ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { CustomerReviewPrompt } from '../../../components/reviews/ReviewPrompts'
 import { clientFileUrl } from '../../../lib/clientSession'
 import { APP_NAME } from '../../../lib/env'
 import { ClientGate, ClientTabs, noSave, StudioLogo, SubmitSelection, SubmittedBanner, ThankYou } from './ClientParts'
@@ -94,6 +95,7 @@ function EventHome({ selection }: { selection: ClientSelectionDto }) {
         )}
       </main>
       <footer className="cp-foot">🔒 Secure access · Powered by {APP_NAME}</footer>
+      <CustomerReviewPrompt selectionId={selection.id} />
     </div>
   )
 }

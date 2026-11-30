@@ -24,6 +24,8 @@ import { FaceJobsService } from './face-recognition/face-jobs.service'
 import { createFaceProvider, FACE_PROVIDER } from './face-recognition/face-provider'
 import { FacePublicService } from './face-recognition/face-public.service'
 import { FaceService } from './face-recognition/face.service'
+import { AdminAppReviewsController, ClientReviewController, PublicReviewsController, StudioReviewsController } from './reviews/reviews.controller'
+import { ReviewsService } from './reviews/reviews.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -78,6 +80,10 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PublicFaceController,
     PublicFaceGalleryController,
     AdminFaceController,
+    ClientReviewController,
+    StudioReviewsController,
+    AdminAppReviewsController,
+    PublicReviewsController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -112,6 +118,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     FaceService,
     FaceJobsService,
     FacePublicService,
+    ReviewsService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

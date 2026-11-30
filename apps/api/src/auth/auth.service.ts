@@ -83,8 +83,12 @@ export class AuthService {
     return {
       user: { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role },
       studio: user.studioId ? await this.studios.dto(user.studioId) : null,
-      // The real Face Recognition is listed only when on, so /auth/me is unchanged with it off.
-      features: { faceRecognition: config().FEATURE_FACE_RECOGNITION, ...(config().FACE_RECOGNITION_ENABLED ? { faceRecognitionLive: true } : {}) },
+      // Face Recognition and Reviews are listed only when on, so /auth/me is unchanged with them off.
+      features: {
+        faceRecognition: config().FEATURE_FACE_RECOGNITION,
+        ...(config().FACE_RECOGNITION_ENABLED ? { faceRecognitionLive: true } : {}),
+        ...(config().REVIEWS_ENABLED ? { reviews: true } : {}),
+      },
     }
   }
 

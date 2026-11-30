@@ -11,7 +11,7 @@ export interface NavItem {
   /** Only shown when this feature flag is on. */
   flag?: keyof typeof features
   /** Only shown when the server turns this feature on (/auth/me → features). */
-  serverFlag?: 'faceRecognitionLive'
+  serverFlag?: 'faceRecognitionLive' | 'reviews'
   /** Hidden when the server turns this feature on (the item it replaces). */
   hiddenByServerFlag?: 'faceRecognitionLive'
   /** Shows a "VIP" badge to studios not on VIP. */
@@ -45,6 +45,7 @@ const allSections: { label: string; items: NavItem[] }[] = [
           { to: '/reminders/staff', label: 'Staff reminders', icon: 'people', featureKey: 'staffReminders' },
         ],
       },
+      { to: '/reviews', label: 'Reviews', icon: 'star', featureKey: 'reviews', serverFlag: 'reviews' },
       { to: '/my-website', label: 'My Website', icon: 'globe2', featureKey: 'myWebsite' },
       { to: '/gallery-banner', label: 'Gallery Banner', icon: 'image', featureKey: 'galleryBanner' },
     ],

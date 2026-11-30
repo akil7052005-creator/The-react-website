@@ -195,6 +195,8 @@ export const NOTIFICATION_TYPES = [
   'ADMIN_DIGEST',
   // A festival greeting from Wedmanage to every studio (admin → Festival greetings).
   'FESTIVAL_GREETING',
+  // A customer rated the studio from their photo-selection page (Reviews).
+  'CUSTOMER_REVIEW',
 ] as const
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 

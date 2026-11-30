@@ -229,6 +229,8 @@ model Studio {
   reminderDefaultTime String? @map("reminder_default_time")
   // Settings → Notifications: in-app notification groups turned off, e.g. { "leads": false } (null = all on).
   notificationPrefs Json? @map("notification_prefs")
+  // Reviews: the studio's Google review link, offered to customers after a 4–5 star review (null = none).
+  googleReviewUrl String? @map("google_review_url")
   // Removed by a platform admin: closed at once, restorable for 30 days, then purged (row kept for tax records).
   removedAt         DateTime? @map("removed_at")
   removedById       String?   @map("removed_by_id") @db.Uuid
@@ -266,6 +268,9 @@ model Studio {
   reminders       Reminder[]
   faceEvents      FaceEvent[]
   faceSetting     FaceStudioSetting?
+  customerReviews CustomerReview[]
+  appReview       AppReview?
+  reviewPrompts   ReviewPromptState[]
 
   @@index([removedAt])
   @@map("studios")
@@ -530,6 +535,7 @@ model Selection {
   albums   Album[]
   reminders Reminder[]
   faceEvent FaceEvent?
+  customerReview CustomerReview?
 
   @@unique([studioId, code])
   @@index([studioId, deadline])
@@ -1661,4 +1667,68 @@ model FaceStudioSetting {
   studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
   @@map("face_studio_settings")
+}
+
+// ---------------------------------------------------------------- Reviews (REVIEWS_ENABLED)
+
+/// A customer's rating of the studio, from their photo-selection page. One per project.
+model CustomerReview {
+  id            String   @id @default(uuid()) @db.Uuid
+  studioId      String   @map("studio_id") @db.Uuid
+  projectId     String   @unique @map("project_id") @db.Uuid
+  /// The selection code the customer used.
+  selectionCode String   @map("selection_code")
+  customerName  String   @map("customer_name")
+  eventName     String   @map("event_name")
+  rating        Int
+  text          String?
+  showOnWebsite Boolean  @default(false) @map("show_on_website")
+  /// Hidden by the studio (soft delete).
+  hidden        Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  studio  Studio    @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  project Selection @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, createdAt])
+  @@map("customer_reviews")
+}
+
+/// A studio's rating of Wedmanage. One per studio.
+model AppReview {
+  id         String   @id @default(uuid()) @db.Uuid
+  studioId   String   @unique @map("studio_id") @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  rating     Int
+  text       String?
+  /// The studio allowed Wedmanage to show it on its website.
+  publicOk   Boolean  @default(false) @map("public_ok")
+  showOnHome Boolean  @default(false) @map("show_on_home")
+  hidden     Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@index([showOnHome, publicOk, hidden])
+  @@map("app_reviews")
+}
+
+/// When to show a review popup: audience "studio" (rate Wedmanage) or "customer" (rate the studio, per project).
+model ReviewPromptState {
+  id              String    @id @default(uuid()) @db.Uuid
+  /// "studio:<studioId>" or "customer:<projectId>".
+  promptKey       String    @unique @map("prompt_key")
+  audience        String
+  studioId        String    @map("studio_id") @db.Uuid
+  projectId       String?   @map("project_id") @db.Uuid
+  dismissCount    Int       @default(0) @map("dismiss_count")
+  lastDismissedAt DateTime? @map("last_dismissed_at")
+  neverShow       Boolean   @default(false) @map("never_show")
+  reviewed        Boolean   @default(false)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@map("review_prompt_state")
 }

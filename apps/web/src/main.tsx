@@ -13,6 +13,7 @@ import './styles/reminders.css'
 import './styles/settings.css'
 import './styles/face.css'
 import { FaceRoute } from './pages/face/FaceRoute'
+import './styles/reviews.css'
 import './styles/business.css'
 import './styles/admin.css'
 import './styles/workflow.css'
@@ -56,6 +57,7 @@ const Expenses = page(() => import('./pages/Expenses'))
 const CustomerReminders = page(() => import('./pages/CustomerReminders'))
 const StaffReminders = page(() => import('./pages/StaffReminders'))
 const Settings = page(() => import('./pages/Settings'))
+const Reviews = page(() => import('./pages/Reviews'))
 const ExpenseCustomer = page(() => import('./pages/ExpenseCustomer'))
 const MyWebsite = page(() => import('./pages/MyWebsite'))
 const GalleryBanner = page(() => import('./pages/GalleryBanner'))
@@ -85,6 +87,7 @@ const AdminSubscriptionDetail = page(() => import('./pages/admin/AdminSubscripti
 const AdminAlerts = page(() => import('./pages/admin/AdminAlerts'))
 const AdminSettings = page(() => import('./pages/admin/AdminSettings'))
 const AdminFestivals = page(() => import('./pages/admin/AdminFestivals'))
+const AdminAppReviews = page(() => import('./pages/admin/AdminAppReviews'))
 const PlanInvoice = page(() => import('./pages/PlanInvoice'))
 const AdminPlanInvoice = page(() => import('./pages/PlanInvoice').then((m) => ({ default: m.AdminPlanInvoice })))
 
@@ -137,6 +140,7 @@ const studioRoutes: RouteObject[] = [
   { path: 'reminders', element: <Navigate to="/reminders/customers" replace /> },
   { path: 'reminders/customers', element: <CustomerReminders /> },
   { path: 'reminders/staff', element: <StaffReminders /> },
+  { path: 'reviews', element: <Reviews /> },
   { path: 'settings', element: <Settings /> },
   { path: 'settings/:section', element: <Settings /> },
   { path: 'my-website', element: <MyWebsite /> },
@@ -220,6 +224,7 @@ const router = createBrowserRouter([
           { path: 'help', element: <AdminFaqs /> },
           { path: 'plans', element: <AdminPlans /> },
           { path: 'festivals', element: <AdminFestivals /> },
+          { path: 'app-reviews', element: <AdminAppReviews /> },
           { path: 'logout', element: <Logout /> },
           { path: '*', element: <NotFound /> },
         ],

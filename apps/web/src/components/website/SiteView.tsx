@@ -6,6 +6,7 @@ import poster from '../../assets/wedding-photo.jpg'
 import { api } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 import { applyApiErrors, SubmitButton, TextAreaField, TextField, useZodForm } from '../form/form'
+import { SiteReviews } from '../reviews/ReviewWidgets'
 
 export interface SiteSettings {
   sections: WebsiteSectionDto[]
@@ -147,8 +148,24 @@ export function SiteView({ data, settings, preview = false }: { data: PublicWebs
           </section>
         )
       case 'reviews':
+        // Reviews (when on): the ones the studio chose; otherwise the same placeholder as before.
+        return (
+          <SiteReviews
+            key={s.key}
+            slug={data.studio.slug}
+            preview={preview}
+            fallback={
+              preview ? (
+                <section className="site-section">
+                  <h2>{s.label}</h2>
+                  <p className="site-muted">Coming soon.</p>
+                </section>
+              ) : null
+            }
+          />
+        )
       case 'blog':
-        // No reviews/blog content in v1 — the sections render only in the studio's preview as placeholders.
+        // No blog content in v1 — the section renders only in the studio's preview as a placeholder.
         return preview ? (
           <section key={s.key} className="site-section">
             <h2>{s.label}</h2>

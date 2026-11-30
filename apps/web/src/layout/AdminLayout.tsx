@@ -15,6 +15,7 @@ const adminNav = [
     { to: '/admin/help', label: 'Help Center', icon: 'question-circle' },
     { to: '/admin/plans', label: 'Plans', icon: 'box-seam' },
     { to: '/admin/festivals', label: 'Festival greetings', icon: 'stars' },
+    { to: '/admin/app-reviews', label: 'App Reviews', icon: 'star', serverFlag: 'reviews' as const },
     { to: '/admin/settings', label: 'Settings', icon: 'gear' },
   ] },
 ]
@@ -39,7 +40,7 @@ function AdminLayout() {
           {adminNav.map((section) => (
             <div className="nav-section" key={section.label}>
               <p className="nav-label">{section.label}</p>
-              {section.items.map((item) => (
+              {section.items.filter((item) => !('serverFlag' in item && item.serverFlag) || me.features?.[item.serverFlag] === true).map((item) => (
                 <NavLink key={item.to} to={item.to} end={'end' in item} className="nav-link" onClick={close}>
                   <i className={`bi bi-${item.icon}`} />
                   <span>{item.label}</span>

@@ -4,6 +4,8 @@ import type { DashboardDto, EventDto, Paginated, SelectionDto, SelectionEffectiv
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMe } from '../auth/AuthProvider'
 import { HeroCarousel } from '../components/dashboard/HeroCarousel'
+import { AppReviewPrompt } from '../components/reviews/ReviewPrompts'
+import { RatingCard } from '../components/reviews/ReviewWidgets'
 import { EventModal } from '../components/EventModal'
 import { LIVE_POLL_MS, selectionPath, selectionPill, type StatusPill } from '../components/selection/selectionUi'
 import { ErrorState, Skeleton, TableSkeleton } from '../components/ui'
@@ -96,6 +98,9 @@ function Dashboard() {
       <UsageMeter />
 
       <HeroCarousel />
+
+      <RatingCard />
+      <AppReviewPrompt />
 
       {q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} title="We could not load your dashboard" />

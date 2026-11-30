@@ -9,6 +9,7 @@ import { DownloadSelectedModal } from '../components/selection/DownloadSelectedM
 import { EventDetailsModal } from '../components/selection/EventDetailsModal'
 import { SelectionAutoReminderCard, selectionDone, SelectionReminderButton, SelectionReminderModal, selectionWasSent } from '../components/reminders/SelectionReminder'
 import { ResetSelectionModal } from '../components/selection/ResetSelectionModal'
+import { ReviewedBadge, useReviewedProjects } from '../components/reviews/ReviewWidgets'
 import { LIVE_POLL_MS, refreshSelection, selectionPath } from '../components/selection/selectionUi'
 import { SelectionStatusPill } from '../components/selection/SelectionStatusPill'
 import { copyToClipboard, ShareModal } from '../components/selection/ShareModal'
@@ -119,6 +120,7 @@ function PhotoSelection() {
   const [sharing, setSharing] = useState<SelectionDto | null>(null)
   const [reopening, setReopening] = useState<SelectionDto | null>(null)
   const [reminderFor, setReminderFor] = useState<SelectionDto | null>(null)
+  const reviewed = useReviewedProjects()
   // Phones (≤ 640px) show cards, filter chips and a ⋮ sheet instead of the table.
   const phone = useIsPhoneList()
   const [chip, setChip] = useState<PhoneGroup | 'all'>('all')
@@ -356,6 +358,7 @@ function PhotoSelection() {
                       </td>
                       <td className="pl-c-status">
                         <SelectionStatusPill selection={s} className="pl-status" onReopen={() => setReopening(s)} />
+                        <ReviewedBadge rating={reviewed[s.id]} />
                       </td>
                       <td className="pl-c-action">
                         <div className="pl-actions">

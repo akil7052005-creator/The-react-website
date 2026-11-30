@@ -74,6 +74,8 @@ const schema = z.object({
   FACE_AWS_ACCESS_KEY_ID: z.string().optional(),
   FACE_AWS_SECRET_ACCESS_KEY: z.string().optional(),
   FACE_AWS_REGION: z.string().default('ap-south-1'),
+  // Reviews: customers rate the studio, studios rate Wedmanage. Off unless "true".
+  REVIEWS_ENABLED: bool,
   RATE_LIMIT_ADMIN_PER_MIN: z.coerce.number().int().default(120),
   // Photo uploads have their own bucket: a 1,000-photo folder is 1,000 requests within a minute or
   // two, far past the general limit. Login-only, and plan limits still apply.

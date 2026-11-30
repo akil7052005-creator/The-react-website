@@ -16,6 +16,7 @@ import { api, isApiError } from '../lib/api'
 import { toastError } from '../lib/query'
 import { formatNumber } from '../utils/format'
 import { ChangePassword, LogoControls, ProfileForm } from './MyProfile'
+import { GoogleReviewLinkCard } from '../components/reviews/ReviewWidgets'
 
 /**
  * /settings: one place for the studio's settings. Every section edits the same data, through the same
@@ -62,6 +63,7 @@ function StudioSection() {
           <Card title="Details">
             <ProfileForm key={studio.id} studio={studio} />
           </Card>
+          <GoogleReviewLinkCard />
         </>
       )}
     </Section>
