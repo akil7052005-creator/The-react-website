@@ -17,6 +17,8 @@ import { toastError } from '../../lib/query'
 import { applyApiErrors, FieldShell, SubmitButton, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal, useConfirm } from '../Modal'
 import { EmptyState, ErrorState, TableSkeleton } from '../ui'
+import { StudioDefaults } from '../defaultTemplates/StudioDefaults'
+import { useStudioDefaults } from '../defaultTemplates/dtApi'
 import { MessageEditor } from './MessageEditor'
 import { useRefreshReminders, useReminderTemplates } from './remindersApi'
 
@@ -92,7 +94,9 @@ export function TemplatesTab({ audiences }: { audiences: ReminderAudience[] }) {
   const refresh = useRefreshReminders()
   const confirm = useConfirm()
   const [editing, setEditing] = useState<ReminderTemplateDto | 'new' | null>(null)
-  const rows = (all.data ?? []).filter((t) => audiences.includes(t.audience))
+  // Default templates on: an unedited seeded copy shows as the Wedmanage default instead.
+  const linked = new Set(useStudioDefaults().data?.linkedTemplateIds ?? [])
+  const rows = (all.data ?? []).filter((t) => audiences.includes(t.audience) && !linked.has(t.id))
 
   const remove = (t: ReminderTemplateDto) =>
     confirm({
@@ -114,6 +118,7 @@ export function TemplatesTab({ audiences }: { audiences: ReminderAudience[] }) {
 
   return (
     <>
+      <StudioDefaults audiences={audiences} />
       <div className="rm-tab-head">
         <p className="muted">Write a message once and reuse it. Tap a value like {'{name}'} to add it; it is filled in for each person.</p>
         <button className="btn btn-primary" onClick={() => setEditing('new')}>

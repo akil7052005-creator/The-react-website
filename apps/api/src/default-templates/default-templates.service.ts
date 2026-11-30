@@ -1,0 +1,380 @@
+import { Injectable, Logger } from '@nestjs/common'
+import { Prisma, type Booking, type DefaultTemplate, type StudioTemplateOverride } from '@prisma/client'
+import {
+  DT_SEED,
+  dtAutoSendAt,
+  dtCanAuto,
+  dtEffective,
+  isUneditedStudioSeed,
+  reminderTemplateKey,
+  type AdminDefaultTemplatesDto,
+  type DefaultTemplateDto,
+  type DefaultTemplateOutput,
+  type DtBase,
+  type DtEffective,
+  type DtOverride,
+  type DtOverrideOutput,
+  type DtSending,
+  type DtTiming,
+  type DtType,
+  type StudioDefaultTemplateDto,
+  type StudioDefaultTemplatesDto,
+} from '@weddyzone/shared'
+import { badRequest, conflict, notFound } from '../common/errors'
+import { toIso } from '../common/util'
+import { config } from '../config'
+import { UsageService } from '../core/usage.service'
+import { PrismaService } from '../prisma/prisma.service'
+
+const SETTINGS_KEY = 'default_templates'
+const DAY = 86_400_000
+
+export interface DtSettings {
+  autoSendingEnabled: boolean
+  /** Automatic reminders are made only for bookings created after this. */
+  autoSinceAt: Date
+}
+
+const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
+
+/** 404 when DEFAULT_TEMPLATES_ENABLED is off: the app is exactly as before. */
+export function assertDefaultTemplatesOn() {
+  if (!config().DEFAULT_TEMPLATES_ENABLED) throw notFound('Page')
+}
+
+function baseOf(t: DefaultTemplate): DtBase {
+  return {
+    type: t.type as DtType,
+    message: t.message,
+    timingType: t.timingType as DtTiming,
+    days: t.days,
+    defaultTime: t.defaultTime,
+    sendingMode: t.sendingMode as DtSending,
+    active: t.active,
+  }
+}
+
+function overrideOf(o: StudioTemplateOverride | undefined): DtOverride | null {
+  if (!o) return null
+  return {
+    message: o.message,
+    timingType: o.timingType as DtTiming | null,
+    days: o.days,
+    defaultTime: o.defaultTime,
+    sendingMode: o.sendingMode as DtSending | null,
+    active: o.active,
+  }
+}
+
+function adminDto(t: DefaultTemplate): DefaultTemplateDto {
+  return { id: t.id, ...baseOf(t), name: t.name, updatedAt: t.updatedAt.toISOString() }
+}
+
+/**
+ * Default reminder templates: the admin's list (seeded once), each studio's own changes on top, the
+ * platform-wide auto-sending switch, and the automatic reminders made for new bookings. Automatic
+ * reminders are ordinary reminders (source "auto"): the existing scheduler sends them exactly like the
+ * others ("Ready to send", or through the WhatsApp Business API when it is set up), with the same
+ * WhatsApp credit and the same checks at send time (booking deleted, fully paid).
+ */
+@Injectable()
+export class DefaultTemplatesService {
+  private readonly log = new Logger('DefaultTemplates')
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly usage: UsageService,
+  ) {}
+
+  // ---------------------------------------------------------------- settings and seed
+
+  /** The switch (and the first-time seed of the defaults). */
+  async settings(): Promise<DtSettings> {
+    const row = await this.prisma.platformSetting.findUnique({ where: { key: SETTINGS_KEY } })
+    if (row) return this.readSettings(row.value)
+    return this.setup()
+  }
+
+  private readSettings(v: Prisma.JsonValue): DtSettings {
+    const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as { autoSendingEnabled?: boolean; autoSinceAt?: string }
+    return { autoSendingEnabled: o.autoSendingEnabled !== false, autoSinceAt: new Date(o.autoSinceAt ?? 0) }
+  }
+
+  /** First time on: seed the defaults, auto-sending On from now (existing bookings get nothing). */
+  private async setup(now = new Date()): Promise<DtSettings> {
+    for (const s of DT_SEED) {
+      await this.prisma.defaultTemplate
+        .create({
+          data: {
+            seedKey: s.seedKey,
+            type: s.type,
+            name: s.name,
+            nameKey: reminderTemplateKey(s.name),
+            message: s.message,
+            timingType: s.timingType,
+            days: s.days,
+            defaultTime: s.defaultTime,
+            sendingMode: s.sendingMode,
+          },
+        })
+        .catch((e) => {
+          if (!isUnique(e)) throw e
+        })
+    }
+    const value = { autoSendingEnabled: true, autoSinceAt: now.toISOString() }
+    const row = await this.prisma.platformSetting.upsert({ where: { key: SETTINGS_KEY }, update: {}, create: { key: SETTINGS_KEY, value } })
+    this.log.log('Default reminder templates set up')
+    return this.readSettings(row.value)
+  }
+
+  // ---------------------------------------------------------------- admin
+
+  async adminList(): Promise<AdminDefaultTemplatesDto> {
+    const s = await this.settings()
+    const rows = await this.prisma.defaultTemplate.findMany({ orderBy: [{ createdAt: 'asc' }] })
+    return { autoSendingOn: s.autoSendingEnabled, templates: rows.map(adminDto) }
+  }
+
+  private async adminTemplate(id: string) {
+    const t = await this.prisma.defaultTemplate.findUnique({ where: { id } })
+    if (!t) throw notFound('Template')
+    return t
+  }
+
+  private duplicateName(e: unknown): never {
+    if (isUnique(e)) throw conflict('A template with this name already exists for this type', { name: 'A template with this name already exists for this type' })
+    throw e
+  }
+
+  private data(input: DefaultTemplateOutput) {
+    return {
+      type: input.type,
+      name: input.name,
+      nameKey: reminderTemplateKey(input.name),
+      message: input.message,
+      timingType: input.timingType,
+      days: input.timingType === 'BOOKING_DAY' ? 0 : input.days,
+      defaultTime: input.defaultTime,
+      sendingMode: dtCanAuto(input.type) ? input.sendingMode : 'MANUAL',
+      active: input.active,
+    }
+  }
+
+  async adminCreate(input: DefaultTemplateOutput) {
+    await this.settings()
+    const t = await this.prisma.defaultTemplate.create({ data: this.data(input) }).catch((e) => this.duplicateName(e))
+    return adminDto(t)
+  }
+
+  /** A saved template keeps its type (studios' copies and reminders depend on it). */
+  async adminUpdate(id: string, input: DefaultTemplateOutput) {
+    const cur = await this.adminTemplate(id)
+    if (input.type !== cur.type) throw badRequest('A saved template keeps its type', { type: 'A saved template keeps its type' })
+    const t = await this.prisma.defaultTemplate.update({ where: { id }, data: this.data(input) }).catch((e) => this.duplicateName(e))
+    return adminDto(t)
+  }
+
+  /**
+   * Deletes a default. Studios that edited their own copy keep it, as their own template (Customer, Staff
+   * and Photo selection). Reminders already made keep their message.
+   */
+  async adminDelete(id: string) {
+    const t = await this.adminTemplate(id)
+    const edited = await this.prisma.studioTemplateOverride.findMany({ where: { defaultTemplateId: id, message: { not: null } } })
+    if (t.type !== 'FACE_RECOGNITION') {
+      for (const o of edited) {
+        for (const name of [t.name, `${t.name} (own copy)`.slice(0, 60), `${t.name.slice(0, 50)} ${o.id.slice(0, 6)}`]) {
+          const made = await this.prisma.reminderTemplate
+            .create({ data: { studioId: o.studioId, audience: t.type as 'CUSTOMER' | 'STAFF' | 'PHOTO_SELECTION', name, nameKey: reminderTemplateKey(name), body: o.message! } })
+            .then(() => true)
+            .catch((e) => {
+              if (!isUnique(e)) throw e
+              return false
+            })
+          if (made) break
+        }
+      }
+    }
+    await this.prisma.defaultTemplate.delete({ where: { id } })
+    return { keptCopies: t.type === 'FACE_RECOGNITION' ? 0 : edited.length }
+  }
+
+  /**
+   * The platform switch. Off: no new automatic reminders, and the unsent ones are held (Paused). On:
+   * held ones still in the future go back to Scheduled (the ones whose time passed are cancelled); only
+   * bookings created from now on get automatic reminders.
+   */
+  async setAutoSending(on: boolean, userId: string | null, now = new Date()) {
+    const cur = await this.settings()
+    const value = { autoSendingEnabled: on, autoSinceAt: (on && !cur.autoSendingEnabled ? now : cur.autoSinceAt).toISOString() }
+    await this.prisma.platformSetting.update({ where: { key: SETTINGS_KEY }, data: { value, updatedById: userId } })
+    if (!on) {
+      const paused = await this.prisma.reminder.updateMany({ where: { source: 'auto', status: 'SCHEDULED', deletedAt: null }, data: { status: 'PAUSED' } })
+      this.log.log(`Auto-sending turned off: ${paused.count} reminders paused`)
+      return { autoSendingOn: false, paused: paused.count, resumed: 0, cancelled: 0 }
+    }
+    const [cancelled, resumed] = await this.prisma.$transaction([
+      this.prisma.reminder.updateMany({
+        where: { source: 'auto', status: 'PAUSED', deletedAt: null, OR: [{ sendAt: { lte: now } }, { booking: { deletedAt: { not: null } } }] },
+        data: { status: 'CANCELLED', error: 'Its time passed while auto-sending was off' },
+      }),
+      this.prisma.$executeRaw`UPDATE reminders SET status = 'SCHEDULED', next_attempt_at = send_at, updated_at = now() WHERE source = 'auto' AND status = 'PAUSED' AND deleted_at IS NULL AND send_at > ${now}`,
+    ])
+    this.log.log(`Auto-sending turned on: ${resumed} resumed, ${cancelled.count} cancelled`)
+    return { autoSendingOn: true, paused: 0, resumed, cancelled: cancelled.count }
+  }
+
+  // ---------------------------------------------------------------- studio
+
+  /** Every default the studio can see (with its own changes), by id. */
+  private async effectiveFor(studioId: string, type?: DtType): Promise<{ t: DefaultTemplate; e: DtEffective }[]> {
+    const [rows, overrides] = await Promise.all([
+      this.prisma.defaultTemplate.findMany({ where: type ? { type } : {}, orderBy: { createdAt: 'asc' } }),
+      this.prisma.studioTemplateOverride.findMany({ where: { studioId } }),
+    ])
+    const byId = new Map(overrides.map((o) => [o.defaultTemplateId, o]))
+    return rows
+      .map((t) => ({ t, e: dtEffective(baseOf(t), overrideOf(byId.get(t.id))) }))
+      // Turned off by the admin: gone for studios, unless they have their own edited copy.
+      .filter(({ t, e }) => t.active || e.edited)
+  }
+
+  async studioList(studioId: string): Promise<StudioDefaultTemplatesDto> {
+    const s = await this.settings()
+    const [list, own] = await Promise.all([
+      this.effectiveFor(studioId),
+      this.prisma.reminderTemplate.findMany({ where: { studioId, defaultKey: { not: null } }, select: { id: true, defaultKey: true, name: true, body: true } }),
+    ])
+    const seedKeys = new Set(list.map(({ t }) => t.seedKey).filter(Boolean))
+    const templates: StudioDefaultTemplateDto[] = list.map(({ t, e }) => ({ ...e, id: t.id, name: t.name, adminMessage: t.message }))
+    return {
+      autoSendingOn: s.autoSendingEnabled,
+      templates,
+      // An unedited seeded copy shows as the matching default (still there, untouched, for old reminders).
+      linkedTemplateIds: own.filter((r) => isUneditedStudioSeed(r) && seedKeys.has(r.defaultKey)).map((r) => r.id),
+    }
+  }
+
+  /** The studio's own changes; only the fields sent change (null = back to the admin's). */
+  async override(studioId: string, id: string, input: DtOverrideOutput) {
+    await this.usage.assertWritable(studioId)
+    const visible = (await this.effectiveFor(studioId)).find(({ t }) => t.id === id)
+    if (!visible) throw notFound('Template')
+    if (input.sendingMode !== undefined && input.sendingMode !== null && !dtCanAuto(visible.t.type as DtType)) {
+      throw badRequest('Only Customer templates can be sent automatically', { sendingMode: 'Auto is for Customer templates' })
+    }
+    const data = {
+      ...(input.message !== undefined ? { message: input.message } : {}),
+      ...(input.timingType !== undefined ? { timingType: input.timingType } : {}),
+      ...(input.days !== undefined ? { days: input.days } : {}),
+      ...(input.defaultTime !== undefined ? { defaultTime: input.defaultTime } : {}),
+      ...(input.sendingMode !== undefined ? { sendingMode: input.sendingMode } : {}),
+      ...(input.active !== undefined ? { active: input.active } : {}),
+    }
+    const o = await this.prisma.studioTemplateOverride.upsert({
+      where: { studioId_defaultTemplateId: { studioId, defaultTemplateId: id } },
+      update: data,
+      create: { studioId, defaultTemplateId: id, ...data },
+    })
+    if ([o.message, o.timingType, o.days, o.defaultTime, o.sendingMode, o.active].every((v) => v === null)) {
+      await this.prisma.studioTemplateOverride.delete({ where: { id: o.id } })
+    }
+    return this.studioOne(studioId, id)
+  }
+
+  /** "Reset to default": the studio's copy and changes are removed. */
+  async reset(studioId: string, id: string) {
+    await this.usage.assertWritable(studioId)
+    await this.adminTemplate(id)
+    await this.prisma.studioTemplateOverride.deleteMany({ where: { studioId, defaultTemplateId: id } })
+    return this.studioOne(studioId, id)
+  }
+
+  private async studioOne(studioId: string, id: string): Promise<StudioDefaultTemplateDto> {
+    const found = (await this.effectiveFor(studioId)).find(({ t }) => t.id === id)
+    if (!found) throw notFound('Template')
+    return { ...found.e, id, name: found.t.name, adminMessage: found.t.message }
+  }
+
+  // ---------------------------------------------------------------- automatic reminders
+
+  /** Right after a booking is saved (the studio's page calls it); the job does the same within a minute. */
+  async syncBooking(studioId: string, bookingId: string, now = new Date()) {
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, studioId } })
+    if (!b) throw notFound('Booking')
+    return { created: await this.syncOne(b, await this.settings(), now) }
+  }
+
+  /**
+   * A booking's automatic reminders: made once for a new booking (created after auto-sending was turned
+   * on); moved when its event date changes. Returns how many were made.
+   */
+  async syncOne(b: Booking, s: DtSettings, now: Date): Promise<number> {
+    const sync = await this.prisma.bookingAutoSync.findUnique({ where: { bookingId: b.id } })
+    if (!sync) {
+      if (!s.autoSendingEnabled || b.deletedAt || b.createdAt < s.autoSinceAt) return 0
+      const made = await this.createAuto(b, now)
+      await this.prisma.bookingAutoSync.upsert({ where: { bookingId: b.id }, update: {}, create: { bookingId: b.id, studioId: b.studioId, eventDate: b.eventDate } })
+      return made
+    }
+    if (b.deletedAt || toIso(sync.eventDate) === toIso(b.eventDate)) return 0
+    await this.moveAuto(b, sync.eventDate, now)
+    await this.prisma.bookingAutoSync.update({ where: { bookingId: b.id }, data: { eventDate: b.eventDate, syncedAt: now } })
+    // A template whose time had passed may fit the new date (never a second one for the same template).
+    return s.autoSendingEnabled ? this.createAuto(b, now) : 0
+  }
+
+  /** One reminder per active Auto Customer template whose time is still ahead. */
+  private async createAuto(b: Booking, now: Date): Promise<number> {
+    const dates = { bookingDate: toIso(b.bookingDate), eventDate: toIso(b.eventDate) }
+    let made = 0
+    for (const { t, e } of await this.effectiveFor(b.studioId, 'CUSTOMER')) {
+      if (!e.active || e.sendingMode !== 'AUTO') continue
+      const at = dtAutoSendAt(e, dates, now)
+      if (!at) continue
+      const ok = await this.prisma.reminder
+        .create({
+          data: {
+            studioId: b.studioId,
+            type: 'CUSTOMER',
+            refId: b.id,
+            bookingId: b.id,
+            body: e.message,
+            toName: b.customerName,
+            phone: b.phone,
+            sendAt: at,
+            nextAttemptAt: at,
+            auto: true,
+            source: 'auto',
+            defaultTemplateId: t.id,
+          },
+        })
+        .then(() => true)
+        .catch((err) => {
+          if (isUnique(err)) return false // already made (or deleted by the studio): never again
+          throw err
+        })
+      if (ok) made++
+    }
+    return made
+  }
+
+  /** Event date changed: unsent automatic reminders move with it (a time now in the past is cancelled). */
+  private async moveAuto(b: Booking, oldDate: Date, now: Date) {
+    const shift = Math.round((b.eventDate.getTime() - oldDate.getTime()) / DAY) * DAY
+    if (!shift) return
+    const rows = await this.prisma.reminder.findMany({
+      where: { bookingId: b.id, source: 'auto', status: { in: ['SCHEDULED', 'PAUSED'] }, deletedAt: null },
+      include: { defaultTemplate: { select: { timingType: true } } },
+    })
+    for (const r of rows) {
+      if (r.defaultTemplate?.timingType === 'BOOKING_DAY') continue // not tied to the event date
+      const at = new Date(r.sendAt.getTime() + shift)
+      if (at.getTime() <= now.getTime()) {
+        await this.prisma.reminder.updateMany({ where: { id: r.id, status: r.status }, data: { status: 'CANCELLED', error: 'The new event date put its time in the past' } })
+      } else {
+        await this.prisma.reminder.updateMany({ where: { id: r.id, status: r.status }, data: { sendAt: at, ...(r.status === 'SCHEDULED' ? { nextAttemptAt: at } : {}) } })
+      }
+    }
+  }
+}

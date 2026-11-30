@@ -1,4 +1,5 @@
 import {
+  dtFormSlot,
   formatIstTime12h,
   formatReminderDate,
   istDateTime,
@@ -15,12 +16,14 @@ import {
   type ReminderDto,
   type ReminderValues,
   type StaffDto,
+  type StudioDefaultTemplateDto,
 } from '@weddyzone/shared'
 import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { FieldShell, SubmitButton } from '../form/form'
+import { useStudioDefaults } from '../defaultTemplates/dtApi'
 import { MessageEditor } from './MessageEditor'
 import { TimePicker12h } from './TimePicker12h'
 import { sendReminderOnWhatsApp, useBookingOptions, useRefreshReminders, useReminderTemplates, useRemindersStatus } from './remindersApi'
@@ -38,6 +41,9 @@ interface Props {
   otherStaff?: StaffDto[]
   /** Photo selection: the project has no customer number yet. */
   askPhone?: boolean
+  /** Customer (default templates): the booking's event and booking dates, for a template's timing. */
+  eventDate?: string
+  bookingDate?: string
   onDone: () => void
   onCancel?: () => void
 }
@@ -61,12 +67,30 @@ function nextSlot(defaultTime?: string | null) {
 const whenLabel = (iso: string) => `${formatReminderDate(toIstParts(new Date(iso)).date)} at ${formatIstTime12h(iso)}`
 
 /** Add / Edit reminder: template → editable message (with a live preview), the values it uses, and when. */
-export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, onDone, onCancel }: Props) {
+/** A template in the dropdown; Wedmanage defaults (default templates on) also carry a timing. */
+interface Choice {
+  id: string
+  name: string
+  body: string
+  timing?: StudioDefaultTemplateDto
+}
+
+export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, eventDate, bookingDate, onDone, onCancel }: Props) {
   const templates = useReminderTemplates(type)
   const status = useRemindersStatus()
   const bookings = useBookingOptions()
   const refresh = useRefreshReminders()
-  const usable = useMemo(() => (templates.data ?? []).filter((t) => isTemplateSendable(t.approvalStatus)), [templates.data])
+  const dt = useStudioDefaults()
+  const usable = useMemo<Choice[]>(() => {
+    const own = (templates.data ?? []).filter((t) => isTemplateSendable(t.approvalStatus))
+    if (!dt.live) return own.map((t) => ({ id: t.id, name: t.name, body: t.body }))
+    // Default templates on: Wedmanage defaults first; an unedited seeded copy is shown as its default.
+    const linked = new Set(dt.data?.linkedTemplateIds ?? [])
+    return [
+      ...(dt.data?.templates ?? []).filter((t) => t.active && t.type === type).map((t) => ({ id: `default:${t.id}`, name: t.name, body: t.message, timing: t })),
+      ...own.filter((t) => !linked.has(t.id)).map((t) => ({ id: t.id, name: t.name, body: t.body })),
+    ]
+  }, [templates.data, dt.live, dt.data, type])
   const slot = editing ? toIstParts(new Date(editing.sendAt)) : nextSlot(status.data?.reminderDefaultTime)
 
   const [templateId, setTemplateId] = useState<string>(editing?.templateId ?? '')
@@ -86,13 +110,27 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
   const [time, setTime] = useState(slot.time)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  /** Default templates: shown when a template's own time had passed and the next one was filled in. */
+  const [slotNote, setSlotNote] = useState('')
+
+  /** A Wedmanage default fills the date and time from its timing (the studio can still change them). */
+  const applyTiming = (c: Choice | undefined, staffEventDate?: string | null) => {
+    if (!c?.timing) return setSlotNote('')
+    const evDate = type === 'STAFF' ? (staffEventDate ?? null) : type === 'CUSTOMER' ? (eventDate ?? null) : null
+    const s = dtFormSlot(c.timing, { bookingDate: bookingDate ?? todayIST(), eventDate: evDate }, new Date())
+    setWhen('later')
+    setDate(s.date)
+    setTime(s.time)
+    setSlotNote(s.adjusted ? 'This template’s time has already passed, so the next possible time is filled in.' : '')
+  }
 
   // The first time templates arrive, a new reminder starts from the default one.
   const [seeded, setSeeded] = useState(Boolean(editing))
-  if (!seeded && usable.length > 0) {
+  if (!seeded && usable.length > 0 && (!dt.live || dt.data)) {
     setSeeded(true)
     setTemplateId(usable[0].id)
     setBody(usable[0].body)
+    applyTiming(usable[0])
   }
 
   const event = (bookings.data ?? []).find((b) => b.id === bookingId)
@@ -113,7 +151,8 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
       if (istDateTime(date, time).getTime() <= Date.now()) return setErrors({ time: 'Pick a time later than now' })
     }
     const payload: Record<string, unknown> = { body, sendNow, ...(sendNow ? {} : { date, time }) }
-    if (!editing) payload.templateId = templateId || undefined
+    // A Wedmanage default isn't one of the studio's templates: its message is sent as written here.
+    if (!editing) payload.templateId = templateId && !templateId.startsWith('default:') ? templateId : undefined
     if (type === 'CUSTOMER') payload.due = due
     if (type === 'STAFF') Object.assign(payload, { bookingId, venue, reportTime }, editing ? {} : { alsoStaffIds: also })
     if (type === 'PHOTO_SELECTION') Object.assign(payload, { phone: askPhone ? phone : undefined, repeat: repeat ? { everyDays, times } : null })
@@ -163,6 +202,7 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
                 const t = usable.find((x) => x.id === e.target.value)
                 setTemplateId(e.target.value)
                 if (t) setBody(t.body)
+                applyTiming(t, event?.eventDate)
               }}
             >
               <option value="">No template (write your own)</option>
@@ -184,7 +224,14 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
         {type === 'STAFF' && (
           <>
             <FieldShell label="Event" htmlFor={f('event')} error={errors.bookingId} hint="Pick a booking: fills {event} and {event_date}.">
-              <select id={f('event')} value={bookingId} onChange={(e) => setBookingId(e.target.value)}>
+              <select
+                id={f('event')}
+                value={bookingId}
+                onChange={(e) => {
+                  setBookingId(e.target.value)
+                  applyTiming(usable.find((x) => x.id === templateId), (bookings.data ?? []).find((b) => b.id === e.target.value)?.eventDate)
+                }}
+              >
                 <option value="">No event</option>
                 {(bookings.data ?? []).map((b) => (
                   <option key={b.id} value={b.id}>
@@ -255,6 +302,11 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
               />
             </FieldShell>
           </div>
+        )}
+        {when === 'later' && slotNote && (
+          <p className="muted rm-note" role="status">
+            <i className="bi bi-info-circle" aria-hidden="true" /> {slotNote}
+          </p>
         )}
         {type === 'PHOTO_SELECTION' && !editing && (
           <div className="rm-repeat">

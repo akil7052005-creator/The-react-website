@@ -1,0 +1,96 @@
+/* Default reminder templates (DEFAULT_TEMPLATES_ENABLED): Admin → Reminder templates and the studio's
+   "Wedmanage defaults" on the Templates tab. Built on the reminders styles (rm-*). */
+
+.dt-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.dt-switch p {
+  margin: 4px 0 0;
+}
+
+button.pill.dt-pill {
+  border: 0;
+  cursor: pointer;
+  min-height: 32px;
+  padding-inline: 12px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+button.pill.dt-pill:focus-visible {
+  outline: 2px solid var(--primary, currentColor);
+  outline-offset: 2px;
+}
+.dt-pill-off {
+  opacity: 0.6;
+  cursor: help;
+}
+
+.dt-badge {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.7rem;
+  vertical-align: middle;
+}
+
+.dt-modes {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.dt-modes legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.dt-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.dt-mode-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 10px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.dt-mode-card.on {
+  border-color: var(--primary, currentColor);
+  box-shadow: 0 0 0 1px var(--primary, currentColor) inset;
+}
+.dt-mode-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.dt-mode-card:has(input:focus-visible) {
+  outline: 2px solid var(--primary, currentColor);
+  outline-offset: 2px;
+}
+.dt-mode-card span {
+  font-size: 0.85rem;
+  color: var(--muted, inherit);
+}
+
+.dt-studio {
+  margin-bottom: 18px;
+}
+.dt-studio-title {
+  font-size: 1rem;
+  margin: 8px 0 10px;
+}
+.dt-studio tr.dt-off td {
+  opacity: 0.55;
+}
+
+.dt-admin .icon-btn,
+.dt-studio .icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}

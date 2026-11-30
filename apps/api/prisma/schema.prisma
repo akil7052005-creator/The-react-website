@@ -271,6 +271,7 @@ model Studio {
   customerReviews CustomerReview[]
   appReview       AppReview?
   reviewPrompts   ReviewPromptState[]
+  templateOverrides StudioTemplateOverride[]
 
   @@index([removedAt])
   @@map("studios")
@@ -1345,6 +1346,8 @@ enum ReminderStatus {
   SENT
   FAILED
   CANCELLED
+  /// An automatic reminder held while auto-sending is off (default templates).
+  PAUSED
 }
 
 enum StaffRole {
@@ -1401,6 +1404,7 @@ model Booking {
   payments       BookingPayment[]
   reminders      Reminder[]       @relation("BookingReminders")
   staffReminders Reminder[]       @relation("StaffReminderEvent")
+  autoSync       BookingAutoSync?
 
   @@index([studioId, deletedAt, createdAt])
   @@index([studioId, phone])
@@ -1477,6 +1481,12 @@ model Reminder {
   auto              Boolean          @default(false)
   /// Auto-repeat: the reminders created together share this id.
   repeatGroupId     String?          @map("repeat_group_id") @db.Uuid
+  /// Default templates: "auto" (created for a booking from an Auto template) or "manual"; null = older reminders.
+  source            String?
+  /// The admin default template an automatic reminder was made from.
+  defaultTemplateId String?          @map("default_template_id") @db.Uuid
+  /// When the studio was told (bell) that this automatic reminder is ready to send.
+  readyNotifiedAt   DateTime?        @map("ready_notified_at")
   createdById       String?          @map("created_by_id") @db.Uuid
   createdAt         DateTime         @default(now()) @map("created_at")
   updatedAt         DateTime         @updatedAt @map("updated_at")
@@ -1488,6 +1498,7 @@ model Reminder {
   eventBooking Booking?          @relation("StaffReminderEvent", fields: [eventBookingId], references: [id], onDelete: SetNull)
   staff        Staff?            @relation(fields: [staffId], references: [id], onDelete: Cascade)
   selection    Selection?        @relation(fields: [selectionId], references: [id], onDelete: Cascade)
+  defaultTemplate DefaultTemplate? @relation(fields: [defaultTemplateId], references: [id], onDelete: SetNull)
 
   @@index([status, nextAttemptAt])
   @@index([studioId, type, refId])
@@ -1731,4 +1742,66 @@ model ReviewPromptState {
   studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
   @@map("review_prompt_state")
+}
+
+// ---------------------------------------------------------------- Default reminder templates (DEFAULT_TEMPLATES_ENABLED)
+
+/// A reminder template every studio gets (Admin → Reminder templates). Type: CUSTOMER | STAFF | PHOTO_SELECTION | FACE_RECOGNITION.
+model DefaultTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  type        String
+  name        String
+  nameKey     String   @map("name_key")
+  message     String
+  /// BOOKING_DAY | BEFORE_EVENT | AFTER_EVENT
+  timingType  String   @map("timing_type")
+  days        Int      @default(0)
+  /// "HH:MM", India time.
+  defaultTime String   @map("default_time")
+  /// AUTO | MANUAL (Auto: Customer templates only).
+  sendingMode String   @default("MANUAL") @map("sending_mode")
+  active      Boolean  @default(true)
+  /// Set on the seeded defaults (BOOKING_CONFIRMED, PAYMENT_DUE, …).
+  seedKey     String?  @unique @map("seed_key")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  overrides StudioTemplateOverride[]
+  reminders Reminder[]
+
+  @@unique([type, nameKey])
+  @@map("default_templates")
+}
+
+/// A studio's own changes to a default template (null = the admin's value).
+model StudioTemplateOverride {
+  id                String   @id @default(uuid()) @db.Uuid
+  studioId          String   @map("studio_id") @db.Uuid
+  defaultTemplateId String   @map("default_template_id") @db.Uuid
+  message           String?
+  timingType        String?  @map("timing_type")
+  days              Int?
+  defaultTime       String?  @map("default_time")
+  sendingMode       String?  @map("sending_mode")
+  active            Boolean?
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  studio          Studio          @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  defaultTemplate DefaultTemplate @relation(fields: [defaultTemplateId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, defaultTemplateId])
+  @@map("studio_template_overrides")
+}
+
+/// A booking whose automatic reminders were made, with the event date they were made for (to move them when it changes).
+model BookingAutoSync {
+  bookingId String   @id @map("booking_id") @db.Uuid
+  studioId  String   @map("studio_id") @db.Uuid
+  eventDate DateTime @map("event_date") @db.Date
+  syncedAt  DateTime @default(now()) @map("synced_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([studioId])
+  @@map("booking_auto_sync")
 }

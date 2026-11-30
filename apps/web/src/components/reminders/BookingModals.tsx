@@ -8,6 +8,7 @@ import { formatDate, formatMoney } from '../../utils/format'
 import { applyApiErrors, FieldShell, SubmitButton, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
 import { CardSkeleton, ErrorState } from '../ui'
+import { syncBookingAutoReminders, useDtLive } from '../defaultTemplates/dtApi'
 import { ReminderForm } from './ReminderForm'
 import { RemindersTable } from './RemindersTable'
 import { useBooking, useRefreshReminders } from './remindersApi'
@@ -78,6 +79,7 @@ function RecordPayment({ booking }: { booking: BookingDetailDto }) {
 
 function BookingForm({ booking, onClose }: { booking: BookingDetailDto | null; onClose: () => void }) {
   const refresh = useRefreshReminders()
+  const dtLive = useDtLive()
   const form = useZodForm(bookingSchema, {
     defaultValues: booking
       ? {
@@ -93,6 +95,8 @@ function BookingForm({ booking, onClose }: { booking: BookingDetailDto | null; o
   const save = useMutation({
     mutationFn: (v: unknown) => (booking ? api.patch<BookingDetailDto>(`/bookings/${booking.id}`, v) : api.post<BookingDetailDto>('/bookings', v)),
     onSuccess: async (b) => {
+      // Default templates on: the booking's automatic reminders are made (or moved) right away.
+      await syncBookingAutoReminders(dtLive, b.id)
       await refresh()
       toast.success(booking ? 'Booking saved' : `Booking added for ${b.customerName}`)
       onClose()
@@ -175,6 +179,8 @@ export function BookingRemindersModal({ booking, onClose }: { booking: BookingDt
               values={list.data.values}
               editing={form === 'new' ? null : form}
               bookingDuePaise={booking.duePaise}
+              eventDate={booking.eventDate}
+              bookingDate={booking.bookingDate}
               onDone={() => setForm(null)}
               onCancel={() => setForm(null)}
             />

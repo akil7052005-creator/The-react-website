@@ -88,6 +88,7 @@ export class AuthService {
         faceRecognition: config().FEATURE_FACE_RECOGNITION,
         ...(config().FACE_RECOGNITION_ENABLED ? { faceRecognitionLive: true } : {}),
         ...(config().REVIEWS_ENABLED ? { reviews: true } : {}),
+        ...(config().DEFAULT_TEMPLATES_ENABLED ? { defaultTemplates: true } : {}),
       },
     }
   }

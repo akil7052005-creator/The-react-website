@@ -14,6 +14,7 @@ import './styles/settings.css'
 import './styles/face.css'
 import { FaceRoute } from './pages/face/FaceRoute'
 import './styles/reviews.css'
+import './styles/defaultTemplates.css'
 import './styles/business.css'
 import './styles/admin.css'
 import './styles/workflow.css'
@@ -88,6 +89,7 @@ const AdminAlerts = page(() => import('./pages/admin/AdminAlerts'))
 const AdminSettings = page(() => import('./pages/admin/AdminSettings'))
 const AdminFestivals = page(() => import('./pages/admin/AdminFestivals'))
 const AdminAppReviews = page(() => import('./pages/admin/AdminAppReviews'))
+const AdminReminderTemplates = page(() => import('./pages/admin/AdminReminderTemplates'))
 const PlanInvoice = page(() => import('./pages/PlanInvoice'))
 const AdminPlanInvoice = page(() => import('./pages/PlanInvoice').then((m) => ({ default: m.AdminPlanInvoice })))
 
@@ -225,6 +227,7 @@ const router = createBrowserRouter([
           { path: 'plans', element: <AdminPlans /> },
           { path: 'festivals', element: <AdminFestivals /> },
           { path: 'app-reviews', element: <AdminAppReviews /> },
+          { path: 'reminder-templates', element: <AdminReminderTemplates /> },
           { path: 'logout', element: <Logout /> },
           { path: '*', element: <NotFound /> },
         ],

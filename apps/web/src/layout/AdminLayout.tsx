@@ -9,6 +9,7 @@ const adminNav = [
     { to: '/admin', label: 'Dashboard', icon: 'speedometer2', end: true },
     { to: '/admin/studios', label: 'Studios', icon: 'shop' },
     { to: '/admin/subscriptions', label: 'Subscriptions', icon: 'credit-card-2-front' },
+    { to: '/admin/reminder-templates', label: 'Reminder templates', icon: 'bell', serverFlag: 'defaultTemplates' as const },
   ] },
   { label: 'Manage', items: [
     { to: '/admin/tickets', label: 'Support inbox', icon: 'headset' },

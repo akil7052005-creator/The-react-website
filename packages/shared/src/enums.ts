@@ -197,6 +197,8 @@ export const NOTIFICATION_TYPES = [
   'FESTIVAL_GREETING',
   // A customer rated the studio from their photo-selection page (Reviews).
   'CUSTOMER_REVIEW',
+  // Automatic reminders (default templates) became ready to send.
+  'REMINDERS_READY',
 ] as const
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 

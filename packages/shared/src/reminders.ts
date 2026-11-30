@@ -177,7 +177,8 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
  * READY: due, waiting for the studio to tap "Send on WhatsApp" (while automatic WhatsApp sending
  * isn't set up, messages go out from the studio's own WhatsApp).
  */
-export const REMINDER_STATUSES = ['SCHEDULED', 'SENDING', 'READY', 'SENT', 'FAILED', 'CANCELLED'] as const
+// PAUSED: an automatic reminder held while Wedmanage's auto-sending is off (default templates).
+export const REMINDER_STATUSES = ['SCHEDULED', 'SENDING', 'READY', 'SENT', 'FAILED', 'CANCELLED', 'PAUSED'] as const
 export type ReminderStatus = (typeof REMINDER_STATUSES)[number]
 export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   SCHEDULED: 'Scheduled',
@@ -186,6 +187,7 @@ export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   SENT: 'Sent',
   FAILED: 'Failed',
   CANCELLED: 'Cancelled',
+  PAUSED: 'Paused',
 }
 
 export const REMINDER_MAX_ATTEMPTS = 3

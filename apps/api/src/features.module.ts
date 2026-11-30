@@ -26,6 +26,9 @@ import { FacePublicService } from './face-recognition/face-public.service'
 import { FaceService } from './face-recognition/face.service'
 import { AdminAppReviewsController, ClientReviewController, PublicReviewsController, StudioReviewsController } from './reviews/reviews.controller'
 import { ReviewsService } from './reviews/reviews.service'
+import { AdminDefaultTemplatesController, StudioDefaultTemplatesController } from './default-templates/default-templates.controller'
+import { DefaultTemplatesJobsService } from './default-templates/default-templates-jobs.service'
+import { DefaultTemplatesService } from './default-templates/default-templates.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -84,6 +87,8 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     StudioReviewsController,
     AdminAppReviewsController,
     PublicReviewsController,
+    StudioDefaultTemplatesController,
+    AdminDefaultTemplatesController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -119,6 +124,8 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     FaceJobsService,
     FacePublicService,
     ReviewsService,
+    DefaultTemplatesService,
+    DefaultTemplatesJobsService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,
