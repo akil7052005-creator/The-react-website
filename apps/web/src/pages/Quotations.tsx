@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useMe } from '../auth/AuthProvider'
-import { useCqLive } from '../components/customerQuotations/cqApi'
+import { useCqLive, useEnquiryFormsHidden } from '../components/customerQuotations/cqApi'
 import { CqTab } from '../components/customerQuotations/CqTab'
 import { useConfirm } from '../components/Modal'
 import { QuotationFormModal } from '../components/quotations/QuotationForm'
@@ -24,7 +24,10 @@ export default function Quotations() {
   const responsesTab = url.tab === 'responses'
   // Customer quotations on (CUSTOMER_QUOTATIONS_ENABLED): a third tab; off, the page is as before.
   const cqLive = useCqLive()
-  const customerTab = cqLive && url.tab === 'customer'
+  // ENQUIRY_FORMS_UI_HIDDEN (on by default with customer quotations): no "My quotations" tab or Create
+  // quotation button, and Customer quotations is the default tab. Enquiry forms, their links and Responses work as before.
+  const hideForms = useEnquiryFormsHidden()
+  const customerTab = cqLive && (url.tab === 'customer' || (hideForms && !responsesTab))
   const list = useQuotations()
   const refresh = useRefreshQuotations()
   const confirm = useConfirm()
@@ -75,10 +78,11 @@ export default function Quotations() {
       <PageHeader
         eyebrow="Business Suite"
         title="Quotations"
-        subtitle="Make a quotation, share its link, and customers send their details and the services they need."
+        subtitle={hideForms ? 'Create a quotation for your customer and send it as an image on WhatsApp.' : 'Make a quotation, share its link, and customers send their details and the services they need.'}
         actions={
           !responsesTab &&
-          !customerTab && (
+          !customerTab &&
+          !hideForms && (
             <button className="btn btn-primary" onClick={() => setForm('new')}>
               <i className="bi bi-plus-lg" aria-hidden="true" /> Create quotation
             </button>
@@ -87,13 +91,19 @@ export default function Quotations() {
       />
 
       <div className="tabs qt-tabs" role="tablist" aria-label="Quotations">
-        <button role="tab" aria-selected={!responsesTab && !customerTab} className={!responsesTab && !customerTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
-          My quotations
-        </button>
+        {hideForms ? (
+          <button role="tab" aria-selected={customerTab} className={customerTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
+            Customer quotations
+          </button>
+        ) : (
+          <button role="tab" aria-selected={!responsesTab && !customerTab} className={!responsesTab && !customerTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
+            My quotations
+          </button>
+        )}
         <button role="tab" aria-selected={responsesTab} className={responsesTab ? 'on' : ''} onClick={() => setUrl({ tab: 'responses' })}>
           Responses
         </button>
-        {cqLive && (
+        {cqLive && !hideForms && (
           <button role="tab" aria-selected={customerTab} className={customerTab ? 'on' : ''} onClick={() => setUrl({ tab: 'customer' })}>
             Customer quotations
           </button>

@@ -10,6 +10,12 @@ export function useCqLive() {
   return useMeQuery({ cached: true }).data?.features.customerQuotations === true
 }
 
+/** ENQUIRY_FORMS_UI_HIDDEN (with customer quotations on): the Quotations page without "My quotations". */
+export function useEnquiryFormsHidden() {
+  const f = useMeQuery({ cached: true }).data?.features
+  return f?.customerQuotations === true && f.enquiryFormsUiHidden === true
+}
+
 export const cqKeys = {
   all: ['customer-quotations'] as const,
   list: (q: object) => ['customer-quotations', 'list', q] as const,

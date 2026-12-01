@@ -92,6 +92,7 @@ export class AuthService {
         ...(config().ASSIGN_TEAM_ENABLED ? { assignTeam: true } : {}),
         ...(config().QUOTATIONS_ENABLED ? { quotations: true } : {}),
         ...(config().CUSTOMER_QUOTATIONS_ENABLED ? { customerQuotations: true } : {}),
+        ...(config().QUOTATIONS_ENABLED && config().CUSTOMER_QUOTATIONS_ENABLED && config().ENQUIRY_FORMS_UI_HIDDEN ? { enquiryFormsUiHidden: true } : {}),
       },
     }
   }

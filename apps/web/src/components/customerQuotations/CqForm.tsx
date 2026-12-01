@@ -289,10 +289,15 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
   const pricePaise = Math.round(Number(price) * 100) || 0
   const dv = Number(discountValue) || 0
   const offer = pricePaise
-    ? cqOfferLines(pricePaise, { offerText: String(offerText ?? '').trim() || null, discountType: discountType ?? 'NONE', discountValue: cqStoredDiscount({ discountType: discountType ?? 'NONE', discountValue: dv }), offerValidTill: String(offerValidTill ?? '') || null }, todayIST(), eventDate || undefined)
+    ? cqOfferLines(pricePaise, { offerText: String(offerText ?? '').trim() || null, discountType: discountType ?? 'NONE', discountValue: cqStoredDiscount({ discountType: discountType ?? 'NONE', discountValue: dv }), offerValidTill: String(offerValidTill ?? '') || null }, todayIST())
     : null
   const validTill = String(offerValidTill ?? '')
   const expired = Boolean(validTill && validTill < todayIST() && (dv > 0 || String(offerText ?? '').trim()))
+  // A warning only (saving still works): an offer valid after the event is usually a typo.
+  const lateOffer = Boolean(validTill && eventDate && validTill > String(eventDate))
+  const warnLate = () => {
+    if (lateOffer) toast.warning('“Offer valid till” is after the event date. Saved anyway; check the dates.')
+  }
 
   const save = async (v: unknown) => {
     const q = saved ? await api.put<CustomerQuotationDetailDto>(`/customer-quotations/${saved.id}`, v) : await api.post<CustomerQuotationDetailDto>('/customer-quotations', v)
@@ -318,8 +323,10 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
             await refresh()
           }
           toast.success(q.currentVersion > 0 ? `${q.number} saved (version ${q.currentVersion})` : `${q.number} saved as a draft`)
+          warnLate()
         } else {
           const q = await save(v)
+          warnLate()
           const g = await generateCq(q.id)
           await refresh()
           onGenerated(g)
@@ -418,6 +425,11 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
             </p>
           )}
           {expired && <p className="field-hint">This offer has expired, so it won’t be shown and the full price ({formatINR(pricePaise)}) is used.</p>}
+          {lateOffer && !expired && (
+            <p className="field-hint cq-warn" role="status" data-testid="cq-late-offer">
+              <i className="bi bi-exclamation-triangle" aria-hidden="true" /> “Offer valid till” is after the event date. You can still save.
+            </p>
+          )}
         </fieldset>
 
         <fieldset className="qt-group">

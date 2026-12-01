@@ -43,10 +43,10 @@ describe('offer: calculation and expiry', () => {
     expect(cqOfferLines(6_000_000, o, '2027-01-01')).toBeNull()
   })
 
-  it('the offer box lines: "10% off → ₹54,000" and "if booked before 31 Dec"', () => {
-    const o = offer({ discountType: 'PERCENT', discountValue: 10, offerValidTill: '2026-12-31' })
-    expect(cqOfferLines(6_000_000, o, '2026-12-01', '2026-12-20')).toEqual({ headline: '10% off → ₹54,000', detail: 'if booked before 31 Dec' })
-    expect(cqOfferLines(6_000_000, o, '2026-12-01', '2027-02-01')).toEqual({ headline: '10% off → ₹54,000', detail: 'if booked before 31 Dec 2026' })
+  it('the offer box lines: "15% off → ₹85,000", then the offer text once (no "if booked before…")', () => {
+    const o = offer({ discountType: 'PERCENT', discountValue: 15, offerValidTill: '2026-12-31', offerText: 'Book before 31st December' })
+    expect(cqOfferLines(10_000_000, o, '2026-12-01')).toEqual({ headline: '15% off → ₹85,000', detail: 'Book before 31st December' })
+    expect(cqOfferLines(10_000_000, offer({ discountType: 'AMOUNT', discountValue: 500_000 }), '2026-12-01')).toEqual({ headline: '₹5,000 off → ₹95,000', detail: null })
     expect(cqOfferLines(6_000_000, offer({ offerText: 'Free pre-wedding shoot' }), '2026-12-01')).toEqual({ headline: 'Free pre-wedding shoot', detail: null })
     expect(cqOfferLines(6_000_000, offer({}), '2026-12-01')).toBeNull()
   })
@@ -82,6 +82,8 @@ describe('formats', () => {
 
   it('trims and collapses spaces', () => {
     expect(cleanCqText('  Divya   Raman \n ')).toBe('Divya Raman')
+    expect(cleanCqText('1 album  ( 40 sheets )')).toBe('1 album (40 sheets)')
+    expect(cleanCqText('Photos [ 2 sets ] and { video }')).toBe('Photos [2 sets] and {video}')
   })
 })
 

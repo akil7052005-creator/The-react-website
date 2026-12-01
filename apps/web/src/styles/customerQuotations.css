@@ -1,5 +1,10 @@
 /* Customer quotations (CUSTOMER_QUOTATIONS_ENABLED): the form, the send window and the branding card.
-   Builds on the Quotations styles (qt-*). The image itself is drawn on the server. */
+   Builds on the Quotations styles (qt-*). The image itself is drawn in the browser (renderQuote.ts). */
+
+/* "Offer valid till" after the event date: a warning, never a block. */
+.cq-warn {
+  color: var(--warning, #b45309);
+}
 
 .cq-note {
   display: flex;

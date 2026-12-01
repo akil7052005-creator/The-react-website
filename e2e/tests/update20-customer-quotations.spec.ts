@@ -2,9 +2,10 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { login, uniqueTag } from './helpers'
 
-// Customer quotations (CUSTOMER_QUOTATIONS_ENABLED=true on the API; skipped when it is off): the third tab on
-// Quotations, a quotation with items and an offer, one without (Tamil name), the image drawn in the browser
-// (a 2160px JPEG), downloads, the list, and editing into version 2. CQ_SAMPLE_DIR=<folder> keeps the samples.
+// Customer quotations (CUSTOMER_QUOTATIONS_ENABLED=true on the API; skipped when it is off): the tab on
+// Quotations (the default one when ENQUIRY_FORMS_UI_HIDDEN hides "My quotations"), a quotation with items and
+// an offer, one without (Tamil name), the image drawn in the browser (a 2400px-wide JPEG, about as tall as
+// wide), downloads, the list, and editing into version 2. CQ_SAMPLE_DIR=<folder> keeps the samples.
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Desktop run only'))
@@ -15,9 +16,11 @@ const second = `தமிழ் செல்வி ${tag}`
 const iso = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + days * 86_400_000))
 const samples = process.env.CQ_SAMPLE_DIR
 
+async function features(page: Page): Promise<{ customerQuotations?: boolean; enquiryFormsUiHidden?: boolean }> {
+  return (await (await page.request.get('/api/v1/auth/me')).json()).features ?? {}
+}
 async function live(page: Page) {
-  const me = await (await page.request.get('/api/v1/auth/me')).json()
-  return me.features?.customerQuotations === true
+  return (await features(page)).customerQuotations === true
 }
 
 async function details(page: Page, name: string, price: string) {
@@ -36,8 +39,11 @@ async function generateAndDownload(page: Page, name: string, sample: string) {
   await page.getByRole('button', { name: 'Generate & send' }).click()
   const img = page.getByTestId('cq-image')
   await expect(img).toBeVisible({ timeout: 30_000 })
-  expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2160)
-  expect(await img.evaluate((i: HTMLImageElement) => i.naturalHeight)).toBeGreaterThan(2400)
+  // 1200px wide at 2x; height follows the content (no tall, narrow image).
+  expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2400)
+  const h = await img.evaluate((i: HTMLImageElement) => i.naturalHeight)
+  expect(h).toBeGreaterThan(2000)
+  expect(h).toBeLessThan(3000)
   const send = page.getByRole('dialog', { name: new RegExp(name) })
   const jpg = page.waitForEvent('download')
   await send.getByRole('button', { name: 'Download JPEG' }).click()
@@ -54,43 +60,66 @@ async function generateAndDownload(page: Page, name: string, sample: string) {
   await send.getByRole('button', { name: 'Close' }).click()
 }
 
-test('with items and an offer: Preview, Generate & send (2160px JPEG), download; the list shows it as Sent', async ({ page }) => {
+test('the page: Customer quotations by default (My quotations hidden when ENQUIRY_FORMS_UI_HIDDEN), Responses still there', async ({ page }) => {
+  await login(page)
+  test.skip(!(await live(page)), 'CUSTOMER_QUOTATIONS_ENABLED is off')
+  await page.goto('/quotations')
+  const tabs = page.getByRole('tablist', { name: 'Quotations' })
+  if ((await features(page)).enquiryFormsUiHidden) {
+    await expect(tabs.getByRole('tab', { name: 'My quotations' })).toHaveCount(0)
+    await expect(tabs.getByRole('tab', { name: 'Customer quotations' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByText('Create a quotation for your customer and send it as an image on WhatsApp.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create quotation' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'New customer quotation' }).first()).toBeVisible()
+  } else {
+    await expect(tabs.getByRole('tab', { name: 'My quotations' })).toHaveAttribute('aria-selected', 'true')
+  }
+  await tabs.getByRole('tab', { name: 'Responses' }).click()
+  await expect(tabs.getByRole('tab', { name: 'Responses' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('with items and an offer: Preview, Generate & send (2400px JPEG), download; the list shows the final price, Sent', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'CUSTOMER_QUOTATIONS_ENABLED is off')
   await page.request.put('/api/v1/customer-quotations/branding', { data: { tagline: 'Capturing your special moments…', brandColour: '#0C447C', contactName: 'Karthik', contactRole: 'Founder' } })
   await page.goto('/settings')
   await expect(page.getByTestId('cq-branding').getByLabel('Tagline')).toHaveValue('Capturing your special moments…')
 
-  await page.goto('/quotations')
-  await page.getByRole('tab', { name: 'Customer quotations' }).click()
+  await page.goto('/quotations?tab=customer')
   await page.getByRole('button', { name: 'New customer quotation' }).first().click()
   await expect(page.locator('#cq-contactName')).toHaveValue('Karthik')
   await page.getByRole('button', { name: 'Generate & send' }).click()
   await expect(page.locator('#cq-customerName')).toHaveAttribute('aria-invalid', 'true')
 
-  await details(page, first, '60000')
+  // 4 descriptions (the defaults, Candid × 2), 5 items, ₹1,00,000 with 15% off.
+  await details(page, first, '100000')
   await page.locator('#cq-q-2').fill('2')
   const form = page.getByTestId('cq-form')
-  await form.getByRole('button', { name: 'Add item' }).click()
-  await page.locator('#cq-item-0').fill('1 album (40 sheets)')
-  await form.getByRole('button', { name: 'Add item' }).click()
-  await page.locator('#cq-item-1').fill('Full HD video')
-  await page.locator('#cq-offerText').fill('Early booking')
+  const items = ['1 album ( 40 sheets)', 'Full HD video', 'Highlight reel (3–5 min)', 'All edited photos on a pen drive', '2 photo frames (12×18)']
+  for (const [i, label] of items.entries()) {
+    await form.getByRole('button', { name: 'Add item' }).click()
+    await page.locator(`#cq-item-${i}`).fill(label)
+  }
+  await page.locator('#cq-offerText').fill('Book before 31st December')
   await page.locator('#cq-discountType').selectOption('PERCENT')
-  await page.locator('#cq-discountValue').fill('10')
+  await page.locator('#cq-discountValue').fill('15')
+  // An offer valid after the event: a warning, not a block.
+  await page.locator('#cq-offerValidTill').fill(iso(90))
+  await expect(page.getByTestId('cq-late-offer')).toBeVisible()
   await page.locator('#cq-offerValidTill').fill(iso(30))
+  await expect(page.getByTestId('cq-late-offer')).toHaveCount(0)
 
   // Preview: drawn in the browser, nothing saved.
   await page.getByRole('button', { name: 'Preview' }).click()
   const prev = page.getByTestId('cq-preview')
   await expect(prev).toBeVisible({ timeout: 30_000 })
-  expect(await prev.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2160)
+  expect(await prev.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2400)
   await page.getByRole('dialog', { name: 'Preview' }).getByRole('button', { name: 'Close' }).click()
 
   await generateAndDownload(page, first, 'sample-with-items-and-offer')
   const row = page.getByTestId('cq-table').getByRole('row', { name: new RegExp(first) })
   await expect(row).toContainText('Sent')
-  await expect(row).toContainText('54,000')
+  await expect(row).toContainText('85,000')
   await expect(row).toContainText(/[A-Z]{2,4}-\d{4}/)
 })
 

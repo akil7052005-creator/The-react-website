@@ -19,9 +19,16 @@ async function live(page: Page) {
   return me.features?.quotations === true
 }
 
+/** ENQUIRY_FORMS_UI_HIDDEN with customer quotations on: no "My quotations" tab (update20 checks that page). */
+async function formsHidden(page: Page) {
+  const me = await (await page.request.get('/api/v1/auth/me')).json()
+  return me.features?.enquiryFormsUiHidden === true
+}
+
 test('studio: Quotations sits above Billing; create a quotation with an offer and share it', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'QUOTATIONS_ENABLED is off')
+  test.skip(await formsHidden(page), 'My quotations is hidden (ENQUIRY_FORMS_UI_HIDDEN)')
   const nav = page.locator('.sidebar nav a.nav-link')
   const labels = (await nav.allTextContents()).map((t) => t.trim())
   expect(labels.indexOf('Quotations')).toBe(labels.indexOf('Billing') - 1)

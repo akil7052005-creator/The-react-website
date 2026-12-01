@@ -82,8 +82,14 @@ const schema = z.object({
   ASSIGN_TEAM_ENABLED: bool,
   // Quotations: shareable quotation links, customer responses and Add booking auto-fill. Off unless "true".
   QUOTATIONS_ENABLED: bool,
-  // Customer quotations: a quotation for one customer, sent as a branded image (server-rendered). Off unless "true".
+  // Customer quotations: a quotation for one customer, sent as a branded image (drawn in the browser). Off unless "true".
   CUSTOMER_QUOTATIONS_ENABLED: bool,
+  // With customer quotations on, the Quotations page hides "My quotations" (enquiry forms: their data and
+  // links keep working). On unless "false".
+  ENQUIRY_FORMS_UI_HIDDEN: z
+    .string()
+    .optional()
+    .transform((v) => v !== 'false' && v !== '0'),
   RATE_LIMIT_ADMIN_PER_MIN: z.coerce.number().int().default(120),
   // Photo uploads have their own bucket: a 1,000-photo folder is 1,000 requests within a minute or
   // two, far past the general limit. Login-only, and plan limits still apply.

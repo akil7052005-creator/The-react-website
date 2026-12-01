@@ -20,8 +20,8 @@ const data = (over: Partial<CqRenderData> = {}): CqRenderData => ({
     { label: 'Candid photography', quantity: 2, icon: 'aperture' },
   ],
   items: ['1 album (40 sheets)', 'Full HD video'],
-  totalLabel: '₹54,000/-',
-  offer: { headline: '10% off → ₹54,000', detail: 'if booked before 31 Dec' },
+  totalLabel: '₹1,00,000/-',
+  offer: { headline: '15% off → ₹85,000', detail: 'Book before 31st December' },
   contact: { name: 'Karthik', role: 'Owner', phone: '+91 98400 22222', email: 'hello@nakshathra.in', website: 'https://nakshathra.in' },
   ...over,
 })
@@ -33,20 +33,25 @@ describe('quotation image template', () => {
 
   it('shows every part of the design', () => {
     const h = quoteHtml(data())
-    for (const s of ['Nakshathra', '— S T U D I O —', 'Capturing your special moments…', 'Quotation', 'Photography and videography', 'Prepared for', 'Divya Raman', 'Chennai', '1 – 2 Feb 2027', 'Thank you for choosing us!', 'DESCRIPTION', 'QUANTITY', 'Items to be delivered', '1 album (40 sheets)', 'TOTAL', '₹54,000/-', 'Offer: 10% off → ₹54,000', 'if booked before 31 Dec', 'Price includes GST', 'Karthik', 'hello@nakshathra.in', 'nakshathra.in']) expect(h).toContain(s)
+    for (const s of ['Nakshathra', '<div class="sub">S T U D I O</div>', 'Capturing your special moments…', 'Quotation', 'Photography and videography', 'Prepared for', 'Divya Raman', 'Chennai', '1 – 2 Feb 2027', 'Thank you for<br>choosing us!', 'DESCRIPTION', 'QUANTITY', 'Items to be delivered', '1 album (40 sheets)', 'TOTAL', '₹1,00,000/-', 'Offer: 15% off → ₹85,000', 'Book before 31st December', 'Price includes GST', 'Karthik', 'hello@nakshathra.in', 'nakshathra.in']) expect(h).toContain(s)
+    expect(h).not.toContain('https://nakshathra.in') // the website without https://
+    expect(h).not.toContain('if booked before') // the offer text once, nothing added
+    expect(h).toContain('width:1200px')
     expect(h).not.toContain('<img') // no photos anywhere; no logo → the camera icon
   })
 
   it('no items → the section is gone and Total takes the full width; no offer → no offer box', () => {
     const h = quoteHtml(data({ items: [], offer: null }))
     expect(h).not.toContain('Items to be delivered')
-    expect(h).toContain('class="total full"')
+    expect(h).toContain('class="bottom solo"')
     expect(h).not.toContain('class="offer"')
     expect(quoteHtml(data({ items: [], offer: null }))).toMatchSnapshot()
   })
 
-  it('hides the STUDIO line when the name has it, an empty tagline, and empty contact values', () => {
+  it('hides the STUDIO line when the name ends with Studio (one line), an empty tagline, and empty contact values', () => {
+    expect(quoteHtml(data({ studioName: 'Studio Lumière' }))).toContain('S T U D I O')
     const h = quoteHtml(data({ studioName: 'Golden Hour Studio', tagline: null, contact: { name: null, role: null, phone: '+91 98400 22222', email: null, website: null } }))
+    expect(h).toContain('white-space:nowrap')
     expect(h).not.toContain('S T U D I O')
     expect(h).not.toContain('class="tag"')
     expect(h).not.toContain('class="f-person"')

@@ -3,6 +3,7 @@ import { Injectable, type CanActivate } from '@nestjs/common'
 import { Prisma, type CustomerQuotation, type CustomerQuotationItem } from '@prisma/client'
 import {
   CQ_DEFAULT_BRAND,
+  cleanCqText,
   cqDateRange,
   cqFinalPaise,
   cqIconFor,
@@ -11,6 +12,7 @@ import {
   cqOfferLines,
   cqRupees,
   cqStoredDiscount,
+  QUOTE_DESIGN,
   studioInitials,
   toPaise,
   todayIST,
@@ -370,33 +372,37 @@ export class CustomerQuotationsService {
     return `data:${f.mimeType};base64,${Buffer.concat(chunks).toString('base64')}`
   }
 
-  /** Everything the image shows. `contact` values that are empty are hidden. */
+  /**
+   * Everything the image shows. `contact` values that are empty are hidden. Text is cleaned again (older
+   * quotations: "( 40 sheets)" → "(40 sheets)"). TOTAL is the package price; the offer box has the offer.
+   */
   async renderData(studioId: string, q: Omit<CustomerQuotation, 'id' | 'studioId' | 'seq' | 'number' | 'status' | 'bookingId' | 'currentVersion' | 'createdAt' | 'updatedAt' | 'deletedAt'>, descriptions: { label: string; quantity: number | null; icon: string | null }[], items: string[], today: string): Promise<CqRenderData> {
     const [s, branding, logo] = await Promise.all([this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }), this.branding(studioId), this.logoDataUri(studioId)])
-    const o: CqOffer = { offerText: q.offerText, discountType: q.discountType as QuotationDiscountType, discountValue: q.discountValue, offerValidTill: toIso(q.offerValidTill) }
+    const t = (v: string | null) => (v ? cleanCqText(v) || null : null)
+    const o: CqOffer = { offerText: t(q.offerText), discountType: q.discountType as QuotationDiscountType, discountValue: q.discountValue, offerValidTill: toIso(q.offerValidTill) }
     const eventDate = toIso(q.eventDate)
     const contact: CqContactDto = {
-      name: q.contactName || null,
-      role: q.contactRole || null,
+      name: t(q.contactName),
+      role: t(q.contactRole),
       phone: q.contactPhone ? phoneLabel(q.contactPhone) : null,
       email: q.contactEmail || null,
       website: q.contactWebsite || null,
     }
     return {
-      studioName: s.name,
-      tagline: branding.tagline,
+      studioName: cleanCqText(s.name),
+      tagline: t(branding.tagline),
       brandColour: branding.brandColour,
       logoDataUri: logo,
-      title: q.title,
-      customerName: q.customerName,
+      title: cleanCqText(q.title),
+      customerName: cleanCqText(q.customerName),
       phone: phoneLabel(q.phone),
-      event: q.event,
-      location: q.location,
+      event: cleanCqText(q.event),
+      location: cleanCqText(q.location),
       dateLabel: cqDateRange(eventDate, toIso(q.endDate)),
-      descriptions: descriptions.map((d) => ({ label: d.label, quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) })),
-      items,
-      totalLabel: cqRupees(cqFinalPaise(q.pricePaise, o, today)),
-      offer: cqOfferLines(q.pricePaise, o, today, eventDate),
+      descriptions: descriptions.map((d) => ({ label: cleanCqText(d.label), quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) })),
+      items: items.map(cleanCqText),
+      totalLabel: cqRupees(q.pricePaise),
+      offer: cqOfferLines(q.pricePaise, o, today),
       contact,
     }
   }
@@ -422,7 +428,8 @@ export class CustomerQuotationsService {
       today,
     )
     const { logoDataUri, ...rest } = data
-    const shown = { ...rest, logo: logoDataUri ? createHash('sha256').update(logoDataUri).digest('hex').slice(0, 16) : null }
+    // The design's version too: a new design makes a new version on the next Generate / Resend.
+    const shown = { ...rest, logo: logoDataUri ? createHash('sha256').update(logoDataUri).digest('hex').slice(0, 16) : null, design: QUOTE_DESIGN }
     const hash = createHash('sha256').update(JSON.stringify(shown)).digest('hex')
     return { data, hash, snapshot: { ...shown, shownHash: hash, sourceHash: sourceHash(q, today) } }
   }

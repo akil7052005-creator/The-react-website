@@ -56,9 +56,14 @@ export function cqIconFor(label: string): CqIcon {
 
 // ---------------------------------------------------------------- text, numbers, dates
 
-/** Trims, collapses repeated spaces and drops control characters (single-line text). */
+/** Trims, collapses repeated spaces, drops control characters and spaces just inside brackets ("( 40 sheets)" → "(40 sheets)"). */
 export function cleanCqText(v: string) {
-  return v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
+  return v
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/([([{]) /g, '$1')
+    .replace(/ ([)\]}])/g, '$1')
+    .trim()
 }
 
 /** "Nakshathra Studio" → "NS"; one word → its first two letters; nothing usable → "QT". */
@@ -140,17 +145,15 @@ export function cqFinalPaise(pricePaise: number, o: CqOffer, today: string) {
 }
 
 /**
- * The offer box: "10% off → ₹54,000" and "if booked before 31 Dec" (or the offer text). Null when
- * there is no offer or it has expired.
+ * The offer box: "15% off → ₹85,000", then the studio's offer text once (e.g. "Book before 31st December").
+ * Only an offer text: that text alone. Null when there is no offer or it has expired.
  */
-export function cqOfferLines(pricePaise: number, o: CqOffer, today: string, eventDate?: string): { headline: string; detail: string | null } | null {
+export function cqOfferLines(pricePaise: number, o: CqOffer, today: string): { headline: string; detail: string | null } | null {
   if (!cqOfferActive(o, today)) return null
   const hasDiscount = o.discountType !== 'NONE' && o.discountValue > 0
   const off = o.discountType === 'PERCENT' ? `${o.discountValue}% off` : `${plainRupees(o.discountValue)} off`
-  const headline = hasDiscount ? `${off} → ${plainRupees(quotationFinalPaise(pricePaise, o.discountType, o.discountValue))}` : (o.offerText ?? '')
-  const till = o.offerValidTill ? `if booked before ${cqShortDate(o.offerValidTill, eventDate ?? o.offerValidTill)}` : null
-  const detail = hasDiscount ? [o.offerText, till].filter(Boolean).join(' · ') || null : till
-  return { headline, detail }
+  if (!hasDiscount) return o.offerText ? { headline: o.offerText, detail: null } : null
+  return { headline: `${off} → ${plainRupees(quotationFinalPaise(pricePaise, o.discountType, o.discountValue))}`, detail: o.offerText || null }
 }
 
 // ---------------------------------------------------------------- schemas
