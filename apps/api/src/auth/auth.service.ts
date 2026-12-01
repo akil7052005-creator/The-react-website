@@ -91,6 +91,7 @@ export class AuthService {
         ...(config().DEFAULT_TEMPLATES_ENABLED ? { defaultTemplates: true } : {}),
         ...(config().ASSIGN_TEAM_ENABLED ? { assignTeam: true } : {}),
         ...(config().QUOTATIONS_ENABLED ? { quotations: true } : {}),
+        ...(config().CUSTOMER_QUOTATIONS_ENABLED ? { customerQuotations: true } : {}),
       },
     }
   }

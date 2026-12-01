@@ -1,0 +1,179 @@
+/* Customer quotations (CUSTOMER_QUOTATIONS_ENABLED): the form, the send window and the branding card.
+   Builds on the Quotations styles (qt-*). The image itself is drawn on the server. */
+
+.cq-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary, #e8174a) 6%, transparent);
+  font-size: 0.9rem;
+}
+
+/* Pick from Responses / Bookings */
+.cq-pick {
+  position: relative;
+}
+.cq-pick input {
+  width: 100%;
+  min-height: 40px;
+}
+.cq-pick-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  display: grid;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.cq-pick-list li.muted {
+  padding: 8px 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cq-pick-list button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.cq-pick-list button span {
+  font-size: 0.8rem;
+  color: var(--muted, #6b6b6b);
+}
+.cq-pick-list button:hover,
+.cq-pick-list button:focus-visible {
+  background: color-mix(in srgb, var(--primary, #e8174a) 8%, transparent);
+  outline: none;
+}
+
+/* Description rows */
+.cq-row {
+  border-radius: 10px;
+}
+.cq-row.dragging {
+  opacity: 0.5;
+}
+.cq-handle {
+  cursor: grab;
+  color: var(--muted, #6b6b6b);
+  padding: 0 2px;
+}
+.cq-tile {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, #0c447c 12%, #fff);
+  color: #0c447c;
+}
+.qt-row-main input.cq-desc {
+  flex: 1 1 160px;
+}
+.qt-row-main input.cq-qty {
+  flex: 0 0 64px;
+  width: 64px;
+  text-align: center;
+}
+.qt-row-main select.cq-icon {
+  flex: 0 0 auto;
+  min-height: 40px;
+  max-width: 150px;
+}
+@media (max-width: 640px) {
+  .cq-row .qt-row-main {
+    flex-wrap: wrap;
+  }
+  .qt-row-main input.cq-desc {
+    flex-basis: calc(100% - 90px);
+  }
+}
+
+.cq-preview-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e5e5e5);
+}
+
+/* Send window */
+.cq-send-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.cq-send-img img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e5e5e5);
+}
+.cq-send-side {
+  display: grid;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+}
+.cq-send-side .btn {
+  justify-content: center;
+  min-height: 44px;
+}
+.btn.cq-wa {
+  background: #1f9d55;
+  border-color: #1f9d55;
+}
+.cq-versions {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.cq-versions label {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+@media (max-width: 720px) {
+  .cq-send-body {
+    grid-template-columns: 1fr;
+  }
+  .cq-send-side {
+    position: static;
+  }
+}
+
+/* Settings: brand colour */
+.cq-colour {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cq-colour input[type='color'] {
+  width: 44px;
+  height: 40px;
+  padding: 2px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.cq-colour input:not([type='color']) {
+  width: 120px;
+  font-family: ui-monospace, monospace;
+  text-transform: uppercase;
+}

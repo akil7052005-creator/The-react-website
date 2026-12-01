@@ -13,6 +13,16 @@ import { syncBookingAutoReminders, useDtLive } from '../defaultTemplates/dtApi'
 import { BookingTeamSection } from '../team/TeamMessages'
 import { QuotationNameField } from '../quotations/QuotationNameField'
 import { linkQuotationBooking, useQuotationsLive } from '../quotations/quotationsApi'
+
+/** Customer quotations: Create booking fills Add booking and links the saved booking to the quotation. */
+export interface CustomerQuotationPrefill {
+  id: string
+  customerName: string
+  phone: string
+  eventName: string
+  eventDate: string
+  orderPrice: number
+}
 import { TeamMemberReminderForm, TeamRecipientPicker } from '../team/TeamReminder'
 import { ReminderForm } from './ReminderForm'
 import { RemindersTable } from './RemindersTable'
@@ -82,7 +92,7 @@ function RecordPayment({ booking }: { booking: BookingDetailDto }) {
   )
 }
 
-function BookingForm({ booking, onClose, prefill }: { booking: BookingDetailDto | null; onClose: () => void; prefill?: QuotationPrefill }) {
+function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking: BookingDetailDto | null; onClose: () => void; prefill?: QuotationPrefill; customerQuotation?: CustomerQuotationPrefill }) {
   const refresh = useRefreshReminders()
   const dtLive = useDtLive()
   // Quotations on: Add booking can be filled from a customer's quotation response (only when the studio confirms).
@@ -98,6 +108,8 @@ function BookingForm({ booking, onClose, prefill }: { booking: BookingDetailDto 
           orderPrice: rupees(booking.orderPricePaise) as unknown as number,
           advance: rupees(booking.advancePaise) as unknown as number,
         }
+      : customerQuotation
+        ? ({ customerName: customerQuotation.customerName, phone: customerQuotation.phone, eventName: customerQuotation.eventName, eventDate: customerQuotation.eventDate, orderPrice: String(customerQuotation.orderPrice) as unknown as number, advance: '' as unknown as number } satisfies BookingInput)
       : prefill
         ? ({ customerName: prefill.customerName, phone: prefill.phone, eventName: prefill.eventName, eventDate: prefill.eventDate, orderPrice: String(prefill.orderPrice) as unknown as number, advance: '' as unknown as number } satisfies BookingInput)
         : ({ customerName: '', phone: '', eventName: '', eventDate: '', orderPrice: '' as unknown as number, advance: '' as unknown as number } satisfies BookingInput),
@@ -119,6 +131,7 @@ function BookingForm({ booking, onClose, prefill }: { booking: BookingDetailDto 
       await syncBookingAutoReminders(dtLive, b.id)
       // Filled from a quotation response: link it (the response becomes Booked). The booking is saved either way.
       if (!booking && linked) await linkQuotationBooking(linked.id, b.id).catch(() => toast.warning('Booking added, but it could not be linked to the quotation response'))
+      if (!booking && customerQuotation) await api.post(`/customer-quotations/${customerQuotation.id}/link`, { bookingId: b.id }).catch(() => toast.warning('Booking added, but it could not be linked to the quotation'))
       await refresh()
       toast.success(booking ? 'Booking saved' : `Booking added for ${b.customerName}`)
       onClose()
@@ -166,9 +179,9 @@ function BookingForm({ booking, onClose, prefill }: { booking: BookingDetailDto 
 }
 
 /** Add booking (no id) or Edit booking with Record payment (loads the booking first). */
-export function BookingFormModal({ bookingId, onClose, quotationPrefill: prefill }: { bookingId: string | null; onClose: () => void; quotationPrefill?: QuotationPrefill }) {
+export function BookingFormModal({ bookingId, onClose, quotationPrefill: prefill, customerQuotation }: { bookingId: string | null; onClose: () => void; quotationPrefill?: QuotationPrefill; customerQuotation?: CustomerQuotationPrefill }) {
   const detail = useBooking(bookingId)
-  if (!bookingId) return <BookingForm booking={null} onClose={onClose} prefill={prefill} />
+  if (!bookingId) return <BookingForm booking={null} onClose={onClose} prefill={prefill} customerQuotation={customerQuotation} />
   if (detail.isPending || detail.isError)
     return (
       <Modal open onClose={onClose} title="Edit booking" icon="calendar-plus" size="lg" className="rm-modal">

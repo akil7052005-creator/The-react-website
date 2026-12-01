@@ -33,6 +33,8 @@ import { AdminTeamTemplatesController, BookingTeamController, TeamCategoriesCont
 import { AssignTeamService } from './assign-team/assign-team.service'
 import { PublicQuotationsController, QuotationResponsesController, QuotationsController } from './quotations/quotations.controller'
 import { QuotationsService } from './quotations/quotations.service'
+import { CqFilesController, CustomerQuotationsController } from './customer-quotations/customer-quotations.controller'
+import { CustomerQuotationsService } from './customer-quotations/customer-quotations.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -100,6 +102,8 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     QuotationsController,
     QuotationResponsesController,
     PublicQuotationsController,
+    CustomerQuotationsController,
+    CqFilesController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -139,6 +143,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     DefaultTemplatesJobsService,
     AssignTeamService,
     QuotationsService,
+    CustomerQuotationsService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

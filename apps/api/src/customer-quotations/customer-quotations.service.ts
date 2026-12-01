@@ -1,0 +1,480 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { Injectable, type CanActivate } from '@nestjs/common'
+import { Prisma, type CustomerQuotation, type CustomerQuotationItem } from '@prisma/client'
+import {
+  CQ_DEFAULT_BRAND,
+  cqDateRange,
+  cqFinalPaise,
+  cqIconFor,
+  cqNumber,
+  cqOfferActive,
+  cqOfferLines,
+  cqRupees,
+  cqStoredDiscount,
+  studioInitials,
+  toPaise,
+  todayIST,
+  type CqBrandingDto,
+  type CqContactDto,
+  type CqDefaultsDto,
+  type CqIcon,
+  type CqListQuery,
+  type CqOffer,
+  type CqRenderData,
+  type CqRenderInfoDto,
+  type CqStatus,
+  type CqVersionDto,
+  type CustomerQuotationDetailDto,
+  type CustomerQuotationDto,
+  type CustomerQuotationOutput,
+  type Paginated,
+  type QuotationDiscountType,
+} from '@weddyzone/shared'
+import type { Readable } from 'node:stream'
+import { badRequest, conflict, notFound } from '../common/errors'
+import { paginate, skipTake, toDate, toIso } from '../common/util'
+import { config } from '../config'
+import { UsageService } from '../core/usage.service'
+import { StorageService } from '../infra/storage.service'
+import { PrismaService } from '../prisma/prisma.service'
+import sharp from 'sharp'
+import { jpegToPdf } from './quote-pdf'
+
+/** 404 while CUSTOMER_QUOTATIONS_ENABLED is off: the app is exactly as before. */
+export function assertCqOn() {
+  if (!config().CUSTOMER_QUOTATIONS_ENABLED) throw notFound('Page')
+}
+
+/** Checks the flag before anything else on these routes (body validation included). */
+@Injectable()
+export class CqOnGuard implements CanActivate {
+  canActivate() {
+    assertCqOn()
+    return true
+  }
+}
+
+const DESC = 'description'
+const DELIVERABLE = 'deliverable'
+const HOUR = 3_600_000
+/** Signed file links last this long. */
+export const CQ_FILE_LINK_SECONDS = 15 * 60
+const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
+/** The hash of what a version's image shows (kept in its snapshot). */
+const snapHash = (s: Prisma.JsonValue) => String((s as { shownHash?: string } | null)?.shownHash ?? '')
+
+type WithItems = CustomerQuotation & { items: CustomerQuotationItem[] }
+
+const byPos = (a: CustomerQuotationItem, b: CustomerQuotationItem) => a.position - b.position
+const rows = (items: CustomerQuotationItem[], kind: string) => items.filter((i) => i.kind === kind).sort(byPos)
+const phoneLabel = (p: string) => {
+  const d = p.replace(/^\+91/, '')
+  return d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : p
+}
+
+function offerOf(q: CustomerQuotation): CqOffer {
+  return { offerText: q.offerText, discountType: q.discountType as QuotationDiscountType, discountValue: q.discountValue, offerValidTill: toIso(q.offerValidTill) }
+}
+
+/** What the studio typed, without the image's look: changes here need a new version. */
+function sourceHash(q: WithItems, today: string) {
+  const o = offerOf(q)
+  const body = {
+    c: [q.customerName, q.phone, q.event, toIso(q.eventDate), toIso(q.endDate), q.location, q.title, q.pricePaise],
+    o: { ...o, active: cqOfferActive(o, today) },
+    k: [q.contactName, q.contactRole, q.contactPhone, q.contactEmail, q.contactWebsite],
+    d: rows(q.items, DESC).map((i) => [i.label, i.quantity, i.icon]),
+    i: rows(q.items, DELIVERABLE).map((i) => i.label),
+  }
+  return createHash('sha256').update(JSON.stringify(body)).digest('hex')
+}
+
+/** The quotation's columns from the form (money in paise). */
+function columns(input: CustomerQuotationOutput) {
+  return {
+    customerName: input.customerName,
+    phone: input.phone,
+    event: input.event,
+    eventDate: toDate(input.eventDate),
+    endDate: input.endDate ? toDate(input.endDate) : null,
+    location: input.location,
+    title: input.title,
+    pricePaise: toPaise(input.price),
+    offerText: input.offerText ?? null,
+    discountType: input.discountType,
+    discountValue: cqStoredDiscount(input),
+    offerValidTill: input.offerValidTill ? toDate(input.offerValidTill) : null,
+    contactName: input.contactName ?? null,
+    contactRole: input.contactRole ?? null,
+    contactPhone: input.contactPhone ?? null,
+    contactEmail: input.contactEmail ?? null,
+    contactWebsite: input.contactWebsite ?? null,
+  }
+}
+
+// ---------------------------------------------------------------- signed file links
+
+const signKey = () => createHmac('sha256', config().JWT_ACCESS_SECRET).update('customer-quotation-files').digest()
+
+export function signCqFile(key: string, type: 'image/jpeg' | 'application/pdf', name: string, seconds = CQ_FILE_LINK_SECONDS) {
+  const body = Buffer.from(JSON.stringify({ k: key, t: type, n: name, e: Date.now() + seconds * 1000 })).toString('base64url')
+  const sig = createHmac('sha256', signKey()).update(body).digest('base64url')
+  return `/api/v1/public/cq-files/${body}.${sig}`
+}
+
+export function readCqFileToken(token: string): { key: string; type: string; name: string } | null {
+  const [body, sig] = token.split('.')
+  if (!body || !sig) return null
+  const want = createHmac('sha256', signKey()).update(body).digest()
+  const got = Buffer.from(sig, 'base64url')
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as { k: string; t: string; n: string; e: number }
+    if (typeof p.e !== 'number' || p.e < Date.now() || !p.k?.startsWith('quotes/')) return null
+    return { key: p.k, type: p.t, name: p.n }
+  } catch {
+    return null
+  }
+}
+
+@Injectable()
+export class CustomerQuotationsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly usage: UsageService,
+    private readonly storage: StorageService,
+  ) {}
+
+  // ---------------------------------------------------------------- branding (Settings → Studio details)
+
+  async branding(studioId: string): Promise<CqBrandingDto> {
+    const s = await this.prisma.studioQuoteSettings.findUnique({ where: { studioId } })
+    return { tagline: s?.tagline ?? null, brandColour: s?.brandColour ?? CQ_DEFAULT_BRAND, contactName: s?.contactName ?? null, contactRole: s?.contactRole ?? null }
+  }
+
+  async saveBranding(studioId: string, b: { tagline?: string; brandColour?: string; contactName?: string; contactRole?: string }): Promise<CqBrandingDto> {
+    const data = { tagline: b.tagline ?? null, brandColour: b.brandColour?.toUpperCase() ?? null, contactName: b.contactName ?? null, contactRole: b.contactRole ?? null }
+    await this.prisma.studioQuoteSettings.upsert({ where: { studioId }, create: { studioId, ...data }, update: data })
+    return this.branding(studioId)
+  }
+
+  async defaults(studioId: string): Promise<CqDefaultsDto> {
+    const [s, branding, owner] = await Promise.all([
+      this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true, phone: true, email: true, website: true, logoFileId: true } }),
+      this.branding(studioId),
+      this.prisma.user.findFirst({ where: { studioId, role: 'OWNER' }, orderBy: { createdAt: 'asc' }, select: { name: true, phone: true, email: true } }),
+    ])
+    return {
+      studioName: s.name,
+      hasLogo: Boolean(s.logoFileId),
+      branding,
+      contact: {
+        name: branding.contactName ?? owner?.name ?? null,
+        role: branding.contactRole ?? (owner ? 'Owner' : null),
+        phone: s.phone ?? owner?.phone ?? null,
+        email: s.email ?? owner?.email ?? null,
+        website: s.website ?? null,
+      },
+    }
+  }
+
+  // ---------------------------------------------------------------- list / read
+
+  private dto(q: WithItems, latestHash: string | null, today: string): CustomerQuotationDto {
+    const o = offerOf(q)
+    return {
+      id: q.id,
+      number: q.number,
+      customerName: q.customerName,
+      phone: q.phone,
+      event: q.event,
+      eventDate: toIso(q.eventDate),
+      endDate: toIso(q.endDate),
+      location: q.location,
+      title: q.title,
+      pricePaise: q.pricePaise,
+      finalPricePaise: cqFinalPaise(q.pricePaise, o, today),
+      offerText: q.offerText,
+      discountType: o.discountType,
+      discountValue: q.discountValue,
+      offerValidTill: o.offerValidTill,
+      offerActive: cqOfferActive(o, today),
+      contact: { name: q.contactName, role: q.contactRole, phone: q.contactPhone, email: q.contactEmail, website: q.contactWebsite },
+      descriptions: rows(q.items, DESC).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label) })),
+      items: rows(q.items, DELIVERABLE).map((i) => ({ id: i.id, label: i.label })),
+      status: q.status as CqStatus,
+      bookingId: q.bookingId,
+      currentVersion: q.currentVersion,
+      changedSinceVersion: q.currentVersion > 0 && latestHash !== sourceHash(q, today),
+      createdAt: q.createdAt.toISOString(),
+      updatedAt: q.updatedAt.toISOString(),
+    }
+  }
+
+  private async latestHashes(ids: string[]) {
+    if (!ids.length) return new Map<string, string>()
+    const vs = await this.prisma.customerQuotationVersion.findMany({ where: { quotationId: { in: ids } }, orderBy: { version: 'desc' }, select: { quotationId: true, dataSnapshot: true } })
+    const m = new Map<string, string>()
+    for (const v of vs) if (!m.has(v.quotationId)) m.set(v.quotationId, String((v.dataSnapshot as { sourceHash?: string })?.sourceHash ?? ''))
+    return m
+  }
+
+  async list(studioId: string, q: CqListQuery): Promise<Paginated<CustomerQuotationDto>> {
+    const where: Prisma.CustomerQuotationWhereInput = { studioId, deletedAt: null }
+    if (q.status) where.status = q.status
+    if (q.from || q.to) where.createdAt = { ...(q.from ? { gte: new Date(`${q.from}T00:00:00+05:30`) } : {}), ...(q.to ? { lt: new Date(new Date(`${q.to}T00:00:00+05:30`).getTime() + 24 * HOUR) } : {}) }
+    if (q.q) {
+      const d = q.q.replace(/\D/g, '')
+      where.OR = [{ customerName: { contains: q.q, mode: 'insensitive' } }, { number: { contains: q.q, mode: 'insensitive' } }, ...(d.length >= 2 ? [{ phone: { contains: d } }] : [])]
+    }
+    const [list, total] = await Promise.all([
+      this.prisma.customerQuotation.findMany({ where, include: { items: true }, orderBy: { createdAt: 'desc' }, ...skipTake(q) }),
+      this.prisma.customerQuotation.count({ where }),
+    ])
+    const hashes = await this.latestHashes(list.map((x) => x.id))
+    const today = todayIST()
+    return paginate(
+      list.map((x) => this.dto(x, hashes.get(x.id) ?? null, today)),
+      total,
+      q,
+    )
+  }
+
+  private async quotation(studioId: string, id: string): Promise<WithItems> {
+    const q = await this.prisma.customerQuotation.findFirst({ where: { id, studioId, deletedAt: null }, include: { items: true } })
+    if (!q) throw notFound('Quotation')
+    return q
+  }
+
+  private versionDto(q: { number: string; customerName: string }, v: { version: number; createdAt: Date; imageKey: string; pdfKey: string }): CqVersionDto {
+    const base = `${q.number} ${q.customerName}`.replace(/[^\w.\- ]+/g, '').trim().replace(/\s+/g, '-') || 'quotation'
+    const name = `${base}${v.version > 1 ? `-v${v.version}` : ''}`
+    return { version: v.version, createdAt: v.createdAt.toISOString(), imageUrl: signCqFile(v.imageKey, 'image/jpeg', `${name}.jpg`), pdfUrl: signCqFile(v.pdfKey, 'application/pdf', `${name}.pdf`) }
+  }
+
+  async detail(studioId: string, id: string): Promise<CustomerQuotationDetailDto> {
+    const q = await this.quotation(studioId, id)
+    const versions = await this.prisma.customerQuotationVersion.findMany({ where: { quotationId: id }, orderBy: { version: 'desc' } })
+    const latest = versions[0] ? String((versions[0].dataSnapshot as { sourceHash?: string })?.sourceHash ?? '') : null
+    return { ...this.dto(q, latest, todayIST()), versions: versions.map((v) => this.versionDto(q, v)) }
+  }
+
+  // ---------------------------------------------------------------- write
+
+  private itemRows(input: CustomerQuotationOutput) {
+    return [
+      ...input.descriptions.map((d, position) => ({ kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position })),
+      ...input.items.map((i, position) => ({ kind: DELIVERABLE, label: i.label, quantity: null, icon: null, position })),
+    ]
+  }
+
+  /** The next number for this studio: <initials>-0001, never reused (deleted ones count). */
+  private async withNextNumber<T>(studioId: string, make: (seq: number, number: string) => Promise<T>): Promise<T> {
+    const s = await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } })
+    const initials = studioInitials(s.name)
+    for (let attempt = 0; ; attempt++) {
+      const last = await this.prisma.customerQuotation.aggregate({ where: { studioId }, _max: { seq: true } })
+      const seq = (last._max.seq ?? 0) + 1
+      try {
+        return await make(seq, cqNumber(initials, seq))
+      } catch (e) {
+        if (!isUnique(e) || attempt >= 4) throw e
+      }
+    }
+  }
+
+  async create(studioId: string, input: CustomerQuotationOutput): Promise<CustomerQuotationDetailDto> {
+    await this.usage.assertWritable(studioId)
+    const q = await this.withNextNumber(studioId, (seq, number) =>
+      this.prisma.customerQuotation.create({ data: { studioId, seq, number, ...columns(input), items: { create: this.itemRows(input) } } }),
+    )
+    return this.detail(studioId, q.id)
+  }
+
+  /** Saves the changes. For a quotation that already has an image, the app then makes the new version's image. */
+  async update(studioId: string, id: string, input: CustomerQuotationOutput): Promise<CustomerQuotationDetailDto> {
+    await this.usage.assertWritable(studioId)
+    const q = await this.quotation(studioId, id)
+    await this.prisma.$transaction(async (tx) => {
+      await tx.customerQuotation.update({ where: { id }, data: columns(input) })
+      const keep = new Set<string>()
+      for (const r of this.itemRows(input)) {
+        const src = r.kind === DESC ? input.descriptions[r.position] : input.items[r.position]
+        const own = src?.id && q.items.some((i) => i.id === src.id && i.kind === r.kind) && !keep.has(src.id)
+        if (own) {
+          keep.add(src.id!)
+          await tx.customerQuotationItem.update({ where: { id: src.id }, data: { label: r.label, quantity: r.quantity, icon: r.icon, position: r.position } })
+        } else {
+          const c = await tx.customerQuotationItem.create({ data: { quotationId: id, ...r } })
+          keep.add(c.id)
+        }
+      }
+      await tx.customerQuotationItem.deleteMany({ where: { quotationId: id, id: { notIn: [...keep] } } })
+    })
+    return this.detail(studioId, id)
+  }
+
+  async duplicate(studioId: string, id: string): Promise<CustomerQuotationDetailDto> {
+    await this.usage.assertWritable(studioId)
+    const q = await this.quotation(studioId, id)
+    const { id: _i, seq: _s, number: _n, status: _st, bookingId: _b, currentVersion: _v, createdAt: _c, updatedAt: _u, deletedAt: _d, items, ...rest } = q
+    const copy = await this.withNextNumber(studioId, (seq, number) =>
+      this.prisma.customerQuotation.create({
+        data: { ...rest, seq, number, items: { create: items.map((i) => ({ kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, position: i.position })) } },
+      }),
+    )
+    return this.detail(studioId, copy.id)
+  }
+
+  async remove(studioId: string, id: string) {
+    await this.quotation(studioId, id)
+    await this.prisma.customerQuotation.update({ where: { id }, data: { deletedAt: new Date() } })
+  }
+
+  /** Sent, once the studio sends, downloads or copies the image (Accepted / Declined stay). */
+  async markSent(studioId: string, id: string): Promise<CustomerQuotationDetailDto> {
+    const q = await this.quotation(studioId, id)
+    if (q.currentVersion === 0) throw badRequest('Generate the image first')
+    if (q.status === 'DRAFT') await this.prisma.customerQuotation.update({ where: { id }, data: { status: 'SENT' } })
+    return this.detail(studioId, id)
+  }
+
+  /** Accepted / Declined: set by the studio (an image can't tell anyone it was read). */
+  async setStatus(studioId: string, id: string, status: 'ACCEPTED' | 'DECLINED'): Promise<CustomerQuotationDetailDto> {
+    const q = await this.quotation(studioId, id)
+    if (q.bookingId && status === 'DECLINED') throw conflict('This quotation already has a booking')
+    await this.prisma.customerQuotation.update({ where: { id }, data: { status } })
+    return this.detail(studioId, id)
+  }
+
+  /** The booking saved from Create booking. */
+  async link(studioId: string, id: string, bookingId: string): Promise<CustomerQuotationDetailDto> {
+    const q = await this.quotation(studioId, id)
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, studioId, deletedAt: null }, select: { id: true } })
+    if (!b) throw notFound('Booking')
+    if (q.bookingId && q.bookingId !== bookingId) throw conflict('This quotation is already linked to another booking')
+    await this.prisma.customerQuotation.update({ where: { id }, data: { bookingId, status: 'ACCEPTED' } })
+    return this.detail(studioId, id)
+  }
+
+  // ---------------------------------------------------------------- image
+
+  private async logoDataUri(studioId: string): Promise<string | null> {
+    const s = await this.prisma.studio.findUnique({ where: { id: studioId }, select: { logo: true } })
+    const f = s?.logo
+    if (!f || f.deletedAt) return null
+    const stream = await this.storage.open(f.storageKey).catch(() => null)
+    if (!stream) return null
+    const chunks: Buffer[] = []
+    for await (const c of stream as Readable) chunks.push(Buffer.from(c as Buffer))
+    return `data:${f.mimeType};base64,${Buffer.concat(chunks).toString('base64')}`
+  }
+
+  /** Everything the image shows. `contact` values that are empty are hidden. */
+  async renderData(studioId: string, q: Omit<CustomerQuotation, 'id' | 'studioId' | 'seq' | 'number' | 'status' | 'bookingId' | 'currentVersion' | 'createdAt' | 'updatedAt' | 'deletedAt'>, descriptions: { label: string; quantity: number | null; icon: string | null }[], items: string[], today: string): Promise<CqRenderData> {
+    const [s, branding, logo] = await Promise.all([this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }), this.branding(studioId), this.logoDataUri(studioId)])
+    const o: CqOffer = { offerText: q.offerText, discountType: q.discountType as QuotationDiscountType, discountValue: q.discountValue, offerValidTill: toIso(q.offerValidTill) }
+    const eventDate = toIso(q.eventDate)
+    const contact: CqContactDto = {
+      name: q.contactName || null,
+      role: q.contactRole || null,
+      phone: q.contactPhone ? phoneLabel(q.contactPhone) : null,
+      email: q.contactEmail || null,
+      website: q.contactWebsite || null,
+    }
+    return {
+      studioName: s.name,
+      tagline: branding.tagline,
+      brandColour: branding.brandColour,
+      logoDataUri: logo,
+      title: q.title,
+      customerName: q.customerName,
+      phone: phoneLabel(q.phone),
+      event: q.event,
+      location: q.location,
+      dateLabel: cqDateRange(eventDate, toIso(q.endDate)),
+      descriptions: descriptions.map((d) => ({ label: d.label, quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) })),
+      items,
+      totalLabel: cqRupees(cqFinalPaise(q.pricePaise, o, today)),
+      offer: cqOfferLines(q.pricePaise, o, today, eventDate),
+      contact,
+    }
+  }
+
+  /** What the image of the unsaved form shows (the browser draws it): nothing stored. */
+  async preview(studioId: string, input: CustomerQuotationOutput): Promise<CqRenderData> {
+    return this.renderData(
+      studioId,
+      columns(input),
+      this.itemRows(input).filter((r) => r.kind === DESC),
+      input.items.map((i) => i.label),
+      todayIST(),
+    )
+  }
+
+  /** What the saved quotation's image shows, its hash, and the snapshot kept with a version. */
+  private async shown(studioId: string, q: WithItems, today: string) {
+    const data = await this.renderData(
+      studioId,
+      q,
+      rows(q.items, DESC),
+      rows(q.items, DELIVERABLE).map((i) => i.label),
+      today,
+    )
+    const { logoDataUri, ...rest } = data
+    const shown = { ...rest, logo: logoDataUri ? createHash('sha256').update(logoDataUri).digest('hex').slice(0, 16) : null }
+    const hash = createHash('sha256').update(JSON.stringify(shown)).digest('hex')
+    return { data, hash, snapshot: { ...shown, shownHash: hash, sourceHash: sourceHash(q, today) } }
+  }
+
+  private latestVersion(id: string) {
+    return this.prisma.customerQuotationVersion.findFirst({ where: { quotationId: id }, orderBy: { version: 'desc' } })
+  }
+
+  /** For the browser to draw the saved quotation: the data, its hash, and the version that already shows exactly this (else null). */
+  async renderInfo(studioId: string, id: string): Promise<CqRenderInfoDto> {
+    const q = await this.quotation(studioId, id)
+    const [{ data, hash }, latest] = await Promise.all([this.shown(studioId, q, todayIST()), this.latestVersion(id)])
+    return { data, hash, version: latest && snapHash(latest.dataSnapshot) === hash ? latest.version : null }
+  }
+
+  /**
+   * Keeps the JPEG the browser drew (and its A4 PDF) as a new version. `hash` is the renderInfo hash the image
+   * was drawn from: if the quotation changed since, 409. Nothing changed since the latest version → that one.
+   */
+  async generate(studioId: string, id: string, file: { buffer: Buffer } | undefined, hash: string): Promise<CustomerQuotationDetailDto> {
+    await this.usage.assertWritable(studioId)
+    const q = await this.quotation(studioId, id)
+    const [{ hash: now, snapshot }, latest] = await Promise.all([this.shown(studioId, q, todayIST()), this.latestVersion(id)])
+    if (hash !== now) throw conflict('The quotation changed while its image was being made. Please try again.')
+    if (latest && snapHash(latest.dataSnapshot) === now) return this.detail(studioId, id)
+    if (!file?.buffer?.length) throw badRequest('The quotation image is missing.')
+    const meta = await sharp(file.buffer)
+      .metadata()
+      .catch(() => null)
+    const ok = meta?.format === 'jpeg' && meta.width && meta.height && meta.width >= 300 && meta.width <= 2400 && meta.height >= 300 && meta.height <= 24_000 && (meta.channels === 3 || meta.channels === 1)
+    if (!ok) throw badRequest('The quotation image must be a JPEG made by the app.')
+    const jpeg = file.buffer
+    const pdf = jpegToPdf(jpeg, meta.width!, meta.height!, { title: `Quotation ${q.number} – ${q.customerName}`, gray: meta.channels === 1 })
+    const version = (latest?.version ?? 0) + 1
+    const imageKey = `quotes/${studioId}/${id}/v${version}.jpg`
+    const pdfKey = `quotes/${studioId}/${id}/v${version}.pdf`
+    await this.storage.saveAt(imageKey, jpeg, 'image/jpeg')
+    await this.storage.saveAt(pdfKey, pdf, 'application/pdf')
+    try {
+      await this.prisma.$transaction([
+        this.prisma.customerQuotationVersion.create({ data: { quotationId: id, version, dataSnapshot: snapshot as unknown as Prisma.InputJsonValue, imageKey, pdfKey } }),
+        this.prisma.customerQuotation.update({ where: { id }, data: { currentVersion: version } }),
+      ])
+    } catch (e) {
+      // Two Generates at once: the other one made this version.
+      if (!isUnique(e)) throw e
+    }
+    return this.detail(studioId, id)
+  }
+
+  /** A signed link's file. */
+  async openFile(key: string) {
+    return this.storage.open(key)
+  }
+}

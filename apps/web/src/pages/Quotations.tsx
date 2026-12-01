@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useMe } from '../auth/AuthProvider'
+import { useCqLive } from '../components/customerQuotations/cqApi'
+import { CqTab } from '../components/customerQuotations/CqTab'
 import { useConfirm } from '../components/Modal'
 import { QuotationFormModal } from '../components/quotations/QuotationForm'
 import { useQuotations, useQuotationsLive, useRefreshQuotations } from '../components/quotations/quotationsApi'
@@ -20,6 +22,9 @@ export default function Quotations() {
   const me = useMe()
   const [url, setUrl] = useUrlState({ tab: '' })
   const responsesTab = url.tab === 'responses'
+  // Customer quotations on (CUSTOMER_QUOTATIONS_ENABLED): a third tab; off, the page is as before.
+  const cqLive = useCqLive()
+  const customerTab = cqLive && url.tab === 'customer'
   const list = useQuotations()
   const refresh = useRefreshQuotations()
   const confirm = useConfirm()
@@ -72,7 +77,8 @@ export default function Quotations() {
         title="Quotations"
         subtitle="Make a quotation, share its link, and customers send their details and the services they need."
         actions={
-          !responsesTab && (
+          !responsesTab &&
+          !customerTab && (
             <button className="btn btn-primary" onClick={() => setForm('new')}>
               <i className="bi bi-plus-lg" aria-hidden="true" /> Create quotation
             </button>
@@ -81,16 +87,23 @@ export default function Quotations() {
       />
 
       <div className="tabs qt-tabs" role="tablist" aria-label="Quotations">
-        <button role="tab" aria-selected={!responsesTab} className={!responsesTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
+        <button role="tab" aria-selected={!responsesTab && !customerTab} className={!responsesTab && !customerTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
           My quotations
         </button>
         <button role="tab" aria-selected={responsesTab} className={responsesTab ? 'on' : ''} onClick={() => setUrl({ tab: 'responses' })}>
           Responses
         </button>
+        {cqLive && (
+          <button role="tab" aria-selected={customerTab} className={customerTab ? 'on' : ''} onClick={() => setUrl({ tab: 'customer' })}>
+            Customer quotations
+          </button>
+        )}
       </div>
 
       {responsesTab ? (
         <ResponsesTab quotations={rows} />
+      ) : customerTab ? (
+        <CqTab />
       ) : (
         <Card title="My quotations" flush>
           {list.isPending ? (

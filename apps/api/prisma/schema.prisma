@@ -276,6 +276,8 @@ model Studio {
   teamTemplates     TeamMessageTemplate[]
   quotations         Quotation[]
   quotationResponses QuotationResponse[]
+  customerQuotations CustomerQuotation[]
+  quoteSettings      StudioQuoteSettings?
 
   @@index([removedAt])
   @@map("studios")
@@ -1991,4 +1993,98 @@ model QuotationResponse {
   @@index([studioId, phone])
   @@index([submitIp, createdAt])
   @@map("quotation_responses")
+}
+
+/// Customer quotations (CUSTOMER_QUOTATIONS_ENABLED): a quotation for one customer, sent as an image.
+model CustomerQuotation {
+  id             String    @id @default(uuid()) @db.Uuid
+  studioId       String    @map("studio_id") @db.Uuid
+  /// Per studio, never reused: 1, 2, 3… (the number shown is <initials>-0001).
+  seq            Int
+  number         String
+  customerName   String    @map("customer_name")
+  /// +91XXXXXXXXXX
+  phone          String
+  event          String
+  eventDate      DateTime  @map("event_date") @db.Date
+  endDate        DateTime? @map("end_date") @db.Date
+  location       String
+  title          String
+  pricePaise     Int       @map("price_paise")
+  offerText      String?   @map("offer_text")
+  /// NONE | PERCENT | AMOUNT
+  discountType   String    @default("NONE") @map("discount_type")
+  /// Whole percent (PERCENT) or paise (AMOUNT); 0 for NONE.
+  discountValue  Int       @default(0) @map("discount_value")
+  offerValidTill DateTime? @map("offer_valid_till") @db.Date
+  contactName    String?   @map("contact_name")
+  contactRole    String?   @map("contact_role")
+  contactPhone   String?   @map("contact_phone")
+  contactEmail   String?   @map("contact_email")
+  contactWebsite String?   @map("contact_website")
+  /// DRAFT | SENT | ACCEPTED | DECLINED
+  status         String    @default("DRAFT")
+  bookingId      String?   @map("booking_id") @db.Uuid
+  /// The latest generated image's version (0 = none yet).
+  currentVersion Int       @default(0) @map("current_version")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  studio   Studio                     @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  items    CustomerQuotationItem[]
+  versions CustomerQuotationVersion[]
+
+  @@unique([studioId, seq])
+  @@index([studioId, deletedAt, createdAt])
+  @@map("customer_quotations")
+}
+
+/// Description rows (with quantity and icon) and items to be delivered.
+model CustomerQuotationItem {
+  id          String @id @default(uuid()) @db.Uuid
+  quotationId String @map("quotation_id") @db.Uuid
+  /// description | deliverable
+  kind        String
+  label       String
+  quantity    Int?
+  icon        String?
+  position    Int    @default(0)
+
+  quotation CustomerQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId, kind, position])
+  @@map("customer_quotation_items")
+}
+
+/// Each generated image: its files and the data it showed.
+model CustomerQuotationVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  quotationId  String   @map("quotation_id") @db.Uuid
+  version      Int
+  dataSnapshot Json     @map("data_snapshot")
+  /// Storage keys of the JPEG and the A4 PDF (served through short-lived signed links).
+  imageKey     String   @map("image_key")
+  pdfKey       String   @map("pdf_key")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  quotation CustomerQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@unique([quotationId, version])
+  @@map("customer_quotation_versions")
+}
+
+/// Settings → Studio details, for the quotation image (all optional; no row = defaults).
+model StudioQuoteSettings {
+  studioId    String   @id @map("studio_id") @db.Uuid
+  tagline     String?
+  /// #RRGGBB (null = #0C447C)
+  brandColour String?  @map("brand_colour")
+  contactName String?  @map("contact_name")
+  contactRole String?  @map("contact_role")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@map("studio_quote_settings")
 }

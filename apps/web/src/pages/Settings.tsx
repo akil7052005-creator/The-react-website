@@ -17,6 +17,7 @@ import { toastError } from '../lib/query'
 import { formatNumber } from '../utils/format'
 import { ChangePassword, LogoControls, ProfileForm } from './MyProfile'
 import { GoogleReviewLinkCard } from '../components/reviews/ReviewWidgets'
+import { CqBrandingCard } from '../components/customerQuotations/CqBrandingCard'
 
 /**
  * /settings: one place for the studio's settings. Every section edits the same data, through the same
@@ -64,6 +65,7 @@ function StudioSection() {
             <ProfileForm key={studio.id} studio={studio} />
           </Card>
           <GoogleReviewLinkCard />
+          <CqBrandingCard />
         </>
       )}
     </Section>
