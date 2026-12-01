@@ -76,7 +76,7 @@ export interface UserDto {
 export interface MeDto {
   user: UserDto
   studio: StudioDto | null
-  features: { faceRecognition: boolean; /** Face Recognition, the real feature (FACE_RECOGNITION_ENABLED). */ faceRecognitionLive?: boolean; /** Reviews (REVIEWS_ENABLED). */ reviews?: boolean; /** Admin default reminder templates (DEFAULT_TEMPLATES_ENABLED). */ defaultTemplates?: boolean; /** Assign team on bookings (ASSIGN_TEAM_ENABLED). */ assignTeam?: boolean }
+  features: { faceRecognition: boolean; /** Face Recognition, the real feature (FACE_RECOGNITION_ENABLED). */ faceRecognitionLive?: boolean; /** Reviews (REVIEWS_ENABLED). */ reviews?: boolean; /** Admin default reminder templates (DEFAULT_TEMPLATES_ENABLED). */ defaultTemplates?: boolean; /** Assign team on bookings (ASSIGN_TEAM_ENABLED). */ assignTeam?: boolean; /** Quotations (QUOTATIONS_ENABLED). */ quotations?: boolean }
 }
 
 export interface ClientDto {

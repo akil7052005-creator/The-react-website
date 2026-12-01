@@ -31,6 +31,8 @@ import { DefaultTemplatesJobsService } from './default-templates/default-templat
 import { DefaultTemplatesService } from './default-templates/default-templates.service'
 import { AdminTeamTemplatesController, BookingTeamController, TeamCategoriesController, TeamController } from './assign-team/assign-team.controller'
 import { AssignTeamService } from './assign-team/assign-team.service'
+import { PublicQuotationsController, QuotationResponsesController, QuotationsController } from './quotations/quotations.controller'
+import { QuotationsService } from './quotations/quotations.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -95,6 +97,9 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     TeamCategoriesController,
     TeamController,
     AdminTeamTemplatesController,
+    QuotationsController,
+    QuotationResponsesController,
+    PublicQuotationsController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -133,6 +138,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     DefaultTemplatesService,
     DefaultTemplatesJobsService,
     AssignTeamService,
+    QuotationsService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

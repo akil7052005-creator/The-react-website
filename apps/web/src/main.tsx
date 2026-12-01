@@ -14,6 +14,7 @@ import './styles/settings.css'
 import './styles/face.css'
 import { FaceRoute } from './pages/face/FaceRoute'
 import './styles/reviews.css'
+import './styles/quotations.css'
 import './styles/defaultTemplates.css'
 import './styles/assignTeam.css'
 import './styles/business.css'
@@ -60,6 +61,9 @@ const CustomerReminders = page(() => import('./pages/CustomerReminders'))
 const StaffReminders = page(() => import('./pages/StaffReminders'))
 const Settings = page(() => import('./pages/Settings'))
 const Reviews = page(() => import('./pages/Reviews'))
+const Quotations = page(() => import('./pages/Quotations'))
+const QuotationPublic = page(() => import('./pages/public/QuotationPublic'))
+const QuotationResponsePrint = page(() => import('./pages/QuotationResponsePrint'))
 const ExpenseCustomer = page(() => import('./pages/ExpenseCustomer'))
 const MyWebsite = page(() => import('./pages/MyWebsite'))
 const GalleryBanner = page(() => import('./pages/GalleryBanner'))
@@ -144,6 +148,7 @@ const studioRoutes: RouteObject[] = [
   { path: 'reminders/customers', element: <CustomerReminders /> },
   { path: 'reminders/staff', element: <StaffReminders /> },
   { path: 'reviews', element: <Reviews /> },
+  { path: 'quotations', element: <Quotations /> },
   { path: 'settings', element: <Settings /> },
   { path: 'settings/:section', element: <Settings /> },
   { path: 'my-website', element: <MyWebsite /> },
@@ -183,6 +188,7 @@ const router = createBrowserRouter([
       // Face Recognition: a guest's registration (/f/<code>) and private gallery (/p/<token>).
       { path: '/f/:code', element: <FaceRegister /> },
       { path: '/p/:token', element: <FaceGallery /> },
+      { path: '/q/:token', element: <QuotationPublic /> },
       {
         path: '/my-subscription/invoices/:id',
         element: (
@@ -198,6 +204,14 @@ const router = createBrowserRouter([
           <RequireAdmin>
             <AdminPlanInvoice />
           </RequireAdmin>
+        ),
+      },
+      {
+        path: '/quotations/responses/:id/print',
+        element: (
+          <RequireAuth>
+            <QuotationResponsePrint />
+          </RequireAuth>
         ),
       },
       {

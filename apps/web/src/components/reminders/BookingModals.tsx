@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { BOOKING_PAY_STATUS_LABELS, bookingSchema, todayIST, type BookingDetailDto, type BookingDto, type BookingInput, type ReminderDto, type ReminderListDto } from '@weddyzone/shared'
+import { quotationPrefill, type QuotationPrefill, type QuotationSuggestionDto } from '@weddyzone/shared'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
@@ -10,6 +11,8 @@ import { Modal } from '../Modal'
 import { CardSkeleton, ErrorState } from '../ui'
 import { syncBookingAutoReminders, useDtLive } from '../defaultTemplates/dtApi'
 import { BookingTeamSection } from '../team/TeamMessages'
+import { QuotationNameField } from '../quotations/QuotationNameField'
+import { linkQuotationBooking, useQuotationsLive } from '../quotations/quotationsApi'
 import { TeamMemberReminderForm, TeamRecipientPicker } from '../team/TeamReminder'
 import { ReminderForm } from './ReminderForm'
 import { RemindersTable } from './RemindersTable'
@@ -79,9 +82,12 @@ function RecordPayment({ booking }: { booking: BookingDetailDto }) {
   )
 }
 
-function BookingForm({ booking, onClose }: { booking: BookingDetailDto | null; onClose: () => void }) {
+function BookingForm({ booking, onClose, prefill }: { booking: BookingDetailDto | null; onClose: () => void; prefill?: QuotationPrefill }) {
   const refresh = useRefreshReminders()
   const dtLive = useDtLive()
+  // Quotations on: Add booking can be filled from a customer's quotation response (only when the studio confirms).
+  const quotesLive = useQuotationsLive() && !booking
+  const [linked, setLinked] = useState<{ id: string; name: string } | null>(prefill && !booking ? { id: prefill.responseId, name: prefill.customerName } : null)
   const form = useZodForm(bookingSchema, {
     defaultValues: booking
       ? {
@@ -92,13 +98,27 @@ function BookingForm({ booking, onClose }: { booking: BookingDetailDto | null; o
           orderPrice: rupees(booking.orderPricePaise) as unknown as number,
           advance: rupees(booking.advancePaise) as unknown as number,
         }
-      : ({ customerName: '', phone: '', eventName: '', eventDate: '', orderPrice: '' as unknown as number, advance: '' as unknown as number } satisfies BookingInput),
+      : prefill
+        ? ({ customerName: prefill.customerName, phone: prefill.phone, eventName: prefill.eventName, eventDate: prefill.eventDate, orderPrice: String(prefill.orderPrice) as unknown as number, advance: '' as unknown as number } satisfies BookingInput)
+        : ({ customerName: '', phone: '', eventName: '', eventDate: '', orderPrice: '' as unknown as number, advance: '' as unknown as number } satisfies BookingInput),
   })
+  const fillFrom = (s: QuotationSuggestionDto) => {
+    const v = quotationPrefill(s)
+    const opts = { shouldDirty: true, shouldValidate: true } as const
+    form.setValue('customerName', v.customerName, opts)
+    form.setValue('phone', v.phone, opts)
+    form.setValue('eventName', v.eventName, opts)
+    form.setValue('eventDate', v.eventDate, opts)
+    form.setValue('orderPrice', String(v.orderPrice) as unknown as number, opts)
+    setLinked({ id: v.responseId, name: v.customerName })
+  }
   const save = useMutation({
     mutationFn: (v: unknown) => (booking ? api.patch<BookingDetailDto>(`/bookings/${booking.id}`, v) : api.post<BookingDetailDto>('/bookings', v)),
     onSuccess: async (b) => {
       // Default templates on: the booking's automatic reminders are made (or moved) right away.
       await syncBookingAutoReminders(dtLive, b.id)
+      // Filled from a quotation response: link it (the response becomes Booked). The booking is saved either way.
+      if (!booking && linked) await linkQuotationBooking(linked.id, b.id).catch(() => toast.warning('Booking added, but it could not be linked to the quotation response'))
       await refresh()
       toast.success(booking ? 'Booking saved' : `Booking added for ${b.customerName}`)
       onClose()
@@ -128,7 +148,11 @@ function BookingForm({ booking, onClose }: { booking: BookingDetailDto | null; o
     >
       <form id="rm-booking-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} data-testid="booking-form">
         <div className="form-grid">
-          <TextField form={form} name="customerName" label="Customer name" required maxLength={80} idPrefix="bk" autoComplete="off" />
+          {quotesLive ? (
+            <QuotationNameField form={form} linked={linked?.name ?? null} onFill={fillFrom} onUnlink={() => setLinked(null)} />
+          ) : (
+            <TextField form={form} name="customerName" label="Customer name" required maxLength={80} idPrefix="bk" autoComplete="off" />
+          )}
           <TextField form={form} name="phone" label="Customer phone (WhatsApp)" required type="tel" inputMode="tel" placeholder="98765 43210" idPrefix="bk" hint="10-digit Indian mobile number" />
           <TextField form={form} name="eventName" label="Event name" required maxLength={80} idPrefix="bk" placeholder="e.g. Wedding" />
           <TextField form={form} name="eventDate" label="Event date" required type="date" idPrefix="bk" />
@@ -142,9 +166,9 @@ function BookingForm({ booking, onClose }: { booking: BookingDetailDto | null; o
 }
 
 /** Add booking (no id) or Edit booking with Record payment (loads the booking first). */
-export function BookingFormModal({ bookingId, onClose }: { bookingId: string | null; onClose: () => void }) {
+export function BookingFormModal({ bookingId, onClose, quotationPrefill: prefill }: { bookingId: string | null; onClose: () => void; quotationPrefill?: QuotationPrefill }) {
   const detail = useBooking(bookingId)
-  if (!bookingId) return <BookingForm booking={null} onClose={onClose} />
+  if (!bookingId) return <BookingForm booking={null} onClose={onClose} prefill={prefill} />
   if (detail.isPending || detail.isError)
     return (
       <Modal open onClose={onClose} title="Edit booking" icon="calendar-plus" size="lg" className="rm-modal">

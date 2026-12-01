@@ -1,0 +1,582 @@
+/* Quotations (QUOTATIONS_ENABLED): the studio pages (qt-*), the customer's public form (qp-*) and the
+   printable response (qt-sheet). Built on the shared table (pl-*), tab, pill and form styles. */
+
+/* ---------------------------------------------------------------- studio: tables and toolbar */
+
+.qt-table .qt-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.qt-table .qt-nowrap {
+  white-space: nowrap;
+}
+.qt-sub {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted, #6b6b6b);
+}
+.qt-offer {
+  font-size: 0.85rem;
+}
+.qt-actions {
+  flex-wrap: wrap;
+}
+.qt-actions a.pl-act {
+  text-decoration: none;
+}
+.qt-toolbar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.qt-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.qt-search i {
+  position: absolute;
+  left: 12px;
+  color: var(--muted, #6b6b6b);
+  pointer-events: none;
+}
+.qt-search input {
+  width: 100%;
+  min-height: 40px;
+  padding-left: 34px;
+}
+select.qt-status {
+  min-height: 32px;
+  padding: 2px 26px 2px 10px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+select.qt-status:focus-visible {
+  outline: 2px solid var(--primary, currentColor);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- studio: create / edit */
+
+.qt-studio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary, #e8174a) 5%, transparent);
+}
+.qt-studio-label {
+  font-size: 0.8rem;
+  color: var(--muted, #6b6b6b);
+}
+.qt-studio-link {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+.qt-rows,
+.qt-group {
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 14px 0 0;
+  min-width: 0;
+}
+.qt-rows legend,
+.qt-group legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.qt-row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.qt-row-main {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.qt-row-main input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+}
+.qt-row.has-error input {
+  border-color: var(--danger, #c0392b);
+}
+.qt-row-btns {
+  display: flex;
+  gap: 2px;
+}
+.qt-add {
+  margin-top: 10px;
+}
+.qt-final {
+  margin: 10px 0 0;
+}
+.qt-final s {
+  color: var(--muted, #6b6b6b);
+}
+.qt-active {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  min-height: 44px;
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- studio: share, view */
+
+.qt-share-body {
+  display: grid;
+  gap: 12px;
+}
+.qt-share-label {
+  font-weight: 600;
+}
+.qt-share-link {
+  display: flex;
+  gap: 8px;
+}
+.qt-share-link input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+}
+.qt-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qt-wa {
+  background: #1f9d55;
+  border-color: #1f9d55;
+}
+.qt-warn {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff6e0;
+  color: #7a5200;
+}
+.qt-qr {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.qt-qr img {
+  border-radius: 12px;
+  border: 1px solid var(--border, #e5e5e5);
+}
+.qt-view {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+.qt-view dt {
+  color: var(--muted, #6b6b6b);
+}
+.qt-view dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qt-view ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.qt-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* ---------------------------------------------------------------- Add booking: customer suggestions */
+
+.qt-combo {
+  position: relative;
+}
+.qt-combo input {
+  width: 100%;
+}
+.qt-suggest {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.25);
+}
+.qt-suggest li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  min-height: 44px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.qt-suggest li span {
+  font-size: 0.8rem;
+  color: var(--muted, #6b6b6b);
+}
+.qt-suggest li.on {
+  background: color-mix(in srgb, var(--primary, #e8174a) 9%, transparent);
+}
+.qt-linked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ---------------------------------------------------------------- customer: /q/<token> */
+
+.qp-page {
+  min-height: 100dvh;
+  background: #f7f3ee;
+  color: #2a1e22;
+  padding: 24px 16px 48px;
+}
+.qp-main {
+  max-width: 620px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+.qp-head {
+  text-align: center;
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+.qp-head h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+}
+.qp-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.qp-offer {
+  justify-self: center;
+  margin: 4px 0 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fde8ee;
+  color: #a3123a;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.qp-form {
+  display: grid;
+  gap: 16px;
+}
+.qp-card {
+  background: #fff;
+  border: 1px solid #ece3d5;
+  border-radius: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.qp-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.qp-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px 16px;
+}
+.qp-fields input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+}
+.qp-services {
+  display: grid;
+  gap: 8px;
+}
+.qp-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1.5px solid #e3d9cb;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.qp-check.on {
+  border-color: #c2185b;
+  background: #fdf1f5;
+}
+.qp-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: #c2185b;
+  flex: none;
+}
+.qp-check:focus-within {
+  outline: 2px solid #c2185b;
+  outline-offset: 2px;
+}
+.qp-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.qp-items i {
+  color: #1f7a4d;
+}
+.qp-total {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.qp-total span {
+  font-weight: 600;
+}
+.qp-total p {
+  margin: 0;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.qp-total s {
+  color: #8a7d74;
+  font-size: 0.95rem;
+}
+.qp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.qp-btn:focus-visible {
+  outline: 3px solid #c2185b;
+  outline-offset: 2px;
+}
+.qp-btn-primary {
+  background: #c2185b;
+  color: #fff;
+}
+.qp-btn-primary:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.qp-btn-ghost {
+  border-color: #d9cbbb;
+  color: #2a1e22;
+  background: #fff;
+}
+.qp-btn-wa {
+  background: #1f9d55;
+  color: #fff;
+}
+.qp-submit {
+  width: 100%;
+  font-size: 1.05rem;
+}
+.qp-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fdecea;
+  color: #8e1c12;
+}
+.qp-center {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 32px 18px;
+}
+.qp-center > i {
+  font-size: 2rem;
+  color: #8a7d74;
+}
+.qp-thanks {
+  justify-items: center;
+  text-align: center;
+  padding: 36px 18px;
+}
+.qp-thanks i {
+  font-size: 2.6rem;
+  color: #1f7a4d;
+}
+.qp-thanks h2 {
+  font-size: 1.2rem;
+  text-wrap: balance;
+}
+.qp-contact {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  border-radius: 16px;
+  background: #2a1e22;
+  color: #f7f3ee;
+}
+.qp-contact h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.qp-contact p,
+.qp-contact ul {
+  margin: 0;
+}
+.qp-contact-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.qp-contact a {
+  color: #ffd4e1;
+}
+.qp-contact-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+.qp-contact-btns .qp-btn {
+  flex: 1 1 140px;
+}
+.qp-contact .qp-btn-ghost {
+  background: transparent;
+  color: #f7f3ee;
+  border-color: rgba(247, 243, 238, 0.4);
+}
+
+/* ---------------------------------------------------------------- printable response */
+
+.qt-sheet {
+  max-width: 760px;
+  margin: 0 auto;
+  background: #fff;
+  color: #1d1d1d;
+  padding: 40px;
+  border-radius: 12px;
+  display: grid;
+  gap: 22px;
+}
+.qt-sheet-head {
+  text-align: center;
+  border-bottom: 2px solid #1d1d1d;
+  padding-bottom: 14px;
+}
+.qt-sheet-head h1 {
+  margin: 0;
+  font-size: 1.7rem;
+}
+.qt-sheet-kicker {
+  margin: 6px 0 0;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.75rem;
+  color: #666;
+}
+.qt-sheet-head h2 {
+  margin: 4px 0 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.qt-sheet-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 24px;
+  margin: 0;
+}
+.qt-sheet-meta dt {
+  font-size: 0.75rem;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.qt-sheet-meta dd {
+  margin: 2px 0 0;
+  font-weight: 500;
+}
+.qt-sheet h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+.qt-sheet-list {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 4px;
+}
+.qt-sheet-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid #ddd;
+  border-bottom: 1px solid #ddd;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+.qt-sheet-foot {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  font-size: 0.9rem;
+  color: #444;
+}
+
+@media (max-width: 640px) {
+  .qt-sheet {
+    padding: 22px 16px;
+  }
+  .qt-view {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .qt-view dd {
+    margin-bottom: 8px;
+  }
+}
+
+@media print {
+  .qt-sheet {
+    padding: 0;
+    border-radius: 0;
+    max-width: none;
+  }
+}

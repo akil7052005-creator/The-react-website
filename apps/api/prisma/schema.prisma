@@ -274,6 +274,8 @@ model Studio {
   templateOverrides StudioTemplateOverride[]
   teamCategories    TeamCategory[]
   teamTemplates     TeamMessageTemplate[]
+  quotations         Quotation[]
+  quotationResponses QuotationResponse[]
 
   @@index([removedAt])
   @@map("studios")
@@ -1401,6 +1403,8 @@ model Booking {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   deletedAt       DateTime? @map("deleted_at")
+  /// Quotations: the response this booking was filled from (QUOTATIONS_ENABLED; null otherwise).
+  quotationResponseId String? @map("quotation_response_id") @db.Uuid
 
   studio         Studio           @relation(fields: [studioId], references: [id])
   payments       BookingPayment[]
@@ -1907,4 +1911,84 @@ model TeamMessageTemplate {
 
   @@unique([studioId, kind])
   @@map("team_message_templates")
+}
+
+/// Quotations (QUOTATIONS_ENABLED): a studio's price quotation with a public link (/q/<token>).
+model Quotation {
+  id             String    @id @default(uuid()) @db.Uuid
+  studioId       String    @map("studio_id") @db.Uuid
+  title          String
+  pricePaise     Int       @map("price_paise")
+  offerText      String?   @map("offer_text")
+  /// NONE | PERCENT | AMOUNT
+  discountType   String    @default("NONE") @map("discount_type")
+  /// Whole percent (PERCENT) or paise (AMOUNT); 0 for NONE.
+  discountValue  Int       @default(0) @map("discount_value")
+  contactName    String?   @map("contact_name")
+  contactRole    String?   @map("contact_role")
+  contactPhone   String?   @map("contact_phone")
+  contactEmail   String?   @map("contact_email")
+  contactWebsite String?   @map("contact_website")
+  /// Random and URL-safe: the public link /q/<token>.
+  token          String    @unique
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  studio    Studio              @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  items     QuotationItem[]
+  responses QuotationResponse[]
+
+  @@index([studioId, deletedAt, createdAt])
+  @@map("quotations")
+}
+
+/// A quotation's descriptions (services the customer ticks) and items to be delivered.
+model QuotationItem {
+  id          String @id @default(uuid()) @db.Uuid
+  quotationId String @map("quotation_id") @db.Uuid
+  /// service | deliverable
+  kind        String
+  label       String
+  position    Int    @default(0)
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId, kind, position])
+  @@map("quotation_items")
+}
+
+/// A customer's submission on a quotation link.
+model QuotationResponse {
+  id               String    @id @default(uuid()) @db.Uuid
+  studioId         String    @map("studio_id") @db.Uuid
+  quotationId      String    @map("quotation_id") @db.Uuid
+  name             String
+  /// +91XXXXXXXXXX
+  phone            String
+  event            String
+  eventDate        DateTime  @map("event_date") @db.Date
+  endDate          DateTime? @map("end_date") @db.Date
+  location         String
+  chosenServiceIds Json      @default("[]") @map("chosen_service_ids")
+  /// The ticked services' labels when submitted (kept if the quotation is edited later).
+  chosenServices   Json      @default("[]") @map("chosen_services")
+  finalPricePaise  Int       @map("final_price_paise")
+  /// NEW | CONTACTED | BOOKED
+  status           String    @default("NEW")
+  bookingId        String?   @map("booking_id") @db.Uuid
+  /// For the per-IP submission limit.
+  submitIp         String    @map("submit_ip")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  studio    Studio    @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, deletedAt, createdAt])
+  @@index([studioId, phone])
+  @@index([submitIp, createdAt])
+  @@map("quotation_responses")
 }

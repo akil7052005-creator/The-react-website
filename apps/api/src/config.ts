@@ -80,6 +80,8 @@ const schema = z.object({
   DEFAULT_TEMPLATES_ENABLED: bool,
   // Assign team on bookings, with on-the-spot WhatsApp messages. Off unless "true".
   ASSIGN_TEAM_ENABLED: bool,
+  // Quotations: shareable quotation links, customer responses and Add booking auto-fill. Off unless "true".
+  QUOTATIONS_ENABLED: bool,
   RATE_LIMIT_ADMIN_PER_MIN: z.coerce.number().int().default(120),
   // Photo uploads have their own bucket: a 1,000-photo folder is 1,000 requests within a minute or
   // two, far past the general limit. Login-only, and plan limits still apply.

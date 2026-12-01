@@ -11,7 +11,7 @@ export interface NavItem {
   /** Only shown when this feature flag is on. */
   flag?: keyof typeof features
   /** Only shown when the server turns this feature on (/auth/me → features). */
-  serverFlag?: 'faceRecognitionLive' | 'reviews'
+  serverFlag?: 'faceRecognitionLive' | 'reviews' | 'quotations'
   /** Hidden when the server turns this feature on (the item it replaces). */
   hiddenByServerFlag?: 'faceRecognitionLive'
   /** Shows a "VIP" badge to studios not on VIP. */
@@ -33,6 +33,7 @@ const allSections: { label: string; items: NavItem[] }[] = [
   {
     label: 'Business',
     items: [
+      { to: '/quotations', label: 'Quotations', icon: 'file-earmark-text', featureKey: 'quotations', serverFlag: 'quotations' },
       { to: '/billing', label: 'Billing', icon: 'receipt', featureKey: 'billing' },
       { to: '/expenses', label: 'Expenses', icon: 'wallet2', featureKey: 'expenses' },
       {
