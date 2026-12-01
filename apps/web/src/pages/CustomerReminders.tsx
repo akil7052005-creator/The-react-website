@@ -7,6 +7,9 @@ import { BookingFormModal, BookingRemindersModal, BookingStatusPill } from '../c
 import { RemindersBanner } from '../components/reminders/RemindersBanner'
 import { useRefreshReminders } from '../components/reminders/remindersApi'
 import { TemplatesTab } from '../components/reminders/TemplatesTab'
+import { AssignTeamModal } from '../components/team/AssignTeamModal'
+import { useTeamAssignments } from '../components/team/teamApi'
+import { TeamTemplates } from '../components/team/TeamTemplates'
 import { Card, EmptyState, ErrorState, PageHeader, Pagination, TableSkeleton } from '../components/ui'
 import { useDebouncedUrlSearch, useUrlState } from '../hooks/useUrlState'
 import { api } from '../lib/api'
@@ -35,6 +38,9 @@ function CustomerReminders() {
   })
   const rows = list.data?.data ?? []
   const total = list.data?.meta.total ?? 0
+  // Assign team (off unless ASSIGN_TEAM_ENABLED): the Team column, with Reminders before Edit and Delete.
+  const team = useTeamAssignments(rows.map((b) => b.id))
+  const [assigning, setAssigning] = useState<BookingDto | null>(null)
   const from = (page - 1) * limit + 1
   const filtered = Boolean(url.search || url.status)
 
@@ -55,6 +61,15 @@ function CustomerReminders() {
         }
       },
     })
+
+  const remindersCell = (b: BookingDto) => (
+    <td className="rm-c-act">
+      <button className="btn btn-sm btn-ghost rm-bell" onClick={() => setReminding(b)} aria-label={`Reminders for ${b.customerName}`}>
+        <i className="bi bi-bell" />
+        {b.scheduledReminders > 0 && <span className="rm-count">{b.scheduledReminders}</span>}
+      </button>
+    </td>
+  )
 
   const addButton = (
     <button className="btn btn-primary" onClick={() => setEditing('new')}>
@@ -80,6 +95,7 @@ function CustomerReminders() {
         <Card title="Message templates" flush>
           <div className="rm-card-pad">
             <TemplatesTab audiences={['CUSTOMER', 'PHOTO_SELECTION']} />
+            <TeamTemplates />
           </div>
         </Card>
       ) : (
@@ -143,9 +159,11 @@ function CustomerReminders() {
                     <th>Status</th>
                     <th className="num">Due</th>
                     <th className="num">Order Price</th>
+                    {team.live && <th className="rm-c-act">Team</th>}
+                    {team.live && <th className="rm-c-act">Reminders</th>}
                     <th className="rm-c-act">Edit</th>
                     <th className="rm-c-act">Delete</th>
-                    <th className="rm-c-act">Reminders</th>
+                    {!team.live && <th className="rm-c-act">Reminders</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -164,6 +182,20 @@ function CustomerReminders() {
                       </td>
                       <td className="num rm-nowrap">{formatMoney(b.duePaise)}</td>
                       <td className="num rm-nowrap">{formatMoney(b.orderPricePaise)}</td>
+                      {team.live && (
+                        <td className="rm-c-act">
+                          {team.assigned.has(b.id) ? (
+                            <button className="pill pill-success tm-assigned" onClick={() => setAssigning(b)} aria-label={`View assigned team for ${b.customerName}`}>
+                              Assigned ✓
+                            </button>
+                          ) : (
+                            <button className="btn btn-sm tm-assign" onClick={() => setAssigning(b)} aria-label={`Assign team for ${b.customerName}`}>
+                              Assign
+                            </button>
+                          )}
+                        </td>
+                      )}
+                      {team.live && remindersCell(b)}
                       <td className="rm-c-act">
                         <button className="icon-btn" onClick={() => setEditing(b.id)} aria-label={`Edit booking for ${b.customerName}`}>
                           <i className="bi bi-pencil" />
@@ -174,12 +206,7 @@ function CustomerReminders() {
                           <i className="bi bi-trash" />
                         </button>
                       </td>
-                      <td className="rm-c-act">
-                        <button className="btn btn-sm btn-ghost rm-bell" onClick={() => setReminding(b)} aria-label={`Reminders for ${b.customerName}`}>
-                          <i className="bi bi-bell" />
-                          {b.scheduledReminders > 0 && <span className="rm-count">{b.scheduledReminders}</span>}
-                        </button>
-                      </td>
+                      {!team.live && remindersCell(b)}
                     </tr>
                   ))}
                 </tbody>
@@ -191,7 +218,8 @@ function CustomerReminders() {
       )}
 
       {editing && <BookingFormModal bookingId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      {reminding && <BookingRemindersModal booking={rows.find((b) => b.id === reminding.id) ?? reminding} onClose={() => setReminding(null)} />}
+      {reminding && <BookingRemindersModal booking={rows.find((b) => b.id === reminding.id) ?? reminding} onClose={() => setReminding(null)} teamAssigned={team.assigned.has(reminding.id)} />}
+      {assigning && <AssignTeamModal booking={assigning} assigned={team.assigned.has(assigning.id)} onClose={() => setAssigning(null)} />}
     </div>
   )
 }

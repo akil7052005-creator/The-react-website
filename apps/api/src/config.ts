@@ -78,6 +78,8 @@ const schema = z.object({
   REVIEWS_ENABLED: bool,
   // Admin-managed default reminder templates with Auto / Manual sending. Off unless "true".
   DEFAULT_TEMPLATES_ENABLED: bool,
+  // Assign team on bookings, with on-the-spot WhatsApp messages. Off unless "true".
+  ASSIGN_TEAM_ENABLED: bool,
   RATE_LIMIT_ADMIN_PER_MIN: z.coerce.number().int().default(120),
   // Photo uploads have their own bucket: a 1,000-photo folder is 1,000 requests within a minute or
   // two, far past the general limit. Login-only, and plan limits still apply.

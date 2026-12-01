@@ -44,6 +44,8 @@ interface Props {
   /** Customer (default templates): the booking's event and booking dates, for a template's timing. */
   eventDate?: string
   bookingDate?: string
+  /** Staff (assign team): the booking this reminder is about, chosen at the start. */
+  defaultBookingId?: string
   onDone: () => void
   onCancel?: () => void
 }
@@ -75,7 +77,7 @@ interface Choice {
   timing?: StudioDefaultTemplateDto
 }
 
-export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, eventDate, bookingDate, onDone, onCancel }: Props) {
+export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, eventDate, bookingDate, defaultBookingId, onDone, onCancel }: Props) {
   const templates = useReminderTemplates(type)
   const status = useRemindersStatus()
   const bookings = useBookingOptions()
@@ -96,7 +98,7 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
   const [templateId, setTemplateId] = useState<string>(editing?.templateId ?? '')
   const [body, setBody] = useState(editing?.body ?? '')
   const [due, setDue] = useState(editing?.duePaise != null ? rupees(editing.duePaise) : bookingDuePaise != null ? rupees(bookingDuePaise) : '')
-  const [bookingId, setBookingId] = useState(editing?.event?.bookingId ?? '')
+  const [bookingId, setBookingId] = useState(editing?.event?.bookingId ?? defaultBookingId ?? '')
   const [venue, setVenue] = useState(editing?.venue ?? '')
   const [reportTime, setReportTime] = useState(editing?.reportTime ?? '')
   const [also, setAlso] = useState<string[]>([])

@@ -7,6 +7,8 @@ import { DtTemplateForm, type DtFormValues } from '../../components/defaultTempl
 import { useConfirm } from '../../components/Modal'
 import { Card, EmptyState, ErrorState, PageHeader, TableSkeleton, Toggle } from '../../components/ui'
 import { useFaceLive } from '../../components/face/faceApi'
+import { useTeamLive } from '../../components/team/teamApi'
+import { AdminTeamTemplates } from '../../components/team/TeamTemplates'
 import { api } from '../../lib/api'
 import { toastError } from '../../lib/query'
 
@@ -31,7 +33,8 @@ export default function AdminReminderTemplates() {
   const confirm = useConfirm()
   const faceLive = useFaceLive()
   const types: DtType[] = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', ...(faceLive ? (['FACE_RECOGNITION'] as const) : [])]
-  const [tab, setTab] = useState<DtType>('CUSTOMER')
+  const teamLive = useTeamLive()
+  const [tab, setTab] = useState<DtType | 'TEAM'>('CUSTOMER')
   const [form, setForm] = useState<DefaultTemplateDto | 'new' | null>(null)
   if (!q.live) return <Navigate to="/admin" replace />
 
@@ -133,15 +136,22 @@ export default function AdminReminderTemplates() {
                 {DT_TYPE_LABELS[t]}
               </button>
             ))}
+            {teamLive && (
+              <button role="tab" aria-selected={tab === 'TEAM'} className={tab === 'TEAM' ? 'on' : ''} onClick={() => setTab('TEAM')}>
+                Team (on the spot)
+              </button>
+            )}
           </div>
         }
       >
-        {q.isPending ? (
+        {tab === 'TEAM' ? (
+          <AdminTeamTemplates />
+        ) : q.isPending ? (
           <TableSkeleton rows={6} cols={8} />
         ) : q.isError ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : rows.length === 0 ? (
-          <EmptyState icon="bell" title={`No ${DT_TYPE_LABELS[tab]} templates yet`} />
+          <EmptyState icon="bell" title={`No ${DT_TYPE_LABELS[tab as DtType]} templates yet`} />
         ) : (
           <div className="table-wrap">
             <table className="table rm-table" data-testid="dt-admin-table">
@@ -202,7 +212,7 @@ export default function AdminReminderTemplates() {
         <DtTemplateForm
           mode="admin"
           title={form === 'new' ? 'Add template' : 'Edit template'}
-          initial={form === 'new' ? blank(tab) : { ...payload(form) }}
+          initial={form === 'new' ? blank(tab === 'TEAM' ? 'CUSTOMER' : tab) : { ...payload(form) }}
           lockType={form !== 'new'}
           types={types}
           onClose={() => setForm(null)}

@@ -9,6 +9,8 @@ import { applyApiErrors, FieldShell, SubmitButton, TextField, useGuardedClose, u
 import { Modal } from '../Modal'
 import { CardSkeleton, ErrorState } from '../ui'
 import { syncBookingAutoReminders, useDtLive } from '../defaultTemplates/dtApi'
+import { BookingTeamSection } from '../team/TeamMessages'
+import { TeamMemberReminderForm, TeamRecipientPicker } from '../team/TeamReminder'
 import { ReminderForm } from './ReminderForm'
 import { RemindersTable } from './RemindersTable'
 import { useBooking, useRefreshReminders } from './remindersApi'
@@ -153,9 +155,15 @@ export function BookingFormModal({ bookingId, onClose }: { bookingId: string | n
 }
 
 /** A booking's reminders, with "+ Add reminder" (and Edit for a scheduled one) below. */
-export function BookingRemindersModal({ booking, onClose }: { booking: BookingDto; onClose: () => void }) {
+export function BookingRemindersModal({ booking, onClose, teamAssigned = false }: { booking: BookingDto; onClose: () => void; teamAssigned?: boolean }) {
   const list = useQuery({ queryKey: ['reminders', 'booking-reminders', booking.id], queryFn: () => api.get<ReminderListDto>(`/bookings/${booking.id}/reminders`) })
   const [form, setForm] = useState<'new' | ReminderDto | null>(null)
+  /** Assign team on: who a new reminder goes to ("customer", or a team member's staff id). */
+  const [sendTo, setSendTo] = useState('customer')
+  const closeForm = () => {
+    setForm(null)
+    setSendTo('customer')
+  }
   const rows = list.data?.reminders ?? []
   return (
     <Modal open onClose={onClose} title={`Reminders · ${booking.customerName}`} subtitle={`${booking.eventName} on ${formatDate(booking.eventDate)} · Due ${formatMoney(booking.duePaise)}`} icon="bell" size="xl" className="rm-modal">
@@ -168,22 +176,28 @@ export function BookingRemindersModal({ booking, onClose }: { booking: BookingDt
       ) : (
         <RemindersTable type="CUSTOMER" rows={rows} onEdit={(r) => setForm(r)} />
       )}
+      <BookingTeamSection booking={booking} assigned={teamAssigned} />
       {list.data &&
         (form ? (
           <section className="rm-form-card" aria-label={form === 'new' ? 'Add reminder' : 'Edit reminder'}>
             <h3>{form === 'new' ? 'Add reminder' : 'Edit reminder'}</h3>
-            <ReminderForm
-              key={form === 'new' ? 'new' : form.id}
-              type="CUSTOMER"
-              createUrl={`/bookings/${booking.id}/reminders`}
-              values={list.data.values}
-              editing={form === 'new' ? null : form}
-              bookingDuePaise={booking.duePaise}
-              eventDate={booking.eventDate}
-              bookingDate={booking.bookingDate}
-              onDone={() => setForm(null)}
-              onCancel={() => setForm(null)}
-            />
+            {form === 'new' && <TeamRecipientPicker booking={booking} assigned={teamAssigned} value={sendTo} onChange={setSendTo} />}
+            {form === 'new' && sendTo !== 'customer' ? (
+              <TeamMemberReminderForm staffId={sendTo} booking={booking} onDone={closeForm} />
+            ) : (
+              <ReminderForm
+                key={form === 'new' ? 'new' : form.id}
+                type="CUSTOMER"
+                createUrl={`/bookings/${booking.id}/reminders`}
+                values={list.data.values}
+                editing={form === 'new' ? null : form}
+                bookingDuePaise={booking.duePaise}
+                eventDate={booking.eventDate}
+                bookingDate={booking.bookingDate}
+                onDone={() => setForm(null)}
+                onCancel={() => setForm(null)}
+              />
+            )}
           </section>
         ) : (
           <button className="btn btn-primary rm-add-reminder" onClick={() => setForm('new')}>

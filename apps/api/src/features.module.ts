@@ -29,6 +29,8 @@ import { ReviewsService } from './reviews/reviews.service'
 import { AdminDefaultTemplatesController, StudioDefaultTemplatesController } from './default-templates/default-templates.controller'
 import { DefaultTemplatesJobsService } from './default-templates/default-templates-jobs.service'
 import { DefaultTemplatesService } from './default-templates/default-templates.service'
+import { AdminTeamTemplatesController, BookingTeamController, TeamCategoriesController, TeamController } from './assign-team/assign-team.controller'
+import { AssignTeamService } from './assign-team/assign-team.service'
 import { PhotoPreviewService } from './selections/previews.service'
 import { EventSettingsService } from './selections/event-settings.service'
 import { SelectionRemindersService } from './selections/selection-reminders.service'
@@ -89,6 +91,10 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PublicReviewsController,
     StudioDefaultTemplatesController,
     AdminDefaultTemplatesController,
+    BookingTeamController,
+    TeamCategoriesController,
+    TeamController,
+    AdminTeamTemplatesController,
     ReferralsController,
     WebsiteController,
     PublicSitesController,
@@ -126,6 +132,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     ReviewsService,
     DefaultTemplatesService,
     DefaultTemplatesJobsService,
+    AssignTeamService,
     SupportService,
     PlatformWhatsAppService,
     AlertsService,

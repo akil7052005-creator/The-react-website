@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '../components/Modal'
 import { RemindersBanner } from '../components/reminders/RemindersBanner'
+import { useTeamDuties } from '../components/team/teamApi'
 import { useRefreshReminders } from '../components/reminders/remindersApi'
 import { StaffFormModal, StaffRemindersModal } from '../components/reminders/StaffModals'
 import { TemplatesTab } from '../components/reminders/TemplatesTab'
@@ -34,6 +35,13 @@ function StaffReminders() {
     enabled: !templatesTab,
   })
   const rows = list.data?.data ?? []
+  // Assign team on: a booking's team members also show it as an upcoming duty (the earlier one wins).
+  const teamDuties = useTeamDuties(rows.map((s) => s.id))
+  const dutyOf = (s: StaffDto) => {
+    const t = teamDuties.get(s.id)
+    if (!t) return s.upcomingDuty
+    return !s.upcomingDuty || t.eventDate < s.upcomingDuty.eventDate ? { bookingId: t.bookingId, eventName: t.eventName, eventDate: t.eventDate } : s.upcomingDuty
+  }
   const total = list.data?.meta.total ?? 0
   const from = (page - 1) * limit + 1
 
@@ -135,10 +143,10 @@ function StaffReminders() {
                       <td className="rm-nowrap">{s.phone}</td>
                       <td>{STAFF_ROLE_LABELS[s.role]}</td>
                       <td>
-                        {s.upcomingDuty ? (
+                        {dutyOf(s) ? (
                           <>
-                            {s.upcomingDuty.eventName}
-                            <span className="rm-sub">{formatDate(s.upcomingDuty.eventDate)}</span>
+                            {dutyOf(s)!.eventName}
+                            <span className="rm-sub">{formatDate(dutyOf(s)!.eventDate)}</span>
                           </>
                         ) : (
                           <span className="muted">—</span>

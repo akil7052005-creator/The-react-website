@@ -272,6 +272,8 @@ model Studio {
   appReview       AppReview?
   reviewPrompts   ReviewPromptState[]
   templateOverrides StudioTemplateOverride[]
+  teamCategories    TeamCategory[]
+  teamTemplates     TeamMessageTemplate[]
 
   @@index([removedAt])
   @@map("studios")
@@ -1405,6 +1407,7 @@ model Booking {
   reminders      Reminder[]       @relation("BookingReminders")
   staffReminders Reminder[]       @relation("StaffReminderEvent")
   autoSync       BookingAutoSync?
+  team           BookingTeam?
 
   @@index([studioId, deletedAt, createdAt])
   @@index([studioId, phone])
@@ -1804,4 +1807,104 @@ model BookingAutoSync {
 
   @@index([studioId])
   @@map("booking_auto_sync")
+}
+
+// ---------------------------------------------------------------- Assign team (ASSIGN_TEAM_ENABLED)
+
+/// A studio's team member categories ("Traditional photographer", … and its own). Captain is a role, not a category.
+model TeamCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  studioId  String   @map("studio_id") @db.Uuid
+  name      String
+  nameKey   String   @map("name_key")
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, nameKey])
+  @@map("team_categories")
+}
+
+/// A booking's team (one per booking). Removed with the booking (soft delete).
+model BookingTeam {
+  id        String    @id @default(uuid()) @db.Uuid
+  studioId  String    @map("studio_id") @db.Uuid
+  bookingId String    @unique @map("booking_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  booking  Booking              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  members  BookingTeamMember[]
+  messages BookingTeamMessage[]
+
+  @@index([studioId, deletedAt])
+  @@map("booking_teams")
+}
+
+/// The captain (role CAPTAIN, no category) and the members of a booking's team.
+model BookingTeamMember {
+  id            String   @id @default(uuid()) @db.Uuid
+  bookingTeamId String   @map("booking_team_id") @db.Uuid
+  /// CAPTAIN | MEMBER
+  role          String
+  categoryId    String?  @map("category_id") @db.Uuid
+  /// The category's name when saved (kept if the category is renamed or removed).
+  categoryName  String?  @map("category_name")
+  staffId       String?  @map("staff_id") @db.Uuid
+  name          String
+  /// +91XXXXXXXXXX
+  phone         String
+  position      Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  team BookingTeam @relation(fields: [bookingTeamId], references: [id], onDelete: Cascade)
+
+  @@index([bookingTeamId])
+  @@index([staffId])
+  @@map("booking_team_members")
+}
+
+/// An on-the-spot WhatsApp message about a booking's team (Ready to send → the studio taps Send).
+model BookingTeamMessage {
+  id            String    @id @default(uuid()) @db.Uuid
+  studioId      String    @map("studio_id") @db.Uuid
+  bookingTeamId String    @map("booking_team_id") @db.Uuid
+  /// CUSTOMER | CAPTAIN | MEMBER
+  kind          String
+  toName        String    @map("to_name")
+  phone         String
+  /// The message exactly as sent.
+  body          String
+  /// READY | SENDING | SENT | CANCELLED
+  status        String    @default("READY")
+  error         String?
+  /// The studio's message log row (whatsapp_messages) once sent.
+  messageId     String?   @map("message_id") @db.Uuid
+  sentAt        DateTime? @map("sent_at")
+  sentById      String?   @map("sent_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  team BookingTeam @relation(fields: [bookingTeamId], references: [id], onDelete: Cascade)
+
+  @@index([bookingTeamId, createdAt])
+  @@index([studioId, status])
+  @@map("booking_team_messages")
+}
+
+/// A studio's own wording of a team message (no row = the Wedmanage default).
+model TeamMessageTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  studioId  String   @map("studio_id") @db.Uuid
+  /// CUSTOMER | CAPTAIN | MEMBER
+  kind      String
+  body      String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, kind])
+  @@map("team_message_templates")
 }

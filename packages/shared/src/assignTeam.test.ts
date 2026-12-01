@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import {
+  planTeamMessages,
+  renderTeamMessage,
+  TEAM_DEFAULT_MESSAGES,
+  teamForbiddenPlaceholders,
+  teamListText,
+  teamMessageValues,
+  teamSchema,
+  teamTemplateSchema,
+} from './assignTeam'
+
+const captain = { name: 'Karthik', phone: '+919840022222' }
+const suresh = { name: 'Suresh', phone: '+919840033333', category: 'Traditional photographer' }
+const arjun = { name: 'Arjun', phone: '+919840044444', category: 'Candid photographer' }
+const values = teamMessageValues({ customerName: 'Priya', customerPhone: '+919840011111', event: 'Wedding', eventDate: '2026-12-20', studio: 'Golden Hour', captain, members: [suresh, arjun] })
+
+describe('message content rules', () => {
+  const customer = renderTeamMessage('CUSTOMER', TEAM_DEFAULT_MESSAGES.CUSTOMER, values.customer)
+  const cap = renderTeamMessage('CAPTAIN', TEAM_DEFAULT_MESSAGES.CAPTAIN, values.captain)
+  const member = renderTeamMessage('MEMBER', TEAM_DEFAULT_MESSAGES.MEMBER, values.member(suresh))
+
+  it('the customer gets the captain only', () => {
+    expect(customer).toBe('Hi Priya, your team for the Wedding on 20 Dec 2026 is ready! Your captain is Karthik – +91 98400 22222. Please contact him for any event-day coordination. – Golden Hour')
+    for (const s of ['Suresh', 'Arjun', '98400 33333', '98400 44444']) expect(customer).not.toContain(s)
+  })
+  it('the captain gets the customer’s phone and the team list', () => {
+    expect(cap).toBe("Hi Karthik, you're the Captain for Priya's Wedding on 20 Dec 2026. Customer: +91 98400 11111. Team: Suresh (Traditional photographer), Arjun (Candid photographer). – Golden Hour")
+  })
+  it('a member gets the captain’s details, never the customer’s phone', () => {
+    expect(member).toBe("Hi Suresh, you're assigned as Traditional photographer for Priya's Wedding on 20 Dec 2026. Captain: Karthik – +91 98400 22222. – Golden Hour")
+    expect(member).not.toContain('98400 11111')
+  })
+  it('a placeholder a kind may not use is never filled (and is refused when saving a template)', () => {
+    expect(renderTeamMessage('CUSTOMER', 'Team: {team_list} {customer_phone}', { ...values.customer, ...values.captain })).toBe('Team: {team_list} {customer_phone}')
+    expect(renderTeamMessage('MEMBER', 'Call {customer_phone}', { ...values.member(suresh), customer_phone: 'x' })).toBe('Call {customer_phone}')
+    expect(teamForbiddenPlaceholders('CUSTOMER', 'Hi {name}, team {team_list}, {member_name}')).toEqual(['team_list', 'member_name'])
+    expect(teamTemplateSchema.safeParse({ kind: 'MEMBER', body: 'Call {customer_phone}' }).success).toBe(false)
+    expect(teamTemplateSchema.safeParse({ kind: 'CAPTAIN', body: 'Call {customer_phone}' }).success).toBe(true)
+  })
+  it('team list text', () => {
+    expect(teamListText([])).toBe('No other members')
+  })
+})
+
+describe('who gets a message', () => {
+  it('first time: everyone', () => {
+    expect(planTeamMessages(null, { captain, members: [suresh, arjun] })).toEqual({ customer: true, captain: true, memberPhones: [suresh.phone, arjun.phone] })
+  })
+  it('changing only a member: that member and the captain', () => {
+    const vijay = { name: 'Vijay', phone: '+919840055555', category: 'Candid photographer' }
+    expect(planTeamMessages({ captain, members: [suresh, arjun] }, { captain, members: [suresh, vijay] })).toEqual({ customer: false, captain: true, memberPhones: [vijay.phone] })
+    // A new category for the same person counts as changed.
+    expect(planTeamMessages({ captain, members: [suresh] }, { captain, members: [{ ...suresh, category: 'Drone' }] })).toEqual({ customer: false, captain: true, memberPhones: [suresh.phone] })
+  })
+  it('changing the captain: the customer and the captain; unchanged members nothing', () => {
+    expect(planTeamMessages({ captain, members: [suresh] }, { captain: { name: 'Mani', phone: '+919840066666' }, members: [suresh] })).toEqual({ customer: true, captain: true, memberPhones: [] })
+  })
+  it('removing a member: only the captain (new list); nothing changed: nobody', () => {
+    expect(planTeamMessages({ captain, members: [suresh, arjun] }, { captain, members: [suresh] })).toEqual({ customer: false, captain: true, memberPhones: [] })
+    expect(planTeamMessages({ captain, members: [suresh] }, { captain, members: [suresh] })).toEqual({ customer: false, captain: false, memberPhones: [] })
+  })
+})
+
+describe('validation', () => {
+  const cat = '7f5f1a52-2a49-4c5e-9d55-4a3e1f0f0a11'
+  it('captain is required; phones are 10-digit Indian mobiles stored with +91', () => {
+    expect(teamSchema.safeParse({ members: [] }).success).toBe(false)
+    expect(teamSchema.safeParse({ captain: { name: '', phone: '98400 22222' }, members: [] }).success).toBe(false)
+    expect(teamSchema.safeParse({ captain: { name: 'K', phone: '12345' }, members: [] }).success).toBe(false)
+    expect(teamSchema.parse({ captain: { name: 'K', phone: '98400 22222' }, members: [] }).captain.phone).toBe('+919840022222')
+  })
+  it('the same phone can’t be in a team twice', () => {
+    const r = teamSchema.safeParse({ captain: { name: 'K', phone: '98400 22222' }, members: [{ categoryId: cat, name: 'S', phone: '+91 98400 22222' }] })
+    expect(r.success).toBe(false)
+    expect(r.error!.issues[0]).toMatchObject({ path: ['members', 0, 'phone'], message: 'This phone is already in the team' })
+  })
+  it('names can’t carry placeholders', () => {
+    expect(teamSchema.safeParse({ captain: { name: '{customer_phone}', phone: '98400 22222' }, members: [] }).success).toBe(false)
+  })
+})
