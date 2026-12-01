@@ -24,8 +24,8 @@ export default function Quotations() {
   const responsesTab = url.tab === 'responses'
   // Customer quotations on (CUSTOMER_QUOTATIONS_ENABLED): a third tab; off, the page is as before.
   const cqLive = useCqLive()
-  // ENQUIRY_FORMS_UI_HIDDEN (on by default with customer quotations): no "My quotations" tab or Create
-  // quotation button, and Customer quotations is the default tab. Enquiry forms, their links and Responses work as before.
+  // ENQUIRY_FORMS_UI_HIDDEN (on by default with customer quotations): only Customer quotations, no tab bar
+  // ("My quotations", "Responses" and Create quotation are hidden). Enquiry forms, their links and data keep working.
   const hideForms = useEnquiryFormsHidden()
   const customerTab = cqLive && (url.tab === 'customer' || (hideForms && !responsesTab))
   const list = useQuotations()
@@ -52,6 +52,8 @@ export default function Quotations() {
   })
 
   if (!live) return <Navigate to="/" replace />
+  // Hidden tabs (ENQUIRY_FORMS_UI_HIDDEN): their addresses open the page itself.
+  if (hideForms && (url.tab === 'responses' || url.tab === 'my')) return <Navigate to="/quotations" replace />
   const rows = list.data ?? []
 
   const remove = (q: QuotationDto) =>
@@ -90,25 +92,22 @@ export default function Quotations() {
         }
       />
 
-      <div className="tabs qt-tabs" role="tablist" aria-label="Quotations">
-        {hideForms ? (
-          <button role="tab" aria-selected={customerTab} className={customerTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
-            Customer quotations
-          </button>
-        ) : (
+      {/* ENQUIRY_FORMS_UI_HIDDEN: only Customer quotations is left, so no tab bar (My quotations and Responses come back with it off). */}
+      {!hideForms && (
+        <div className="tabs qt-tabs" role="tablist" aria-label="Quotations">
           <button role="tab" aria-selected={!responsesTab && !customerTab} className={!responsesTab && !customerTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
             My quotations
           </button>
-        )}
-        <button role="tab" aria-selected={responsesTab} className={responsesTab ? 'on' : ''} onClick={() => setUrl({ tab: 'responses' })}>
-          Responses
-        </button>
-        {cqLive && !hideForms && (
-          <button role="tab" aria-selected={customerTab} className={customerTab ? 'on' : ''} onClick={() => setUrl({ tab: 'customer' })}>
-            Customer quotations
+          <button role="tab" aria-selected={responsesTab} className={responsesTab ? 'on' : ''} onClick={() => setUrl({ tab: 'responses' })}>
+            Responses
           </button>
-        )}
-      </div>
+          {cqLive && (
+            <button role="tab" aria-selected={customerTab} className={customerTab ? 'on' : ''} onClick={() => setUrl({ tab: 'customer' })}>
+              Customer quotations
+            </button>
+          )}
+        </div>
+      )}
 
       {responsesTab ? (
         <ResponsesTab quotations={rows} />

@@ -60,22 +60,45 @@ async function generateAndDownload(page: Page, name: string, sample: string) {
   await send.getByRole('button', { name: 'Close' }).click()
 }
 
-test('the page: Customer quotations by default (My quotations hidden when ENQUIRY_FORMS_UI_HIDDEN), Responses still there', async ({ page }) => {
+test('the page: only Customer quotations when ENQUIRY_FORMS_UI_HIDDEN (no tab bar, old tab links open it); Pick from Bookings', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'CUSTOMER_QUOTATIONS_ENABLED is off')
   await page.goto('/quotations')
   const tabs = page.getByRole('tablist', { name: 'Quotations' })
-  if ((await features(page)).enquiryFormsUiHidden) {
-    await expect(tabs.getByRole('tab', { name: 'My quotations' })).toHaveCount(0)
-    await expect(tabs.getByRole('tab', { name: 'Customer quotations' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByText('Create a quotation for your customer and send it as an image on WhatsApp.')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Create quotation' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'New customer quotation' }).first()).toBeVisible()
-  } else {
+  const newCq = page.getByRole('button', { name: 'New customer quotation' }).first()
+  if (!(await features(page)).enquiryFormsUiHidden) {
+    // Shown again (ENQUIRY_FORMS_UI_HIDDEN=false): the three tabs as before.
     await expect(tabs.getByRole('tab', { name: 'My quotations' })).toHaveAttribute('aria-selected', 'true')
+    await tabs.getByRole('tab', { name: 'Responses' }).click()
+    await expect(tabs.getByRole('tab', { name: 'Responses' })).toHaveAttribute('aria-selected', 'true')
+    return
   }
-  await tabs.getByRole('tab', { name: 'Responses' }).click()
-  await expect(tabs.getByRole('tab', { name: 'Responses' })).toHaveAttribute('aria-selected', 'true')
+  await expect(tabs).toHaveCount(0)
+  await expect(page.getByText('Create a quotation for your customer and send it as an image on WhatsApp.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create quotation' })).toHaveCount(0)
+  await expect(newCq).toBeVisible()
+  for (const tab of ['responses', 'my']) {
+    await page.goto(`/quotations?tab=${tab}`)
+    await expect(page).toHaveURL(/\/quotations$/)
+    await expect(newCq).toBeVisible()
+  }
+
+  // Pick from Bookings: bookings only (the responses search is not even asked) and it fills the customer.
+  const name = `Pick ${tag}`
+  expect((await page.request.post('/api/v1/bookings', { data: { customerName: name, phone: '9840011223', eventName: 'Reception', eventDate: iso(45), orderPrice: 50000, advance: 0 } })).status()).toBe(201)
+  let askedResponses = false
+  page.on('request', (r) => {
+    if (r.url().includes('/quotation-responses/search')) askedResponses = true
+  })
+  await newCq.click()
+  await page.getByLabel('Pick from Bookings').fill(name)
+  const found = page.getByRole('list', { name: 'Customers found' }).getByRole('button', { name: new RegExp(name) })
+  await expect(found).toContainText('Booking · Reception')
+  await found.click()
+  await expect(page.locator('#cq-customerName')).toHaveValue(name)
+  await expect(page.locator('#cq-event')).toHaveValue('Reception')
+  await expect(page.locator('#cq-eventDate')).toHaveValue(iso(45))
+  expect(askedResponses).toBe(false)
 })
 
 test('with items and an offer: Preview, Generate & send (2400px JPEG), download; the list shows the final price, Sent', async ({ page }) => {

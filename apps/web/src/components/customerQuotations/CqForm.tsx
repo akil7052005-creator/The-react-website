@@ -29,7 +29,7 @@ import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } fr
 import { Modal } from '../Modal'
 import { useQuotationsLive } from '../quotations/quotationsApi'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
-import { fetchPreview, generateCq, useCqDefaults, useRefreshCq } from './cqApi'
+import { fetchPreview, generateCq, useCqDefaults, useEnquiryFormsHidden, useRefreshCq } from './cqApi'
 
 type Form = ReturnType<typeof useZodForm<typeof customerQuotationSchema>>
 
@@ -89,9 +89,14 @@ function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): 
 
 type Pick = { key: string; name: string; phone: string; event: string; eventDate: string; location?: string; from: 'Response' | 'Booking' }
 
-/** "Pick from Responses / Bookings": fills the customer fields (uses the existing searches, unchanged). */
+/**
+ * "Pick from Responses / Bookings": fills the customer fields (uses the existing searches, unchanged). With
+ * ENQUIRY_FORMS_UI_HIDDEN (Responses hidden too): "Pick from Bookings", bookings only.
+ */
 function CustomerPicker({ onPick }: { onPick: (p: Pick) => void }) {
-  const responsesLive = useQuotationsLive()
+  const quotationsLive = useQuotationsLive()
+  const formsHidden = useEnquiryFormsHidden()
+  const responsesLive = quotationsLive && !formsHidden
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
   useEffect(() => {
@@ -103,13 +108,13 @@ function CustomerPicker({ onPick }: { onPick: (p: Pick) => void }) {
   const bookings = useQuery({ queryKey: ['cq-pick', 'bookings', q], queryFn: () => api.get<Paginated<BookingDto>>('/bookings', { search: q, limit: 5 }), enabled: on, retry: false })
   const list: Pick[] = on
     ? [
-        ...(responses.data ?? []).map((r) => ({ key: `r-${r.id}`, name: r.name, phone: r.phone, event: r.event, eventDate: r.eventDate, location: r.location, from: 'Response' as const })),
+        ...(responsesLive ? (responses.data ?? []) : []).map((r) => ({ key: `r-${r.id}`, name: r.name, phone: r.phone, event: r.event, eventDate: r.eventDate, location: r.location, from: 'Response' as const })),
         ...(bookings.data?.data ?? []).map((b) => ({ key: `b-${b.id}`, name: b.customerName, phone: b.phone, event: b.eventName, eventDate: b.eventDate, from: 'Booking' as const })),
       ]
     : []
   return (
     <div className="cq-pick field full">
-      <label htmlFor="cq-pick">Pick from Responses / Bookings</label>
+      <label htmlFor="cq-pick">{responsesLive ? 'Pick from Responses / Bookings' : 'Pick from Bookings'}</label>
       <input id="cq-pick" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a name or phone" autoComplete="off" />
       {on && (
         <ul className="cq-pick-list" aria-label="Customers found">
