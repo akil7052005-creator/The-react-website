@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, type BookingDto, type Paginated } from '@weddyzone/shared'
+import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '../components/Modal'
@@ -79,7 +79,7 @@ function CustomerReminders() {
 
   return (
     <div className="stack rm-page">
-      <PageHeader eyebrow="Reminders" title="Customer reminders" subtitle="Bookings and their payment and event reminders, sent on WhatsApp." actions={templatesTab ? undefined : addButton} />
+      <PageHeader eyebrow="Bookings & Reminders" title="Customer reminders" subtitle="Bookings and their payment and event reminders, sent on WhatsApp." actions={templatesTab ? undefined : addButton} />
       <RemindersBanner />
 
       <div className="tabs rm-tabs" role="tablist" aria-label="Customer reminders">
@@ -175,8 +175,11 @@ function CustomerReminders() {
                         <strong className="rm-name">{b.customerName}</strong>
                         <span className="rm-sub">{b.phone}</span>
                       </td>
-                      <td>{b.eventName}</td>
-                      <td className="rm-nowrap">{formatDate(b.eventDate)}</td>
+                      <td>
+                        {b.eventName}
+                        {b.location && <span className="rm-sub">{b.location}</span>}
+                      </td>
+                      <td className="rm-nowrap">{b.endDate ? cqDateRange(b.eventDate, b.endDate) : formatDate(b.eventDate)}</td>
                       <td>
                         <BookingStatusPill status={b.status} />
                       </td>

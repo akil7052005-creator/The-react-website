@@ -182,3 +182,17 @@
   font-family: ui-monospace, monospace;
   text-transform: uppercase;
 }
+
+/* "Booking" / "Quotation MS-0001" next to a suggested customer (Customer name / Phone). */
+.cq-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--primary, #e8174a) 10%, transparent);
+  color: var(--primary, #e8174a);
+}

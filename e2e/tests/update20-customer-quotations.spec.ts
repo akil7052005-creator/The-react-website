@@ -60,7 +60,7 @@ async function generateAndDownload(page: Page, name: string, sample: string) {
   await send.getByRole('button', { name: 'Close' }).click()
 }
 
-test('the page: only Customer quotations when ENQUIRY_FORMS_UI_HIDDEN (no tab bar, old tab links open it); Pick from Bookings', async ({ page }) => {
+test('the page: only Customer quotations when ENQUIRY_FORMS_UI_HIDDEN (no tab bar, old tab links open it); Customer name / Phone suggest bookings', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'CUSTOMER_QUOTATIONS_ENABLED is off')
   await page.goto('/quotations')
@@ -83,22 +83,33 @@ test('the page: only Customer quotations when ENQUIRY_FORMS_UI_HIDDEN (no tab ba
     await expect(newCq).toBeVisible()
   }
 
-  // Pick from Bookings: bookings only (the responses search is not even asked) and it fills the customer.
+  // No "Pick from" field: Customer name (2+ letters) and Phone (4+ digits) suggest the studio's customers
+  // (here a booking with a location and an end date); picking one fills their details.
   const name = `Pick ${tag}`
-  expect((await page.request.post('/api/v1/bookings', { data: { customerName: name, phone: '9840011223', eventName: 'Reception', eventDate: iso(45), orderPrice: 50000, advance: 0 } })).status()).toBe(201)
-  let askedResponses = false
-  page.on('request', (r) => {
-    if (r.url().includes('/quotation-responses/search')) askedResponses = true
-  })
+  const res = await page.request.post('/api/v1/bookings', { data: { customerName: name, phone: '9840011223', eventName: 'Reception', location: 'Anna Nagar, Chennai', eventDate: iso(45), endDate: iso(46), orderPrice: 50000, advance: 0 } })
+  expect(res.status()).toBe(201)
   await newCq.click()
-  await page.getByLabel('Pick from Bookings').fill(name)
-  const found = page.getByRole('list', { name: 'Customers found' }).getByRole('button', { name: new RegExp(name) })
-  await expect(found).toContainText('Booking · Reception')
-  await found.click()
+  await expect(page.getByLabel(/Pick from/)).toHaveCount(0)
+  const found = page.getByRole('listbox', { name: 'Customers found' })
+  await page.locator('#cq-phone').fill('98400112')
+  await expect(found.getByRole('option', { name: new RegExp(name) })).toContainText('Booking')
+  await page.locator('#cq-phone').fill('')
+  await page.locator('#cq-customerName').fill(name.slice(0, -2))
+  const option = found.getByRole('option', { name: new RegExp(name) })
+  await expect(option).toContainText('Reception')
+  await expect(option).toContainText('Anna Nagar, Chennai')
+  await option.click()
   await expect(page.locator('#cq-customerName')).toHaveValue(name)
+  await expect(page.locator('#cq-phone')).toHaveValue('9840011223')
   await expect(page.locator('#cq-event')).toHaveValue('Reception')
+  await expect(page.locator('#cq-location')).toHaveValue('Anna Nagar, Chennai')
   await expect(page.locator('#cq-eventDate')).toHaveValue(iso(45))
-  expect(askedResponses).toBe(false)
+  await expect(page.locator('#cq-endDate')).toHaveValue(iso(46))
+  // The bookings table shows the date range and the location.
+  await page.goto('/reminders/customers')
+  const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(name) })
+  await expect(row).toContainText('Anna Nagar, Chennai')
+  await expect(row).toContainText(/\d+ – \d+ \w{3} \d{4}|\d+ \w{3} – \d+ \w{3} \d{4}/)
 })
 
 test('with items and an offer: Preview, Generate & send (2400px JPEG), download; the list shows the final price, Sent', async ({ page }) => {
@@ -171,4 +182,38 @@ test('editing a sent quotation makes version 2; version 1 stays viewable', async
   await expect(page.getByLabel('Versions')).toHaveValue('2')
   await page.getByLabel('Versions').selectOption('1')
   await expect(page.getByText('You’re viewing version 1')).toBeVisible()
+})
+
+test('Add booking: Customer name suggests the quotation; Yes fills it (its final price) and saving links it: Accepted, Booked', async ({ page }) => {
+  await login(page)
+  test.skip(!(await live(page)), 'CUSTOMER_QUOTATIONS_ENABLED is off')
+  // The quotation form suggests earlier quotations too.
+  await page.goto('/quotations?tab=customer')
+  await page.getByRole('button', { name: 'New customer quotation' }).first().click()
+  await page.locator('#cq-customerName').fill(first)
+  await expect(page.getByRole('listbox', { name: 'Customers found' }).getByRole('option', { name: new RegExp(first) })).toContainText(/Quotation [A-Z]{2,4}-\d{4}/)
+
+  // Add booking: ₹70,000 with 15% off → ₹59,500 (the quotation's final price).
+  await page.goto('/reminders/customers')
+  await page.getByRole('button', { name: 'Add booking' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Add booking' })
+  await dialog.locator('#bk-customerName').fill(first.slice(0, 8))
+  const option = page.getByRole('listbox', { name: 'Customers from quotations' }).getByRole('option', { name: new RegExp(first) })
+  await expect(option).toContainText('59,500')
+  await option.click()
+  await page.getByRole('dialog', { name: 'Fill details from this quotation?' }).getByRole('button', { name: 'Yes, fill' }).click()
+  await expect(dialog.locator('#bk-customerName')).toHaveValue(first)
+  await expect(dialog.locator('#bk-phone')).toHaveValue('9840255555')
+  await expect(dialog.locator('#bk-eventName')).toHaveValue('Wedding')
+  await expect(dialog.locator('#bk-location')).toHaveValue('Chennai')
+  await expect(dialog.locator('#bk-eventDate')).toHaveValue(iso(60))
+  await expect(dialog.locator('#bk-endDate')).toHaveValue(iso(61))
+  await expect(dialog.locator('#bk-orderPrice')).toHaveValue('59500')
+  await expect(dialog.locator('#bk-advance')).toHaveValue('')
+  await dialog.getByRole('button', { name: 'Add booking' }).click()
+  await expect(page.getByText(`Booking added for ${first}`)).toBeVisible()
+  await page.goto('/quotations?tab=customer')
+  const row = page.getByTestId('cq-table').getByRole('row', { name: new RegExp(first) })
+  await expect(row).toContainText('Accepted')
+  await expect(row).toContainText('Booked')
 })

@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import {
   CQ_DESCRIPTIONS_MAX,
   CQ_ICON_LABELS,
@@ -11,25 +10,22 @@ import {
   customerQuotationSchema,
   formatINR,
   todayIST,
-  type BookingDto,
   type CqDefaultsDto,
   type CqIcon,
   type CustomerQuotationDetailDto,
   type CustomerQuotationInput,
-  type Paginated,
-  type QuotationSuggestionDto,
 } from '@weddyzone/shared'
-import { useEffect, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useState, type DragEvent } from 'react'
 import { useFieldArray, useWatch, type FieldErrors } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
 import { formatDate } from '../../utils/format'
 import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } from '../form/form'
+import { SuggestField } from '../form/SuggestField'
 import { Modal } from '../Modal'
-import { useQuotationsLive } from '../quotations/quotationsApi'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
-import { fetchPreview, generateCq, useCqDefaults, useEnquiryFormsHidden, useRefreshCq } from './cqApi'
+import { fetchPreview, generateCq, useCqDefaults, useCustomerSuggestions, useRefreshCq, type CustomerSuggestion } from './cqApi'
 
 type Form = ReturnType<typeof useZodForm<typeof customerQuotationSchema>>
 
@@ -87,65 +83,50 @@ function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): 
   }
 }
 
-type Pick = { key: string; name: string; phone: string; event: string; eventDate: string; location?: string; from: 'Response' | 'Booking' }
-
 /**
- * "Pick from Responses / Bookings": fills the customer fields (uses the existing searches, unchanged). With
- * ENQUIRY_FORMS_UI_HIDDEN (Responses hidden too): "Pick from Bookings", bookings only.
+ * Customer name / Phone: suggests this studio's customers from its bookings and earlier customer quotations
+ * (2+ letters of a name, or 4+ digits of a phone). Picking one fills the customer's details; with no match
+ * the field is a plain text field.
  */
-function CustomerPicker({ onPick }: { onPick: (p: Pick) => void }) {
-  const quotationsLive = useQuotationsLive()
-  const formsHidden = useEnquiryFormsHidden()
-  const responsesLive = quotationsLive && !formsHidden
-  const [text, setText] = useState('')
+function CustomerField({ form, name, onPick }: { form: Form; name: 'customerName' | 'phone'; onPick: (s: CustomerSuggestion) => void }) {
   const [q, setQ] = useState('')
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 250)
-    return () => clearTimeout(t)
-  }, [text])
-  const on = q.length >= 2
-  const responses = useQuery({ queryKey: ['cq-pick', 'responses', q], queryFn: () => api.get<QuotationSuggestionDto[]>('/quotation-responses/search', { q }), enabled: on && responsesLive, retry: false })
-  const bookings = useQuery({ queryKey: ['cq-pick', 'bookings', q], queryFn: () => api.get<Paginated<BookingDto>>('/bookings', { search: q, limit: 5 }), enabled: on, retry: false })
-  const list: Pick[] = on
-    ? [
-        ...(responsesLive ? (responses.data ?? []) : []).map((r) => ({ key: `r-${r.id}`, name: r.name, phone: r.phone, event: r.event, eventDate: r.eventDate, location: r.location, from: 'Response' as const })),
-        ...(bookings.data?.data ?? []).map((b) => ({ key: `b-${b.id}`, name: b.customerName, phone: b.phone, event: b.eventName, eventDate: b.eventDate, from: 'Booking' as const })),
-      ]
-    : []
+  const onQuery = useCallback(
+    (t: string) => {
+      if (name === 'phone') {
+        const d = t.replace(/\D/g, '')
+        setQ(d.length >= 4 ? d : '')
+      } else {
+        const v = t.trim()
+        setQ(v.replace(/[^\p{L}]/gu, '').length >= 2 ? v : '')
+      }
+    },
+    [name],
+  )
+  const items = useCustomerSuggestions(q)
+  const error = form.formState.errors[name]?.message as string | undefined
   return (
-    <div className="cq-pick field full">
-      <label htmlFor="cq-pick">{responsesLive ? 'Pick from Responses / Bookings' : 'Pick from Bookings'}</label>
-      <input id="cq-pick" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a name or phone" autoComplete="off" />
-      {on && (
-        <ul className="cq-pick-list" aria-label="Customers found">
-          {(responses.isFetching || bookings.isFetching) && list.length === 0 && (
-            <li className="muted">
-              <Spinner size={14} /> Searching…
-            </li>
-          )}
-          {!responses.isFetching && !bookings.isFetching && list.length === 0 && <li className="muted">No one found</li>}
-          {list.map((p) => (
-            <li key={p.key}>
-              <button
-                type="button"
-                onClick={() => {
-                  onPick(p)
-                  setText('')
-                }}
-              >
-                <strong>
-                  {p.name} · {p.phone.replace(/^\+91/, '')}
-                </strong>
-                <span>
-                  {p.from} · {p.event} · {formatDate(p.eventDate)}
-                  {p.location ? ` · ${p.location}` : ''}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+    <SuggestField<CustomerSuggestion>
+      id={`cq-${name}`}
+      label={name === 'phone' ? 'Phone' : 'Customer name'}
+      required
+      error={error}
+      hint={name === 'phone' ? '10-digit mobile number' : undefined}
+      reg={form.register(name)}
+      inputProps={name === 'phone' ? { type: 'tel', inputMode: 'tel', placeholder: '98765 43210' } : { maxLength: 80 }}
+      onQuery={onQuery}
+      items={items}
+      listLabel="Customers found"
+      itemKey={(x) => x.key}
+      onPick={onPick}
+      renderItem={(x) => (
+        <>
+          <strong>
+            {x.name} · {x.phone.replace(/^\+91/, '')} <em className="cq-tag">{x.tag}</em>
+          </strong>
+          <span>{[x.event, formatDate(x.eventDate), x.location].filter(Boolean).join(' · ')}</span>
+        </>
       )}
-    </div>
+    />
   )
 }
 
@@ -343,13 +324,15 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
       }
     })()
 
-  const pick = (p: Pick) => {
+  // A known customer picked in Customer name / Phone: their details are filled (whatever exists); all stay editable.
+  const pick = (p: CustomerSuggestion) => {
     const o = { shouldDirty: true, shouldValidate: true } as const
     form.setValue('customerName', p.name, o)
     form.setValue('phone', p.phone.replace(/^\+91/, ''), o)
-    form.setValue('event', p.event, o)
-    form.setValue('eventDate', p.eventDate, o)
+    if (p.event) form.setValue('event', p.event, o)
     if (p.location) form.setValue('location', p.location, o)
+    if (p.eventDate) form.setValue('eventDate', p.eventDate, o)
+    if (p.endDate) form.setValue('endDate', p.endDate, o)
   }
 
   const close = useGuardedClose(form.formState.isDirty, onClose)
@@ -387,9 +370,8 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
         <fieldset className="qt-group">
           <legend>Customer</legend>
           <div className="form-grid">
-            <CustomerPicker onPick={pick} />
-            <TextField form={form} name="customerName" label="Customer name" required maxLength={80} idPrefix="cq" />
-            <TextField form={form} name="phone" label="Phone" required type="tel" inputMode="tel" placeholder="98765 43210" idPrefix="cq" hint="10-digit mobile number" />
+            <CustomerField form={form} name="customerName" onPick={pick} />
+            <CustomerField form={form} name="phone" onPick={pick} />
             <TextField form={form} name="event" label="Event" required maxLength={80} idPrefix="cq" placeholder="e.g. Wedding" />
             <TextField form={form} name="location" label="Event location" required maxLength={120} idPrefix="cq" />
             <TextField form={form} name="eventDate" label="Event date" required type="date" idPrefix="cq" />

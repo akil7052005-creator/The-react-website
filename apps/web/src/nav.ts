@@ -38,7 +38,7 @@ const allSections: { label: string; items: NavItem[] }[] = [
       { to: '/expenses', label: 'Expenses', icon: 'wallet2', featureKey: 'expenses' },
       {
         to: '/reminders',
-        label: 'Reminders',
+        label: 'Bookings & Reminders',
         icon: 'bell',
         featureKey: 'reminders',
         children: [

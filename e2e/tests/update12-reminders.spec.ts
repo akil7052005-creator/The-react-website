@@ -22,11 +22,11 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
   await stubWhatsApp(page)
 
   if (desktop(page)) {
-    // Reminders ▾ under Business, right after Expenses; nothing else moved.
-    await expect(page.getByRole('button', { name: 'Reminders' })).toBeVisible()
+    // Bookings & Reminders ▾ under Business, right after Expenses (Quotations, when on, sits above Billing); nothing else moved.
+    await expect(page.getByRole('button', { name: 'Bookings & Reminders' })).toBeVisible()
     const labels = await page.locator('.nav-section').filter({ hasText: 'Billing' }).locator('.nav-link > span').allInnerTexts()
-    expect(labels.slice(0, 3)).toEqual(['Billing', 'Expenses', 'Reminders'])
-    const toggle = page.getByRole('button', { name: 'Reminders' })
+    expect(labels.filter((l) => l !== 'Quotations').slice(0, 3)).toEqual(['Billing', 'Expenses', 'Bookings & Reminders'])
+    const toggle = page.getByRole('button', { name: 'Bookings & Reminders' })
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')

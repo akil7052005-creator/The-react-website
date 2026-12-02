@@ -237,6 +237,23 @@ describe('Customer quotations', () => {
     await A.agent.get('/api/v1/customer-quotations?limit=7').expect(400)
   })
 
+  it('suggest: customers by name, phone or number (not deleted); for Add booking only Draft / Sent / Accepted without a booking', async () => {
+    const numbers = async (query: Record<string, string>, agent = A.agent) => ((await agent.get('/api/v1/customer-quotations/suggest').query(query).expect(200)).body as { number: string }[]).map((x) => x.number).sort()
+    // NS-0001 (Accepted, linked to a booking), NS-0003 (its copy, Draft), NS-0004 (expired offer, Draft); NS-0002 was deleted.
+    expect(await numbers({ q: 'divya' })).toEqual(['NS-0001', 'NS-0003', 'NS-0004'])
+    expect(await numbers({ q: '40255' })).toEqual(['NS-0001', 'NS-0003', 'NS-0004'])
+    expect(await numbers({ q: 'divya', forBooking: '1' })).toEqual(['NS-0003', 'NS-0004'])
+    const copy = (await A.agent.get('/api/v1/customer-quotations/suggest').query({ q: 'NS-0003' }).expect(200)).body[0]
+    await A.agent.patch(`/api/v1/customer-quotations/${copy.id}/status`).send({ status: 'DECLINED' }).expect(200)
+    expect(await numbers({ q: 'divya', forBooking: '1' })).toEqual(['NS-0004'])
+    // The final price (the expired offer is not applied), the event and dates for Add booking.
+    const s = (await A.agent.get('/api/v1/customer-quotations/suggest').query({ q: 'NS-0004', forBooking: '1' }).expect(200)).body[0]
+    expect(s).toMatchObject({ customerName: 'Divya Raman', phone: '+919840255555', event: 'Wedding', location: 'Chennai', eventDate: isoDaysFromToday(60), endDate: isoDaysFromToday(61), finalPricePaise: 6_000_000, status: 'DRAFT', bookingId: null })
+    // Another studio sees only its own; too short a search is refused.
+    expect(await numbers({ q: 'divya' }, B.agent)).toEqual(['PI-0001'])
+    await A.agent.get('/api/v1/customer-quotations/suggest').query({ q: 'd' }).expect(400)
+  })
+
   it('delete is soft: gone from the list, files no longer listed', async () => {
     await A.agent.delete(`/api/v1/customer-quotations/${q.id}`).expect(204)
     await A.agent.get(`/api/v1/customer-quotations/${q.id}`).expect(404)

@@ -277,7 +277,17 @@ export function CqTab() {
       {booking && (
         <BookingFormModal
           bookingId={null}
-          customerQuotation={{ id: booking.id, customerName: booking.customerName, phone: booking.phone.replace(/^\+91/, ''), eventName: booking.event, eventDate: booking.eventDate, orderPrice: booking.finalPricePaise / 100 }}
+          customerQuotation={{
+            id: booking.id,
+            number: booking.number,
+            customerName: booking.customerName,
+            phone: booking.phone.replace(/^\+91/, ''),
+            eventName: booking.event,
+            location: booking.location || null,
+            eventDate: booking.eventDate,
+            endDate: booking.endDate,
+            orderPrice: booking.finalPricePaise / 100,
+          }}
           onClose={() => {
             setBooking(null)
             void refresh()

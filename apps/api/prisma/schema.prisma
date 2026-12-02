@@ -1397,6 +1397,10 @@ model Booking {
   phone           String
   eventName       String    @map("event_name")
   eventDate       DateTime  @map("event_date") @db.Date
+  /// Optional: a multi-day event's last day (on or after eventDate).
+  endDate         DateTime? @map("end_date") @db.Date
+  /// Optional event location.
+  location        String?   @db.VarChar(200)
   orderPricePaise Int       @map("order_price_paise")
   /// Sum of its payments (advance included), kept with every payment.
   paidPaise       Int       @default(0) @map("paid_paise")

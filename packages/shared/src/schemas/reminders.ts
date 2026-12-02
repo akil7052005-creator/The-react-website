@@ -38,16 +38,25 @@ export const reminderTemplateUpdateSchema = reminderTemplateSchema.omit({ audien
 
 // ---------------------------------------------------------------- Bookings
 
+/** Optional text: trimmed, single spaces; empty → undefined. */
+const optionalTrimmed = (label: string, max: number) =>
+  z.preprocess((v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() || undefined : blankToUndefined(v)), z.string().max(max, `${label} must be at most ${max} characters`).optional())
+
 export const bookingSchema = z
   .object({
     customerName: requiredText('Customer name', 80),
     phone: phoneSchema,
     eventName: requiredText('Event name', 80),
+    /** Optional (the same customer details as quotations). */
+    location: optionalTrimmed('Event location', 200),
     eventDate: dateSchema,
+    /** Optional; on or after the event date. */
+    endDate: z.preprocess(blankToUndefined, dateSchema.optional()),
     orderPrice: amountSchema,
     advance: z.preprocess(blankToUndefined, rupeesOrZero('Advance paid').optional()).transform((v) => v ?? 0),
   })
   .refine((b) => b.advance <= b.orderPrice, { path: ['advance'], message: "Advance paid can't be more than the order price" })
+  .refine((b) => !b.endDate || b.endDate >= b.eventDate, { path: ['endDate'], message: 'End date must be on or after the event date' })
 export type BookingInput = z.input<typeof bookingSchema>
 export type BookingOutput = z.output<typeof bookingSchema>
 

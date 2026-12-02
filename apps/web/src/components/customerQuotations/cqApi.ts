@@ -1,9 +1,46 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { CqBrandingDto, CqDefaultsDto, CqRenderData, CqRenderInfoDto, CustomerQuotationDetailDto, CustomerQuotationDto, Paginated } from '@weddyzone/shared'
+import type { BookingDto, CqBrandingDto, CqDefaultsDto, CqRenderData, CqRenderInfoDto, CqSuggestionDto, CustomerQuotationDetailDto, CustomerQuotationDto, Paginated } from '@weddyzone/shared'
 import { useMeQuery } from '../../auth/AuthProvider'
 import { api } from '../../lib/api'
 import { API_BASE } from '../../lib/env'
 import { renderQuoteJpeg } from './renderQuote'
+
+/** A customer found in the studio's bookings or customer quotations (the quotation form's Customer name / Phone). */
+export interface CustomerSuggestion {
+  key: string
+  name: string
+  phone: string
+  event: string
+  eventDate: string
+  endDate: string | null
+  location: string | null
+  /** "Booking" or "Quotation MS-0001". */
+  tag: string
+  when: string
+}
+
+/** Bookings and customer quotations (not deleted) whose customer matches `q`; one per phone, the most recent. Empty `q`: nothing. */
+export function useCustomerSuggestions(q: string): CustomerSuggestion[] {
+  const on = q.length > 0
+  const bookings = useQuery({ queryKey: ['cq-customers', 'bookings', q], queryFn: () => api.get<Paginated<BookingDto>>('/bookings', { search: q, limit: 8 }), enabled: on, retry: false, staleTime: 30_000 })
+  const quotes = useQuery({ queryKey: ['cq-customers', 'quotations', q], queryFn: () => api.get<CqSuggestionDto[]>('/customer-quotations/suggest', { q }), enabled: on, retry: false, staleTime: 30_000 })
+  if (!on) return []
+  const all: CustomerSuggestion[] = [
+    ...(bookings.data?.data ?? []).map((b) => ({ key: `b-${b.id}`, name: b.customerName, phone: b.phone, event: b.eventName, eventDate: b.eventDate, endDate: b.endDate ?? null, location: b.location ?? null, tag: 'Booking', when: b.createdAt })),
+    ...(quotes.data ?? []).map((x) => ({ key: `q-${x.id}`, name: x.customerName, phone: x.phone, event: x.event, eventDate: x.eventDate, endDate: x.endDate, location: x.location, tag: `Quotation ${x.number}`, when: x.updatedAt })),
+  ]
+  const byPhone = new Map<string, CustomerSuggestion>()
+  for (const s of all.sort((a, b) => b.when.localeCompare(a.when))) {
+    const k = s.phone.replace(/\D/g, '').slice(-10)
+    if (!byPhone.has(k)) byPhone.set(k, s)
+  }
+  return [...byPhone.values()].slice(0, 8)
+}
+
+/** Add booking: Draft / Sent / Accepted customer quotations without a booking that match `q` (2+ characters). */
+export function useCqBookingSuggestions(q: string, enabled: boolean) {
+  return useQuery({ queryKey: ['cq-booking-suggest', q], queryFn: () => api.get<CqSuggestionDto[]>('/customer-quotations/suggest', { q, forBooking: 1 }), enabled: enabled && q.length >= 2, retry: false, staleTime: 15_000 })
+}
 
 /** CUSTOMER_QUOTATIONS_ENABLED on the server (from /auth/me). Off: nothing about it is shown. */
 export function useCqLive() {

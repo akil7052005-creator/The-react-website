@@ -69,6 +69,8 @@ function bookingDto(b: Booking, advancePaise: number, scheduledReminders: number
     phone: b.phone,
     eventName: b.eventName,
     eventDate: toIso(b.eventDate),
+    endDate: b.endDate ? toIso(b.endDate) : null,
+    location: b.location ?? null,
     orderPricePaise: b.orderPricePaise,
     paidPaise: b.paidPaise,
     advancePaise,
@@ -257,6 +259,8 @@ export class RemindersService {
           phone: input.phone,
           eventName: input.eventName,
           eventDate: toDate(input.eventDate),
+          endDate: input.endDate ? toDate(input.endDate) : null,
+          location: input.location ?? null,
           orderPricePaise: toPaise(input.orderPrice),
           paidPaise: advance,
           bookingDate: toDate(today),
@@ -290,7 +294,16 @@ export class RemindersService {
       else if (advance > 0) await tx.bookingPayment.create({ data: { studioId, bookingId: id, amountPaise: advance, paidOn: b.bookingDate, isAdvance: true, createdById: userId } })
       await tx.booking.update({
         where: { id },
-        data: { customerName: input.customerName, phone: input.phone, eventName: input.eventName, eventDate: toDate(input.eventDate), orderPricePaise: order, paidPaise: paid },
+        data: {
+          customerName: input.customerName,
+          phone: input.phone,
+          eventName: input.eventName,
+          eventDate: toDate(input.eventDate),
+          endDate: input.endDate ? toDate(input.endDate) : null,
+          location: input.location ?? null,
+          orderPricePaise: order,
+          paidPaise: paid,
+        },
       })
       // Scheduled reminders go to the booking's number.
       await tx.reminder.updateMany({ where: { bookingId: id, status: { in: OPEN }, deletedAt: null }, data: { phone: input.phone, toName: input.customerName } })

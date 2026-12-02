@@ -78,6 +78,25 @@ describe('Reminders', () => {
       await A.agent.post('/api/v1/bookings').send({ customerName: 'A', phone: '9840011111', eventName: 'W', eventDate: isoDaysFromToday(1), orderPrice: 100, advance: 200 }).expect(400)
     })
 
+    it('Event location and End date: optional, saved and edited (end ≥ event date); {location} / {end_date} in messages', async () => {
+      // Its own studio, reminders days away: the other tests' lists, isolation checks and scheduler runs are not affected.
+      const C = await signup(app)
+      const studioB = (await prisma.studio.findUniqueOrThrow({ where: { id: C.studioId } })).name
+      const send = (body: Record<string, unknown>) => C.agent.post('/api/v1/bookings').send({ customerName: 'Ravi Kumar', phone: '98400 33333', eventName: 'Wedding', eventDate: isoDaysFromToday(20), orderPrice: 120000, ...body })
+      await send({ endDate: isoDaysFromToday(19) }).expect(400)
+      const b = (await send({ location: ' Sri  Mahal, Chennai ', endDate: isoDaysFromToday(22) }).expect(201)).body
+      expect(b).toMatchObject({ location: 'Sri Mahal, Chennai', endDate: isoDaysFromToday(22) })
+      const full = (await C.agent.post(`/api/v1/bookings/${b.id}/reminders`).send({ body: 'Hi {name}, {event} at {location} from {event_date} to {end_date}. – {studio}', ...later(3 * 24 * 60) }).expect(201)).body
+      expect(full.message).toBe(`Hi Ravi Kumar, Wedding at Sri Mahal, Chennai from ${fmt(isoDaysFromToday(20))} to ${fmt(isoDaysFromToday(22))}. – ${studioB}`)
+      const cleared = (await C.agent.patch(`/api/v1/bookings/${b.id}`).send({ customerName: 'Ravi Kumar', phone: '9840033333', eventName: 'Wedding', eventDate: isoDaysFromToday(20), orderPrice: 120000, location: '', endDate: '' }).expect(200)).body
+      expect(cleared).toMatchObject({ location: null, endDate: null })
+      // Empty: nothing shown, never a "missing value".
+      const empty = (await C.agent.post(`/api/v1/bookings/${b.id}/reminders`).send({ body: 'Hi {name}, your {event} on {event_date} ({location}). – {studio}', ...later(3 * 24 * 60 + 10) }).expect(201)).body
+      expect(empty.message).toBe(`Hi Ravi Kumar, your Wedding on ${fmt(isoDaysFromToday(20))}. – ${studioB}`)
+      // Bookings made without them keep working.
+      expect((await send({ customerName: 'Old Style', phone: '98400 44444' }).expect(201)).body).toMatchObject({ location: null, endDate: null })
+    })
+
     it('lists with search and status filter', async () => {
       await booking({ customerName: 'Unpaid Uma', phone: '98400 22222', advance: 0 })
       const unpaid = (await A.agent.get('/api/v1/bookings').query({ status: 'UNPAID' }).expect(200)).body

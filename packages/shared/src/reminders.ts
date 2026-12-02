@@ -9,16 +9,21 @@ export const REMINDER_AUDIENCE_LABELS: Record<ReminderAudience, string> = { CUST
 
 /** The variables each audience's messages can use, in the order their buttons are shown. */
 export const REMINDER_PLACEHOLDERS: Record<ReminderAudience, readonly string[]> = {
-  CUSTOMER: ['name', 'event', 'event_date', 'due', 'order_price', 'studio'],
-  STAFF: ['staff_name', 'role', 'event', 'event_date', 'venue', 'report_time', 'studio'],
+  CUSTOMER: ['name', 'event', 'event_date', 'end_date', 'location', 'due', 'order_price', 'studio'],
+  STAFF: ['staff_name', 'role', 'event', 'event_date', 'end_date', 'location', 'venue', 'report_time', 'studio'],
   PHOTO_SELECTION: ['name', 'event', 'gallery_link', 'code', 'photo_count', 'gallery_expiry', 'studio'],
 }
+
+/** The booking's optional details: empty is fine (nothing is shown and the spaces/commas around are tidied). */
+export const OPTIONAL_PLACEHOLDERS: readonly string[] = ['end_date', 'location']
 
 /** What each variable is called on the form, for "Missing value" messages. */
 export const PLACEHOLDER_LABELS: Record<string, string> = {
   name: 'Customer name',
   event: 'Event',
   event_date: 'Event date',
+  end_date: 'End date',
+  location: 'Event location',
   due: 'Due',
   order_price: 'Order price',
   studio: 'Studio name',
@@ -76,6 +81,8 @@ export const REMINDER_SAMPLE_VALUES: Record<string, string> = {
   name: 'Priya',
   event: 'Wedding',
   event_date: '22 Nov 2026',
+  end_date: '23 Nov 2026',
+  location: 'Sri Mahal, Chennai',
   due: '₹45,000',
   order_price: '₹1,20,000',
   studio: 'Your Studio',
@@ -105,24 +112,47 @@ export interface RenderedReminder {
   missing: string[]
 }
 
+/** Marks where an empty optional placeholder was, so only those lines are tidied. */
+const EMPTY_MARK = '\u0000'
+
+/** A line that had an empty {location} / {end_date}: no double spaces, no stray or doubled commas, no space before punctuation. */
+function tidyLine(line: string) {
+  return line
+    .replace(/\u0000/g, '')
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/[ \t]+([,.;:!?)])/g, '$1')
+    .replace(/,(?:[ \t]*,)+/g, ',')
+    .replace(/(^|\()[ \t]*,[ \t]*/g, '$1')
+    .replace(/[ \t]*[–-][ \t]*([,.!?]|$)/g, '$1')
+    .replace(/,([.!?]|$)/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+
 /**
  * Fills a message's placeholders. Only the audience's own placeholders are replaced; anything else in
  * braces stays as written, so a typo never stops a message. A used placeholder with no value is listed
- * in `missing` (and left as `{name}` in the text).
+ * in `missing` (and left as `{name}` in the text). The optional ones ({location}, {end_date}) are never
+ * missing: empty, they show nothing and their line's extra spaces and commas are tidied.
  */
 export function renderReminder(body: string, audience: ReminderAudience, values: Record<string, string | null | undefined>): RenderedReminder {
   const known = REMINDER_PLACEHOLDERS[audience]
   const missing: string[] = []
+  let emptied = false
   const text = body.replace(PLACEHOLDER_RE, (whole, key: string) => {
     if (!known.includes(key)) return whole
     const v = values[key]
     if (v === null || v === undefined || String(v).trim() === '') {
+      if (OPTIONAL_PLACEHOLDERS.includes(key)) {
+        emptied = true
+        return EMPTY_MARK
+      }
       if (!missing.includes(key)) missing.push(key)
       return whole
     }
     return String(v)
   })
-  return { text, missing }
+  return { text: emptied ? text.split('\n').map((l) => (l.includes(EMPTY_MARK) ? tidyLine(l) : l)).join('\n') : text, missing }
 }
 
 /** "Missing value: Venue ({venue}), Report time ({report_time})". */
@@ -231,6 +261,10 @@ export interface BookingDto {
   phone: string
   eventName: string
   eventDate: string
+  /** Optional: a multi-day event's last day (YYYY-MM-DD). */
+  endDate: string | null
+  /** Optional event location. */
+  location: string | null
   orderPricePaise: number
   paidPaise: number
   advancePaise: number

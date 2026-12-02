@@ -79,6 +79,9 @@ export class ReminderContextService {
           name: b.customerName,
           event: b.eventName,
           event_date: formatReminderDate(toIso(b.eventDate)),
+          // Optional: empty shows nothing (renderReminder tidies around it).
+          end_date: b.endDate ? formatReminderDate(toIso(b.endDate)) : '',
+          location: b.location ?? '',
           due: formatReminderMoney(duePaise),
           order_price: formatReminderMoney(b.orderPricePaise),
           studio,
@@ -101,6 +104,8 @@ export class ReminderContextService {
           role: STAFF_ROLE_LABELS[s.role],
           event: b?.eventName ?? '',
           event_date: b ? formatReminderDate(toIso(b.eventDate)) : '',
+          end_date: b?.endDate ? formatReminderDate(toIso(b.endDate)) : '',
+          location: b?.location ?? '',
           venue: vars.venue ?? '',
           report_time: vars.reportTime ?? '',
           studio,

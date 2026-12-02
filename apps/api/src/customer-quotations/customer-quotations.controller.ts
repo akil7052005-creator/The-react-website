@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiConsumes, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { cqBrandingSchema, cqLinkSchema, cqListQuerySchema, cqStatusSchema, customerQuotationSchema } from '@weddyzone/shared'
+import { cqBrandingSchema, cqLinkSchema, cqListQuerySchema, cqStatusSchema, cqSuggestQuerySchema, customerQuotationSchema } from '@weddyzone/shared'
 import type { Response } from 'express'
 import { z } from 'zod'
 import { Public, StudioId } from '../auth/auth.decorators'
@@ -29,6 +29,12 @@ export class CustomerQuotationsController {
   @Get()
   list(@StudioId() studioId: string, @Query(zod(cqListQuerySchema)) q: z.output<typeof cqListQuerySchema>) {
     return this.cq.list(studioId, q)
+  }
+
+  /** Customers from quotations (2+ characters of name, phone or number); `forBooking=1`: Add booking's suggestions. */
+  @Get('suggest')
+  suggest(@StudioId() studioId: string, @Query(zod(cqSuggestQuerySchema)) q: z.output<typeof cqSuggestQuerySchema>) {
+    return this.cq.suggest(studioId, q)
   }
 
   /** Studio name, logo yes/no, branding and contact details from Settings, for a new quotation. */

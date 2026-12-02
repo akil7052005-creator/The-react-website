@@ -1,7 +1,10 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { BOOKING_PAY_STATUS_LABELS, bookingSchema, todayIST, type BookingDetailDto, type BookingDto, type BookingInput, type ReminderDto, type ReminderListDto } from '@weddyzone/shared'
-import { quotationPrefill, type QuotationPrefill, type QuotationSuggestionDto } from '@weddyzone/shared'
+import { quotationPrefill, type CqSuggestionDto, type QuotationPrefill, type QuotationSuggestionDto } from '@weddyzone/shared'
 import { useState, type FormEvent } from 'react'
+import { useWatch } from 'react-hook-form'
+import { CqBookingNameField } from '../customerQuotations/CqBookingNameField'
+import { useCqLive, useRefreshCq } from '../customerQuotations/cqApi'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
@@ -17,10 +20,14 @@ import { linkQuotationBooking, useQuotationsLive } from '../quotations/quotation
 /** Customer quotations: Create booking fills Add booking and links the saved booking to the quotation. */
 export interface CustomerQuotationPrefill {
   id: string
+  number: string
   customerName: string
   phone: string
   eventName: string
+  location: string | null
   eventDate: string
+  endDate: string | null
+  /** The quotation's final price (after the offer), in rupees. */
   orderPrice: number
 }
 import { TeamMemberReminderForm, TeamRecipientPicker } from '../team/TeamReminder'
@@ -97,23 +104,60 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
   const dtLive = useDtLive()
   // Quotations on: Add booking can be filled from a customer's quotation response (only when the studio confirms).
   const quotesLive = useQuotationsLive() && !booking
+  // Customer quotations on: the Customer name suggests the studio's customer quotations instead (and Create booking fills from one).
+  const cqLive = useCqLive() && !booking
+  const refreshCq = useRefreshCq()
   const [linked, setLinked] = useState<{ id: string; name: string } | null>(prefill && !booking ? { id: prefill.responseId, name: prefill.customerName } : null)
+  const [linkedCq, setLinkedCq] = useState<{ id: string; number: string; name: string } | null>(customerQuotation && !booking ? { id: customerQuotation.id, number: customerQuotation.number, name: customerQuotation.customerName } : null)
   const form = useZodForm(bookingSchema, {
     defaultValues: booking
       ? {
           customerName: booking.customerName,
           phone: booking.phone.replace(/^\+91/, ''),
           eventName: booking.eventName,
+          location: booking.location ?? '',
           eventDate: booking.eventDate,
+          endDate: booking.endDate ?? '',
           orderPrice: rupees(booking.orderPricePaise) as unknown as number,
           advance: rupees(booking.advancePaise) as unknown as number,
         }
       : customerQuotation
-        ? ({ customerName: customerQuotation.customerName, phone: customerQuotation.phone, eventName: customerQuotation.eventName, eventDate: customerQuotation.eventDate, orderPrice: String(customerQuotation.orderPrice) as unknown as number, advance: '' as unknown as number } satisfies BookingInput)
-      : prefill
-        ? ({ customerName: prefill.customerName, phone: prefill.phone, eventName: prefill.eventName, eventDate: prefill.eventDate, orderPrice: String(prefill.orderPrice) as unknown as number, advance: '' as unknown as number } satisfies BookingInput)
-        : ({ customerName: '', phone: '', eventName: '', eventDate: '', orderPrice: '' as unknown as number, advance: '' as unknown as number } satisfies BookingInput),
+        ? ({
+            customerName: customerQuotation.customerName,
+            phone: customerQuotation.phone,
+            eventName: customerQuotation.eventName,
+            location: customerQuotation.location ?? '',
+            eventDate: customerQuotation.eventDate,
+            endDate: customerQuotation.endDate ?? '',
+            orderPrice: String(customerQuotation.orderPrice) as unknown as number,
+            advance: '' as unknown as number,
+          } satisfies BookingInput)
+        : prefill
+          ? ({
+              customerName: prefill.customerName,
+              phone: prefill.phone,
+              eventName: prefill.eventName,
+              location: '',
+              eventDate: prefill.eventDate,
+              endDate: '',
+              orderPrice: String(prefill.orderPrice) as unknown as number,
+              advance: '' as unknown as number,
+            } satisfies BookingInput)
+          : ({ customerName: '', phone: '', eventName: '', location: '', eventDate: '', endDate: '', orderPrice: '' as unknown as number, advance: '' as unknown as number } satisfies BookingInput),
   })
+  const eventDate = useWatch({ control: form.control, name: 'eventDate' })
+  /** Yes to "Fill details from this quotation?": the customer, event, location, dates and its final price (advance stays empty). */
+  const fillFromCq = (s: CqSuggestionDto) => {
+    const opts = { shouldDirty: true, shouldValidate: true } as const
+    form.setValue('customerName', s.customerName, opts)
+    form.setValue('phone', s.phone.replace(/^\+91/, ''), opts)
+    form.setValue('eventName', s.event, opts)
+    form.setValue('location', s.location ?? '', opts)
+    form.setValue('eventDate', s.eventDate, opts)
+    form.setValue('endDate', s.endDate ?? '', opts)
+    form.setValue('orderPrice', String(s.finalPricePaise / 100) as unknown as number, opts)
+    setLinkedCq({ id: s.id, number: s.number, name: s.customerName })
+  }
   const fillFrom = (s: QuotationSuggestionDto) => {
     const v = quotationPrefill(s)
     const opts = { shouldDirty: true, shouldValidate: true } as const
@@ -131,7 +175,11 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
       await syncBookingAutoReminders(dtLive, b.id)
       // Filled from a quotation response: link it (the response becomes Booked). The booking is saved either way.
       if (!booking && linked) await linkQuotationBooking(linked.id, b.id).catch(() => toast.warning('Booking added, but it could not be linked to the quotation response'))
-      if (!booking && customerQuotation) await api.post(`/customer-quotations/${customerQuotation.id}/link`, { bookingId: b.id }).catch(() => toast.warning('Booking added, but it could not be linked to the quotation'))
+      // Filled from a customer quotation: link it (it becomes Accepted, shown as Booked). The booking is saved either way.
+      if (!booking && linkedCq) {
+        await api.post(`/customer-quotations/${linkedCq.id}/link`, { bookingId: b.id }).catch(() => toast.warning('Booking added, but it could not be linked to the quotation'))
+        await refreshCq()
+      }
       await refresh()
       toast.success(booking ? 'Booking saved' : `Booking added for ${b.customerName}`)
       onClose()
@@ -161,14 +209,18 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
     >
       <form id="rm-booking-form" noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))} data-testid="booking-form">
         <div className="form-grid">
-          {quotesLive ? (
+          {cqLive ? (
+            <CqBookingNameField form={form} linked={linkedCq} onFill={fillFromCq} onUnlink={() => setLinkedCq(null)} />
+          ) : quotesLive ? (
             <QuotationNameField form={form} linked={linked?.name ?? null} onFill={fillFrom} onUnlink={() => setLinked(null)} />
           ) : (
             <TextField form={form} name="customerName" label="Customer name" required maxLength={80} idPrefix="bk" autoComplete="off" />
           )}
           <TextField form={form} name="phone" label="Customer phone (WhatsApp)" required type="tel" inputMode="tel" placeholder="98765 43210" idPrefix="bk" hint="10-digit Indian mobile number" />
           <TextField form={form} name="eventName" label="Event name" required maxLength={80} idPrefix="bk" placeholder="e.g. Wedding" />
+          <TextField form={form} name="location" label="Event location" maxLength={200} idPrefix="bk" hint="Optional" />
           <TextField form={form} name="eventDate" label="Event date" required type="date" idPrefix="bk" />
+          <TextField form={form} name="endDate" label="End date" type="date" min={eventDate ? String(eventDate) : undefined} idPrefix="bk" hint="Optional. On or after the event date." />
           <TextField form={form} name="orderPrice" label="Order price (₹)" required type="number" inputMode="decimal" min={0} step="0.01" idPrefix="bk" />
           <TextField form={form} name="advance" label="Advance paid (₹)" type="number" inputMode="decimal" min={0} step="0.01" idPrefix="bk" hint="Optional. Can't be more than the order price." />
         </div>

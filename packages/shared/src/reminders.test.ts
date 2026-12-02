@@ -37,6 +37,15 @@ describe('reminder template rendering', () => {
     expect(missingValuesMessage(r.missing)).toBe('Missing values: Venue ({venue}), Report time ({report_time})')
   })
 
+  it('{location} and {end_date}: filled when there, else nothing (never "missing") and the spaces/commas tidied', () => {
+    const body = 'Hi {name}, your {event} on {event_date} – {end_date} at {location}, is booked. – {studio}'
+    expect(renderReminder(body, 'CUSTOMER', { name: 'Ravi', event: 'Wedding', event_date: '2 Jan 2027', end_date: '5 Jan 2027', location: 'Chennai', studio: 'S' })).toEqual({ text: 'Hi Ravi, your Wedding on 2 Jan 2027 – 5 Jan 2027 at Chennai, is booked. – S', missing: [] })
+    expect(renderReminder('Venue: {location}, Date: {event_date}.', 'CUSTOMER', { event_date: '2 Jan 2027' })).toEqual({ text: 'Venue:, Date: 2 Jan 2027.', missing: [] })
+    expect(renderReminder('Your {event} ({location}) on {event_date}, {end_date}.\nSee you!  – {studio}', 'CUSTOMER', { event: 'Wedding', event_date: '2 Jan 2027', studio: 'S' }).text).toBe('Your Wedding on 2 Jan 2027.\nSee you!  – S')
+    const staff = renderReminder('Hi {staff_name}, {event} at {location} till {end_date}', 'STAFF', { staff_name: 'Arun', event: 'Wedding', location: 'Sri Mahal' })
+    expect(staff).toEqual({ text: 'Hi Arun, Wedding at Sri Mahal till', missing: [] })
+  })
+
   it("leaves unknown or another audience's placeholders as written", () => {
     const r = renderReminder('Hi {name}, {gallery_link} {nickname} {Name}', 'CUSTOMER', { name: 'Ravi' })
     expect(r).toEqual({ text: 'Hi Ravi, {gallery_link} {nickname} {Name}', missing: [] })
@@ -78,6 +87,16 @@ describe('booking Due and Status', () => {
     const paths = bad.error!.issues.map((i) => i.path.join('.'))
     expect(paths).toEqual(expect.arrayContaining(['phone', 'advance']))
     expect(bookingSchema.safeParse({ customerName: 'P', phone: '9876543210', eventName: 'W', eventDate: '2026-12-01', orderPrice: 0 }).success).toBe(false)
+  })
+
+  it('Event location and End date are optional; the end date is on or after the event date', () => {
+    const base = { customerName: 'Priya', phone: '9876543210', eventName: 'Wedding', eventDate: '2027-01-02', orderPrice: '100000' }
+    expect(bookingSchema.parse({ ...base, location: '', endDate: '' })).toMatchObject({ location: undefined, endDate: undefined })
+    expect(bookingSchema.parse({ ...base, location: '  Sri  Mahal, Chennai ', endDate: '2027-01-05' })).toMatchObject({ location: 'Sri Mahal, Chennai', endDate: '2027-01-05' })
+    const early = bookingSchema.safeParse({ ...base, endDate: '2027-01-01' })
+    expect(early.success).toBe(false)
+    expect(early.error!.issues.map((i) => [i.path.join('.'), i.message])).toEqual([['endDate', 'End date must be on or after the event date']])
+    expect(bookingSchema.safeParse({ ...base, location: 'x'.repeat(201) }).success).toBe(false)
   })
 })
 

@@ -357,3 +357,27 @@ export interface CqRenderInfoDto {
   hash: string
   version: number | null
 }
+
+/** A customer quotation offered as a suggestion (the quotation form's customer fields, and Add booking). */
+export interface CqSuggestionDto {
+  id: string
+  number: string
+  customerName: string
+  phone: string
+  event: string
+  eventDate: string
+  endDate: string | null
+  location: string
+  /** After the offer (while it is valid). */
+  finalPricePaise: number
+  status: CqStatus
+  bookingId: string | null
+  updatedAt: string
+}
+
+/** `forBooking`: only Draft / Sent / Accepted quotations without a booking (Add booking's suggestions). */
+export const cqSuggestQuerySchema = z.object({
+  q: z.string().trim().min(2, 'Type at least 2 characters').max(80),
+  forBooking: z.preprocess((v) => v === '1' || v === 'true' || v === true, z.boolean()).default(false),
+})
+export type CqSuggestQuery = z.output<typeof cqSuggestQuerySchema>

@@ -25,6 +25,8 @@ import {
   type CqRenderData,
   type CqRenderInfoDto,
   type CqStatus,
+  type CqSuggestionDto,
+  type CqSuggestQuery,
   type CqVersionDto,
   type CustomerQuotationDetailDto,
   type CustomerQuotationDto,
@@ -219,6 +221,36 @@ export class CustomerQuotationsService {
     const m = new Map<string, string>()
     for (const v of vs) if (!m.has(v.quotationId)) m.set(v.quotationId, String((v.dataSnapshot as { sourceHash?: string })?.sourceHash ?? ''))
     return m
+  }
+
+  /**
+   * Quotations whose customer matches (name, phone digits or number), newest first. `forBooking` (Add
+   * booking's suggestions): only Draft / Sent / Accepted ones that have no booking yet.
+   */
+  async suggest(studioId: string, q: CqSuggestQuery): Promise<CqSuggestionDto[]> {
+    const d = q.q.replace(/\D/g, '')
+    const where: Prisma.CustomerQuotationWhereInput = {
+      studioId,
+      deletedAt: null,
+      OR: [{ customerName: { contains: q.q, mode: 'insensitive' } }, { number: { contains: q.q, mode: 'insensitive' } }, ...(d.length >= 2 ? [{ phone: { contains: d } }] : [])],
+      ...(q.forBooking ? { status: { in: ['DRAFT', 'SENT', 'ACCEPTED'] }, bookingId: null } : {}),
+    }
+    const today = todayIST()
+    const rows = await this.prisma.customerQuotation.findMany({ where, orderBy: { updatedAt: 'desc' }, take: 8 })
+    return rows.map((x) => ({
+      id: x.id,
+      number: x.number,
+      customerName: x.customerName,
+      phone: x.phone,
+      event: x.event,
+      eventDate: toIso(x.eventDate),
+      endDate: x.endDate ? toIso(x.endDate) : null,
+      location: x.location,
+      finalPricePaise: cqFinalPaise(x.pricePaise, offerOf(x), today),
+      status: x.status as CqStatus,
+      bookingId: x.bookingId,
+      updatedAt: x.updatedAt.toISOString(),
+    }))
   }
 
   async list(studioId: string, q: CqListQuery): Promise<Paginated<CustomerQuotationDto>> {

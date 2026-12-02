@@ -71,7 +71,7 @@ function StaffReminders() {
 
   return (
     <div className="stack rm-page">
-      <PageHeader eyebrow="Reminders" title="Staff reminders" subtitle="Remind your photographers, videographers and team of their duty on WhatsApp." actions={templatesTab ? undefined : addButton} />
+      <PageHeader eyebrow="Bookings & Reminders" title="Staff reminders" subtitle="Remind your photographers, videographers and team of their duty on WhatsApp." actions={templatesTab ? undefined : addButton} />
       <RemindersBanner />
 
       <div className="tabs rm-tabs" role="tablist" aria-label="Staff reminders">
