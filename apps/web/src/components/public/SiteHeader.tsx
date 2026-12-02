@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { planFromParams, type SignupPlan } from '../../pages/auth/Signup'
 import { APP_NAME } from '../../lib/brand'
 import { AboutPanel, arrowNav, LoginPanel, PricingPanel, type PanelId } from './headerPanels'
+import { BrandMark } from '../BrandMark'
 
 const OPEN_DELAY = 150
 const CLOSE_GRACE = 300
@@ -272,7 +273,7 @@ export function PublicMenu({ initial, children }: { initial?: Arrival; children:
       <div className="pub-wrap pub-header-row">
         <Link to="/" className="pub-logo" aria-label={`${APP_NAME} home`}>
           <span className="pub-logo-mark" aria-hidden="true">
-            W
+            <BrandMark />
           </span>
           <span className="pub-logo-name">{APP_NAME}</span>
         </Link>

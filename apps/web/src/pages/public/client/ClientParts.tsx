@@ -7,15 +7,16 @@ import { isApiError } from '../../../lib/api'
 import { clientApi, clientAuthPath, clientSession, hasClientToken } from '../../../lib/clientSession'
 import { APP_NAME, fileUrl } from '../../../lib/env'
 import { toastError } from '../../../lib/query'
+import { BrandMark } from '../../../components/BrandMark'
 
 export const clientKey = (id: string) => ['client-selection', id] as const
 export const itemsKey = (id: string, folderId: string) => ['client-items', id, folderId] as const
 
-/** The app's own mark (as in the favicon), used where no studio logo is known yet. */
+/** The app's own mark (the red W, as in the browser tab), used where no studio logo is known yet. */
 export function AppMark({ className }: { className?: string }) {
   return (
     <span className={`cp-app-mark ${className ?? ''}`} role="img" aria-label={APP_NAME}>
-      W
+      <BrandMark />
     </span>
   )
 }

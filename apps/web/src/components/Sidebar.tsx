@@ -4,6 +4,7 @@ import { navSections, type NavItem } from '../nav'
 import FeatureTooltip from './FeatureTooltip'
 import { useMe } from '../auth/AuthProvider'
 import { liveFeatureInfo } from '../lib/liveFeatures'
+import { BrandMark } from './BrandMark'
 
 const planTag: Record<string, string> = { STARTER: 'STARTER', PRO: 'PRO', STUDIO: 'STUDIO', ALL_ACCESS: 'VIP' }
 
@@ -73,7 +74,9 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   return (
     <aside className="sidebar">
       <Link to="/" className="brand" onClick={onNavigate}>
-        <span className="brand-mark">W</span>
+        <span className="brand-mark">
+          <BrandMark />
+        </span>
         <div className="brand-info">
           <span className="brand-name">Wedmanage</span>
           <span className="brand-sub">Studio OS</span>

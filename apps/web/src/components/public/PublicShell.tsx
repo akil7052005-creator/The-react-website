@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { APP_NAME } from '../../lib/brand'
 import { CONTACT, contactLinkProps } from '../../lib/contact'
 import { PublicMenu, scrollToSection, usePublicMenu, type Arrival } from './SiteHeader'
+import { BrandMark } from '../BrandMark'
 
 function setMeta(attr: 'name' | 'property', key: string, content: string) {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`)
@@ -39,7 +40,7 @@ export function Logo({ light }: { light?: boolean }) {
   return (
     <Link to="/" className={`pub-logo${light ? ' light' : ''}`} aria-label={`${APP_NAME} home`}>
       <span className="pub-logo-mark" aria-hidden="true">
-        W
+        <BrandMark />
       </span>
       <span className="pub-logo-name">{APP_NAME}</span>
     </Link>

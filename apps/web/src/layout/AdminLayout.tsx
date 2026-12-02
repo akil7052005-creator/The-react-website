@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAdmin } from '../auth/AuthProvider'
 import { AdminBell } from '../components/AdminBell'
 import { PageSkeleton } from '../components/ui'
+import { BrandMark } from '../components/BrandMark'
 
 const adminNav = [
   { label: 'Revenue', items: [
@@ -31,7 +32,9 @@ function AdminLayout() {
     <div className={`app admin-app ${navOpen ? 'nav-open' : ''}`}>
       <aside className="sidebar">
         <Link to="/admin" className="brand" onClick={close}>
-          <span className="brand-mark">W</span>
+          <span className="brand-mark">
+            <BrandMark />
+          </span>
           <div className="brand-info">
             <span className="brand-name">Wedmanage</span>
             <span className="brand-sub">Platform admin</span>

@@ -147,19 +147,22 @@ img {
   padding: 4px 10px 22px;
 }
 
+/* The red W (BrandMark) on a white tile: readable on the dark sidebar and login panel. */
 .brand-mark {
   display: grid;
   place-items: center;
   width: 38px;
   height: 38px;
+  padding: 5px;
   border-radius: 11px;
-  background: linear-gradient(135deg, var(--gold-light), var(--gold));
-  color: var(--wine-900);
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 22px;
-  font-weight: 600;
-  box-shadow: 0 6px 16px -6px rgba(226, 196, 124, 0.6);
+  background: #fff;
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.45);
+}
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .brand-name {

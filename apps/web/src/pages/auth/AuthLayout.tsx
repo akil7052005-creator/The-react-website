@@ -5,6 +5,7 @@ import heroJpg from '../../assets/login-hero.jpg'
 import heroWebp from '../../assets/login-hero.webp'
 import { FieldShell } from '../../components/form/form'
 import { APP_NAME } from '../../lib/brand'
+import { BrandMark } from '../../components/BrandMark'
 
 export function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
@@ -23,7 +24,9 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
           />
         </picture>
         <Link to="/" className="brand">
-          <span className="brand-mark">W</span>
+          <span className="brand-mark">
+            <BrandMark />
+          </span>
           <div className="brand-info">
             <span className="brand-name">{APP_NAME}</span>
             <span className="brand-sub">Studio</span>
