@@ -1603,6 +1603,8 @@ model FaceEvent {
   guests  FaceGuest[]
   photos  FacePhoto[]
   jobs    FaceScanJob[]
+  people       FacePerson[]
+  peoplePhotos FacePeoplePhoto[]
 
   @@index([studioId, createdAt])
   @@map("face_events")
@@ -1635,6 +1637,8 @@ model FaceGuest {
 
   event   FaceEvent   @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
   matches FaceMatch[]
+  people  FacePerson[]
+  face    FaceGuestFace?
 
   @@unique([faceEventId, phone])
   @@index([faceEventId, status])
@@ -2131,3 +2135,74 @@ model StudioQuoteSettings {
 
   @@map("studio_quote_settings")
 }
+
+// Face Recognition "People" (FACE_PEOPLE_ENABLED): faces are found in the studio's browser and grouped
+// here. Biometric data: deleted with the guest, the event or at retention. The wedding photos stay.
+
+/// One group of faces that look like the same person.
+model FacePerson {
+  id          String   @id @default(uuid()) @db.Uuid
+  faceEventId String   @map("face_event_id") @db.Uuid
+  /// "Person N" until named.
+  number      Int
+  /// Typed by the studio; a linked guest's name shows instead.
+  name        String   @default("")
+  faceGuestId String?  @map("face_guest_id") @db.Uuid
+  /// The studio chose (or removed) the guest by hand: a selfie never changes it again.
+  noAuto      Boolean  @default(false) @map("no_auto")
+  /// Mean of the group's face descriptors (128 little-endian floats).
+  centroid    Bytes
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  event FaceEvent        @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
+  guest FaceGuest?       @relation(fields: [faceGuestId], references: [id], onDelete: SetNull)
+  faces FacePersonFace[]
+
+  @@unique([faceEventId, number])
+  @@index([faceGuestId])
+  @@map("face_people")
+}
+
+model FacePersonFace {
+  id           String  @id @default(uuid()) @db.Uuid
+  facePersonId String  @map("face_person_id") @db.Uuid
+  /// The project photo (no foreign key, like face_photos).
+  photoId      String  @map("photo_id") @db.Uuid
+  /// [x, y, width, height] as shares of the photo, then the photo's width / height.
+  box          Float[]
+  descriptor   Bytes
+
+  person FacePerson @relation(fields: [facePersonId], references: [id], onDelete: Cascade)
+
+  @@index([facePersonId])
+  @@index([photoId])
+  @@map("face_person_faces")
+}
+
+/// A photo already looked at, so it is never read twice.
+model FacePeoplePhoto {
+  faceEventId String   @map("face_event_id") @db.Uuid
+  photoId     String   @map("photo_id") @db.Uuid
+  faceCount   Int      @map("face_count")
+  scannedAt   DateTime @default(now()) @map("scanned_at")
+
+  event FaceEvent @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
+
+  @@id([faceEventId, photoId])
+  @@map("face_people_photos")
+}
+
+/// A guest's selfie as read in the studio's browser.
+model FaceGuestFace {
+  faceGuestId String   @id @map("face_guest_id") @db.Uuid
+  /// The selfie it was read from (a new selfie is read again).
+  selfieKey   String   @map("selfie_key")
+  /// Null: no single clear face in the selfie.
+  descriptor  Bytes?
+  checkedAt   DateTime @default(now()) @map("checked_at")
+
+  guest FaceGuest @relation(fields: [faceGuestId], references: [id], onDelete: Cascade)
+
+  @@map("face_guest_faces")
+}
+

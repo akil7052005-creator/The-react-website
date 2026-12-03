@@ -23,6 +23,8 @@ import { FestivalGreetingsController } from './festivals/festival-greetings.cont
 import { FestivalGreetingsService } from './festivals/festival-greetings.service'
 import { AdminFaceController, FaceController, PublicFaceController, PublicFaceGalleryController } from './face-recognition/face.controller'
 import { FaceJobsService } from './face-recognition/face-jobs.service'
+import { FacePeopleController } from './face-recognition/face-people.controller'
+import { FacePeopleService } from './face-recognition/face-people.service'
 import { createFaceProvider, FACE_PROVIDER } from './face-recognition/face-provider'
 import { FacePublicService } from './face-recognition/face-public.service'
 import { FaceService } from './face-recognition/face.service'
@@ -94,6 +96,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PublicFaceController,
     PublicFaceGalleryController,
     AdminFaceController,
+    FacePeopleController,
     ClientReviewController,
     StudioReviewsController,
     AdminAppReviewsController,
@@ -145,6 +148,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     FaceService,
     FaceJobsService,
     FacePublicService,
+    FacePeopleService,
     ReviewsService,
     DefaultTemplatesService,
     DefaultTemplatesJobsService,

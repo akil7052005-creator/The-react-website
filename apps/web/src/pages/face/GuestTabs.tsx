@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { FACE_GUEST_STATUS_LABELS, FACE_GUEST_STATUSES, FACE_SIDE_LABELS, FACE_SIDES, type FaceEventDto, type FaceGuestDto, type FaceGuestStatus } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { useFaceActions, useFaceGuests, useFaceReview } from '../../components/face/faceApi'
+import { useFaceActions, useFaceGuests, useFacePeople, useFaceReview } from '../../components/face/faceApi'
 import { Modal, useConfirm } from '../../components/Modal'
 import { Card, EmptyState, ErrorState, Spinner, TableSkeleton, Toggle } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
@@ -47,6 +47,7 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
   const { deleteGuest, find } = useFaceActions(event.projectId)
   const confirm = useConfirm()
   const sendTo = useSendToGuest(event.projectId)
+  const people = useFacePeople()
   const rows = q.data ?? []
 
   return (
@@ -103,6 +104,7 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
                   </td>
                   <td>
                     <strong className="pl-name">{g.name}</strong>
+                    {g.selfieUnclear && <span className="pl-event fr-unclear">Selfie unclear: ask them to scan the QR again</span>}
                   </td>
                   <td>{g.phone.replace(/^\+91/, '+91 ')}</td>
                   <td>{g.side ? FACE_SIDE_LABELS[g.side] : '—'}</td>
@@ -115,7 +117,7 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
                       <button type="button" className="pl-act manage" onClick={() => onReview(g.id)} aria-label={`Review ${g.name}`}>
                         <i className="bi bi-eye" aria-hidden="true" /> Review
                       </button>
-                      <button
+                      {!people && <button
                         type="button"
                         className="pl-act upload"
                         disabled={find.isPending}
@@ -123,7 +125,7 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
                         aria-label={`Find photos for ${g.name}`}
                       >
                         <i className="bi bi-search" aria-hidden="true" /> Find photos
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         className="pl-act upload"
@@ -375,6 +377,7 @@ export function ReviewTab({ event, guestId, onPick }: { event: FaceEventDto; gue
   const guests = useFaceGuests(event.projectId, {})
   const review = useFaceReview(event.projectId, guestId)
   const { removeMatch, reviewed } = useFaceActions(event.projectId)
+  const people = useFacePeople()
   const sendTo = useSendToGuest(event.projectId)
   const [adding, setAdding] = useState(false)
   const [sendingAll, setSendingAll] = useState(false)
@@ -437,13 +440,13 @@ export function ReviewTab({ event, guestId, onPick }: { event: FaceEventDto; gue
             </aside>
             <section aria-label={`Photos found for ${r.guest.name}`}>
               {r.matches.length === 0 ? (
-                <EmptyState icon="images" title="No photos yet" text="Scan more folders, use Find photos, or add photos by hand." />
+                <EmptyState icon="images" title="No photos yet" text={people ? 'Press Find people on the People tab, or add photos by hand.' : 'Scan more folders, use Find photos, or add photos by hand.'} />
               ) : (
                 <div className="fr-photo-grid">
                   {r.matches.map((m) => (
                     <figure key={m.id} className="fr-photo">
                       <img src={fileUrl(m.thumbUrl)} alt="" loading="lazy" />
-                      <figcaption>{m.source === 'manual' ? 'Added' : `${m.similarity?.toFixed(1)}%`}</figcaption>
+                      {(m.source === 'manual' || m.similarity !== null) && <figcaption>{m.source === 'manual' ? 'Added' : `${m.similarity?.toFixed(1)}%`}</figcaption>}
                       <button type="button" className="fr-photo-x" aria-label="Remove this photo (wrong match)" onClick={() => removeMatch.mutate({ guestId: r.guest.id, matchId: m.id })}>
                         <i className="bi bi-x-lg" aria-hidden="true" />
                       </button>

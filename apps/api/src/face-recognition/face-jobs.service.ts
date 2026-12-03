@@ -1,11 +1,12 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import type { FaceEvent, FaceGuest } from '@prisma/client'
 import { faceRetentionEnd, toIstParts } from '@weddyzone/shared'
+import { notFound } from '../common/errors'
 import { config } from '../config'
 import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
-import { faceCaps, faceUnavailable } from './face-access'
+import { faceCaps, facePeopleOn, faceUnavailable } from './face-access'
 import { FACE_PROVIDER, FaceProviderBusy, type FaceProvider } from './face-provider'
 import { FaceService } from './face.service'
 
@@ -56,10 +57,11 @@ export class FaceJobsService implements OnApplicationBootstrap, OnModuleDestroy 
     if (this.running) return
     this.running = true
     try {
-      await this.runScans()
+      // People mode: the studio's browser does the scanning; only clean-up and retention run here.
+      if (!facePeopleOn()) await this.runScans()
       if (Date.now() - this.lastSlow > MINUTE) {
         this.lastSlow = Date.now()
-        await this.autoScan()
+        if (!facePeopleOn()) await this.autoScan()
         await this.cleanup()
         await this.retention()
       }
@@ -75,6 +77,7 @@ export class FaceJobsService implements OnApplicationBootstrap, OnModuleDestroy 
   /** "Scan now": one job per event at a time; already-scanned photos are skipped. */
   async startScan(studioId: string, projectId: string) {
     const dto = await this.faces.get(studioId, projectId)
+    if (facePeopleOn()) throw notFound('Page')
     const e = await this.prisma.faceEvent.findUniqueOrThrow({ where: { projectId: dto.projectId } })
     const busy = await this.prisma.faceScanJob.findFirst({ where: { faceEventId: e.id, status: { in: ['QUEUED', 'RUNNING'] } } })
     if (busy) return this.faces.get(studioId, projectId)
@@ -219,7 +222,7 @@ export class FaceJobsService implements OnApplicationBootstrap, OnModuleDestroy 
     const e = await this.prisma.faceEvent.findUniqueOrThrow({ where: { projectId } })
     const g = await this.prisma.faceGuest.findFirst({ where: { id: guestId, faceEventId: e.id } })
     if (!g) return null
-    if (this.provider.configured()) await this.matchGuest(e, g)
+    if (!facePeopleOn() && this.provider.configured()) await this.matchGuest(e, g)
     return g.id
   }
 
@@ -251,6 +254,16 @@ export class FaceJobsService implements OnApplicationBootstrap, OnModuleDestroy 
       if (e && r.faces?.length) await this.provider.deleteFaces(e.collectionId, r.faces).catch(() => undefined)
       await this.prisma.facePhoto.delete({ where: { id: r.id } }).catch(() => undefined)
     }
+    // People mode data of deleted photos, and groups left empty.
+    await this.prisma.$executeRaw`
+      DELETE FROM face_person_faces f USING face_people fp, face_events e
+      WHERE fp.id = f.face_person_id AND e.id = fp.face_event_id
+        AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = f.photo_id AND p.deleted_at IS NULL AND p.selection_id = e.project_id)`
+    await this.prisma.$executeRaw`
+      DELETE FROM face_people_photos s USING face_events e
+      WHERE e.id = s.face_event_id
+        AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = s.photo_id AND p.deleted_at IS NULL AND p.selection_id = e.project_id)`
+    await this.prisma.$executeRaw`DELETE FROM face_people fp WHERE NOT EXISTS (SELECT 1 FROM face_person_faces f WHERE f.face_person_id = fp.id)`
     const stale = await this.prisma.$executeRaw`
       DELETE FROM face_matches m USING face_guests g, face_events e
       WHERE g.id = m.face_guest_id AND e.id = g.face_event_id

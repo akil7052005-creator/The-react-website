@@ -13,6 +13,9 @@ export function assertFaceOn() {
   if (!config().FACE_RECOGNITION_ENABLED) throw notFound('Page')
 }
 
+/** People mode: faces are found in the studio's browser, and Amazon is not called. */
+export const facePeopleOn = () => config().FACE_RECOGNITION_ENABLED && config().FACE_PEOPLE_ENABLED
+
 export const newToken = () => randomBytes(18).toString('base64url') // 24 URL-safe characters
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex')
 

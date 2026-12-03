@@ -889,3 +889,105 @@ button.fr-photo:disabled {
 .fg-viewer-bar button:disabled {
   opacity: 0.35;
 }
+
+/* People page (FACE_PEOPLE_ENABLED): round faces with names and photo counts. */
+.fr-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 18px 12px;
+}
+.fr-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.fr-person:hover,
+.fr-person:focus-visible {
+  background: rgba(127, 127, 127, 0.12);
+}
+.fr-person strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fr-person > span:not(.fr-face):not(.fr-status) {
+  opacity: 0.7;
+  font-size: 0.85rem;
+}
+.fr-face {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 92px;
+  height: 92px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgba(127, 127, 127, 0.2);
+}
+.fr-face img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+.fr-back-btn {
+  align-self: flex-start;
+  justify-self: start;
+}
+/* The whole photo, so a person at the side of a group isn't cropped away. */
+.fr-photo-grid.whole .fr-photo img {
+  object-fit: contain;
+}
+.fr-person-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.fr-person-head h2 {
+  margin: 0;
+}
+.fr-person-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+.fr-person-form form,
+.fr-person-form > div {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.fr-person-form label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.fr-person-form select,
+.fr-person-form input {
+  width: 100%;
+  min-height: 40px;
+}
+.fr-person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.fr-unclear {
+  color: #b45309;
+}

@@ -35,7 +35,7 @@ import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
-import { assertFaceAllowed, assertFaceOn, faceCaps, faceUnavailable, newToken } from './face-access'
+import { assertFaceAllowed, assertFaceOn, faceCaps, facePeopleOn, faceUnavailable, newToken } from './face-access'
 import { FACE_PROVIDER, type FaceProvider } from './face-provider'
 
 // Face Recognition, the studio's side: events, setup, guests, review and send. Scanning and matching
@@ -89,6 +89,10 @@ export class FaceService {
       this.prisma.faceGuest.count({ where: { faceEventId, status: 'MATCHED' } }),
       this.prisma.faceScanJob.findFirst({ where: { faceEventId }, orderBy: { createdAt: 'desc' } }),
     ])
+    if (facePeopleOn()) {
+      const read = await this.prisma.facePeoplePhoto.aggregate({ where: { faceEventId }, _count: true, _sum: { faceCount: true } })
+      return { guests, scanned: read._count, faces: read._sum.faceCount ?? 0, matched, delivered, toReview, job: null }
+    }
     return { guests, scanned, faces: faces._sum.faceCount ?? 0, matched, delivered, toReview, job }
   }
 
@@ -99,7 +103,7 @@ export class FaceService {
     const [events, guests, scanned, delivered] = await Promise.all([
       this.prisma.faceEvent.count({ where }),
       this.prisma.faceGuest.count({ where: { event: where } }),
-      this.prisma.facePhoto.count({ where: { event: where, scannedAt: { not: null } } }),
+      facePeopleOn() ? this.prisma.facePeoplePhoto.count({ where: { event: where } }) : this.prisma.facePhoto.count({ where: { event: where, scannedAt: { not: null } } }),
       this.prisma.faceMatch.count({ where: { removed: false, guest: { status: 'SENT', event: where } } }),
     ])
     return { events, guests, scanned, delivered, available: reason === null, unavailableReason: reason }
@@ -298,6 +302,8 @@ export class FaceService {
       this.prisma.faceGuest.deleteMany({ where: { faceEventId: e.id } }),
       this.prisma.facePhoto.deleteMany({ where: { faceEventId: e.id } }),
       this.prisma.faceScanJob.deleteMany({ where: { faceEventId: e.id } }),
+      this.prisma.facePerson.deleteMany({ where: { faceEventId: e.id } }),
+      this.prisma.facePeoplePhoto.deleteMany({ where: { faceEventId: e.id } }),
     ])
   }
 
@@ -345,7 +351,12 @@ export class FaceService {
       rows.map((r) => r.id),
       e.projectId,
     )
-    return rows.map((g) => this.guestDto({ ...g, _count: { matches: counts.get(g.id) ?? 0 } }, e.projectId))
+    const unclear = new Set<string>()
+    if (facePeopleOn()) {
+      const read = await this.prisma.faceGuestFace.findMany({ where: { faceGuestId: { in: rows.map((r) => r.id) }, descriptor: null }, select: { faceGuestId: true, selfieKey: true } })
+      for (const f of read) if (rows.some((r) => r.id === f.faceGuestId && r.selfieKey === f.selfieKey)) unclear.add(f.faceGuestId)
+    }
+    return rows.map((g) => ({ ...this.guestDto({ ...g, _count: { matches: counts.get(g.id) ?? 0 } }, e.projectId), ...(unclear.has(g.id) ? { selfieUnclear: true } : {}) }))
   }
 
   private async guest(studioId: string, projectId: string, guestId: string) {
@@ -364,6 +375,7 @@ export class FaceService {
   /** "Delete guest" (studio) and "Delete my data" (guest): selfie, matches, gallery link, the guest. */
   async deleteGuestData(g: Pick<FaceGuest, 'id' | 'selfieKey'>, by: string) {
     await this.storage.remove(g.selfieKey).catch(() => undefined)
+    await this.prisma.facePerson.deleteMany({ where: { faceGuestId: g.id } })
     await this.prisma.faceGuest.delete({ where: { id: g.id } })
     this.log.log(`guest ${g.id} deleted (${by})`)
   }

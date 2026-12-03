@@ -8,6 +8,11 @@ export function useFaceLive() {
   return useMeQuery({ cached: true }).data?.features.faceRecognitionLive === true
 }
 
+/** The People page (FACE_PEOPLE_ENABLED on the server). Off: the Scan photos and Review & Send tabs, as before. */
+export function useFacePeople() {
+  return useMeQuery({ cached: true }).data?.features.facePeople === true
+}
+
 export const faceKeys = {
   all: ['face'] as const,
   summary: ['face', 'summary'] as const,

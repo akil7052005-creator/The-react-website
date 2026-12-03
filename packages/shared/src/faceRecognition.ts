@@ -222,6 +222,8 @@ export interface FaceGuestDto {
   selfieUrl: string
   registeredAt: string
   sentAt: string | null
+  /** People mode: the selfie had no single clear face. */
+  selfieUnclear?: boolean
 }
 
 export interface FaceMatchDto {

@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'node_modules']),
+  // public/vendor: third-party files served as they are.
+  globalIgnores(['dist', 'node_modules', 'public/vendor']),
   {
     files: ['**/*.{ts,tsx,js,jsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended, reactHooks.configs.flat.recommended, reactRefresh.configs.vite],

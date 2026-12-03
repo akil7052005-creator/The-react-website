@@ -23,7 +23,7 @@ import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { PhotoPreviewService } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
-import { assertFaceOn, checkSignature, faceUnavailable, hashToken, newToken, signedPath } from './face-access'
+import { assertFaceOn, checkSignature, faceUnavailable, hashToken, newToken, signedPath, facePeopleOn } from './face-access'
 import { FACE_PROVIDER, type FaceProvider } from './face-provider'
 import { FaceJobsService } from './face-jobs.service'
 
@@ -117,6 +117,8 @@ export class FacePublicService {
     } catch {
       throw selfieRefused('NOT_IMAGE')
     }
+    // People mode: the studio's browser reads the selfie later; an unclear one is marked for the studio.
+    if (facePeopleOn()) return jpeg
     const faces = (await this.provider.detectFaces(jpeg)).filter((f) => Math.max(f.width, f.height) >= BACKGROUND_FACE)
     if (!faces.length) throw selfieRefused('NO_FACE')
     if (faces.length > 1) throw selfieRefused('MANY_FACES')
@@ -150,6 +152,8 @@ export class FacePublicService {
       const reset = existing.status === 'WAITING' || existing.status === 'MATCHED'
       await this.prisma.$transaction([
         ...(reset ? [this.prisma.faceMatch.deleteMany({ where: { faceGuestId: existing.id, source: 'ai', removed: false } })] : []),
+        // A new selfie: groups named from the old one are matched again (hand-picked ones stay).
+        ...(reset ? [this.prisma.facePerson.updateMany({ where: { faceGuestId: existing.id, noAuto: false }, data: { faceGuestId: null } })] : []),
         this.prisma.faceGuest.update({
           where: { id: existing.id },
           data: { name: b.name, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', deviceId: b.deviceId, deleteTokenHash: hashToken(deleteToken), ...consent, ...(reset ? { status: 'WAITING' } : {}) },
@@ -165,7 +169,7 @@ export class FacePublicService {
     }
     this.log.log(`guest ${guestId} ${existing ? 're-registered' : 'registered'} for event ${e.id}`)
     // Photos already scanned: find this guest's now.
-    if (this.provider.configured() && (await this.prisma.facePhoto.count({ where: { faceEventId: e.id, scannedAt: { not: null } } }))) {
+    if (!facePeopleOn() && this.provider.configured() && (await this.prisma.facePhoto.count({ where: { faceEventId: e.id, scannedAt: { not: null } } }))) {
       const g = await this.prisma.faceGuest.findUniqueOrThrow({ where: { id: guestId } })
       await this.jobs.matchGuest(e, g).catch((err: Error) => this.log.warn(`matching new guest ${guestId} failed: ${err.message}`))
     }
@@ -178,6 +182,7 @@ export class FacePublicService {
     const g = await this.prisma.faceGuest.findFirst({ where: { faceEventId: e.id, deleteTokenHash: hashToken(deleteToken) } })
     if (!g) throw notFound('Registration')
     await this.storage.remove(g.selfieKey).catch(() => undefined)
+    await this.prisma.facePerson.deleteMany({ where: { faceGuestId: g.id } })
     await this.prisma.faceGuest.delete({ where: { id: g.id } })
     this.log.log(`guest ${g.id} deleted their data`)
   }

@@ -74,6 +74,9 @@ const schema = z.object({
   FACE_AWS_ACCESS_KEY_ID: z.string().optional(),
   FACE_AWS_SECRET_ACCESS_KEY: z.string().optional(),
   FACE_AWS_REGION: z.string().default('ap-south-1'),
+  // Face Recognition's People page: faces are found in the studio's browser instead of by Amazon.
+  // Needs FACE_RECOGNITION_ENABLED too. Off unless "true".
+  FACE_PEOPLE_ENABLED: bool,
   // Reviews: customers rate the studio, studios rate Wedmanage. Off unless "true".
   REVIEWS_ENABLED: bool,
   // Admin-managed default reminder templates with Auto / Manual sending. Off unless "true".
