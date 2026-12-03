@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { Prisma, type BookingTeamMember, type BookingTeamMessage } from '@prisma/client'
 import {
   ERROR_CODES,
+  memberCategoryName,
   NO_CREDIT_ERROR,
   planTeamMessages,
   REMINDER_CREDIT_COST,
@@ -30,6 +31,7 @@ import { LedgerService } from '../core/ledger.service'
 import { waLink } from '../core/messaging.service'
 import { UsageService } from '../core/usage.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { SharedCategoriesService } from '../shared-categories/shared-categories.service'
 
 const DEFAULTS_KEY = 'team_message_defaults'
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
@@ -74,6 +76,7 @@ export class AssignTeamService {
     private readonly prisma: PrismaService,
     private readonly usage: UsageService,
     private readonly ledger: LedgerService,
+    private readonly shared: SharedCategoriesService,
   ) {}
 
   // ---------------------------------------------------------------- categories
@@ -203,11 +206,21 @@ export class AssignTeamService {
     if (mode === 'create' && existing) throw conflict('This booking already has a team. Open it to change it.')
     if (mode === 'update' && !existing) throw notFound('Team')
 
-    const cats = new Map((await this.categories(studioId)).map((c) => [c.id, c.name]))
+    // SHARED_CATEGORIES_ENABLED: the studio's shared list (without Captain, which has its own row). Someone who is
+    // already in this team with the same category keeps the name saved with it, even if the category was renamed or
+    // deleted since: a saved team never changes by itself. Off: Assign team's own list, as before.
+    const sharedOn = config().SHARED_CATEGORIES_ENABLED
+    const cats = new Map((await (sharedOn ? this.shared.memberCategories(studioId) : this.categories(studioId))).map((c) => [c.id, c.name]))
+    const before = new Map<string, BookingTeamMember>(sharedOn && existing ? existing.members.filter((m) => m.role === 'MEMBER').map((m) => [m.phone, m]) : [])
+    const catName = (m: { categoryId: string; phone: string }) => {
+      const prev = before.get(m.phone)
+      const kept = prev && prev.categoryId === m.categoryId && prev.categoryName ? new Map([[m.categoryId, prev.categoryName]]) : undefined
+      return memberCategoryName(m.categoryId, cats, kept)
+    }
     input.members.forEach((m, i) => {
-      if (!cats.has(m.categoryId)) throw badRequest('Choose one of your categories', { [`members.${i}.categoryId`]: 'Choose one of your categories' })
+      if (catName(m) === undefined) throw badRequest('Choose one of your categories', { [`members.${i}.categoryId`]: 'Choose one of your categories' })
     })
-    const people = [{ ...input.captain, category: null as string | null, categoryId: null as string | null }, ...input.members.map((m) => ({ ...m, category: cats.get(m.categoryId)! }))]
+    const people = [{ ...input.captain, category: null as string | null, categoryId: null as string | null }, ...input.members.map((m) => ({ ...m, category: catName(m)! }))]
     const askedStaff = people.map((p) => p.staffId).filter((x): x is string => Boolean(x))
     const okStaff = new Set((await this.prisma.staff.findMany({ where: { studioId, id: { in: askedStaff }, deletedAt: null }, select: { id: true } })).map((s) => s.id))
     if (askedStaff.some((id) => !okStaff.has(id))) throw badRequest('Choose someone from your Staff list')
@@ -227,7 +240,7 @@ export class AssignTeamService {
           members: existing.members.filter((m) => m.role === 'MEMBER').map((m) => ({ name: m.name, phone: m.phone, category: m.categoryName ?? '' })),
         }
       : null
-    const nextMembers: TeamMemberPerson[] = input.members.map((m) => ({ name: m.name, phone: m.phone, category: cats.get(m.categoryId)! }))
+    const nextMembers: TeamMemberPerson[] = input.members.map((m) => ({ name: m.name, phone: m.phone, category: catName(m)! }))
     const next = { captain: { name: input.captain.name, phone: input.captain.phone }, members: nextMembers }
 
     const team = await this.prisma.$transaction(async (tx) => {

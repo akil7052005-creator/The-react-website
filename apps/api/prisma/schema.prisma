@@ -273,6 +273,7 @@ model Studio {
   reviewPrompts   ReviewPromptState[]
   templateOverrides StudioTemplateOverride[]
   teamCategories    TeamCategory[]
+  studioCategories  StudioCategory[]
   teamTemplates     TeamMessageTemplate[]
   quotations         Quotation[]
   quotationResponses QuotationResponse[]
@@ -1834,6 +1835,26 @@ model TeamCategory {
 
   @@unique([studioId, nameKey])
   @@map("team_categories")
+}
+
+/// A studio's shared category list (SHARED_CATEGORIES_ENABLED), used by Customer quotations and Assign team.
+/// Quotations and teams save the category NAME as text, so renaming or deleting a row never changes a saved record.
+model StudioCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  studioId  String   @map("studio_id") @db.Uuid
+  name      String
+  /// Lower-cased, trimmed name: one category per name in a studio (any case).
+  nameKey   String   @map("name_key")
+  /// Captain, Traditional photographer and Candid photographer start as defaults.
+  isDefault Boolean  @default(false) @map("is_default")
+  /// CAPTAIN for the one category behind Assign team's required Captain row (never renamed or deleted); otherwise null.
+  role      String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([studioId, nameKey])
+  @@map("studio_categories")
 }
 
 /// A booking's team (one per booking). Removed with the booking (soft delete).

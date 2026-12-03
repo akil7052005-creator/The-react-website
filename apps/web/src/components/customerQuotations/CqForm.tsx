@@ -24,6 +24,8 @@ import { formatDate } from '../../utils/format'
 import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { SuggestField } from '../form/SuggestField'
 import { Modal } from '../Modal'
+import { CategoryChips } from '../categories/CategoryChips'
+import { useStudioCategories } from '../categories/categoriesApi'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
 import { fetchPreview, generateCq, useCqDefaults, useCustomerSuggestions, useRefreshCq, type CustomerSuggestion } from './cqApi'
 
@@ -136,6 +138,8 @@ function Descriptions({ form }: { form: Form }) {
   const [dragging, setDragging] = useState<number | null>(null)
   const errors = form.formState.errors.descriptions as (FieldErrors & { message?: string; root?: { message?: string } }) | undefined
   const listError = errors?.message ?? errors?.root?.message
+  // SHARED_CATEGORIES_ENABLED: the studio's shared category list (also used by Assign team). Nothing while it is off.
+  const categories = useStudioCategories().data
   const onDrop = (e: DragEvent, to: number) => {
     e.preventDefault()
     if (dragging !== null && dragging !== to) move(dragging, to)
@@ -149,6 +153,16 @@ function Descriptions({ form }: { form: Form }) {
           *
         </span>
       </legend>
+      {categories && (
+        <CategoryChips
+          categories={categories}
+          idPrefix="cq"
+          addLabel="Add new category"
+          pickHint="Click a category to add it as a description. Shared with Assign team."
+          pickDisabled={fields.length >= CQ_DESCRIPTIONS_MAX}
+          onPick={(c) => append({ id: '', label: c.name, quantity: 1, icon: '' as unknown as CqIcon })}
+        />
+      )}
       <ol className="qt-row-list">
         {fields.map((f, i) => {
           const rowErr = (errors as Record<number, { label?: { message?: string }; quantity?: { message?: string } }> | undefined)?.[i]

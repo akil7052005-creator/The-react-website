@@ -31,6 +31,8 @@ import { DefaultTemplatesJobsService } from './default-templates/default-templat
 import { DefaultTemplatesService } from './default-templates/default-templates.service'
 import { AdminTeamTemplatesController, BookingTeamController, TeamCategoriesController, TeamController } from './assign-team/assign-team.controller'
 import { AssignTeamService } from './assign-team/assign-team.service'
+import { StudioCategoriesController } from './shared-categories/shared-categories.controller'
+import { SharedCategoriesService } from './shared-categories/shared-categories.service'
 import { PublicQuotationsController, QuotationResponsesController, QuotationsController } from './quotations/quotations.controller'
 import { QuotationsService } from './quotations/quotations.service'
 import { CqFilesController, CustomerQuotationsController } from './customer-quotations/customer-quotations.controller'
@@ -99,6 +101,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     TeamCategoriesController,
     TeamController,
     AdminTeamTemplatesController,
+    StudioCategoriesController,
     QuotationsController,
     QuotationResponsesController,
     PublicQuotationsController,
@@ -142,6 +145,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     DefaultTemplatesService,
     DefaultTemplatesJobsService,
     AssignTeamService,
+    SharedCategoriesService,
     QuotationsService,
     CustomerQuotationsService,
     SupportService,

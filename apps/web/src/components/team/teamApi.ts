@@ -48,8 +48,9 @@ export function useBookingTeam(bookingId: string, enabled = true) {
   })
 }
 
-export function useTeamCategories() {
-  return useQuery({ queryKey: teamKeys.categories, queryFn: () => api.get<TeamCategoryDto[]>('/team-categories') })
+/** `enabled` false: the shared category list is used instead (SHARED_CATEGORIES_ENABLED), so this one isn't asked for. */
+export function useTeamCategories(enabled = true) {
+  return useQuery({ queryKey: teamKeys.categories, queryFn: () => api.get<TeamCategoryDto[]>('/team-categories'), enabled })
 }
 
 export function useTeamTemplates() {

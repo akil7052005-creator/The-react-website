@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { TEAM_CATEGORY_NAME_MAX, TEAM_MEMBERS_MAX, TEAM_NAME_MAX, type BookingDto, type BookingTeamDto, type TeamCategoryDto, type TeamSaveResultDto } from '@weddyzone/shared'
+import { isBlankTeamRow, TEAM_CATEGORY_NAME_MAX, TEAM_MEMBERS_MAX, TEAM_NAME_MAX, teamCategoryRows, type BookingDto, type BookingTeamDto, type StudioCategoryDto, type TeamCategoryDto, type TeamSaveResultDto } from '@weddyzone/shared'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { formatDate } from '../../utils/format'
+import { CategoryChips } from '../categories/CategoryChips'
+import { useSharedCategoriesLive, useStudioCategories } from '../categories/categoriesApi'
 import { SubmitButton } from '../form/form'
 import { Modal } from '../Modal'
 import { CardSkeleton, ErrorState } from '../ui'
@@ -19,6 +21,10 @@ interface Person {
   phone: string
   staffId: string | null
   saveToStaff: boolean
+  /** Shared categories: a row made from a category. Skipped when nothing is typed in it. */
+  prefilled?: boolean
+  /** A member of the saved team: the category (and its name) the team was saved with. */
+  saved?: { categoryId: string; category: string | null }
 }
 
 const NEW_CATEGORY = '__new'
@@ -35,7 +41,12 @@ export function AssignTeamModal({ booking, assigned: assignedAtOpen, onClose }: 
   // Fixed while the dialog is open: saving makes the table say "Assigned", which mustn't reset this form.
   const [assigned] = useState(assignedAtOpen)
   const team = useBookingTeam(booking.id, assigned)
-  const cats = useTeamCategories()
+  // SHARED_CATEGORIES_ENABLED: the studio's shared list (Captain first). Off: Assign team's own list, as before.
+  const shared = useSharedCategoriesLive()
+  const ownCats = useTeamCategories(!shared)
+  const sharedCats = useStudioCategories()
+  const cats = shared ? sharedCats : ownCats
+  const list: StudioCategoryDto[] = shared ? (sharedCats.data ?? []) : (ownCats.data ?? []).map((c) => ({ ...c, isCaptain: false }))
   const title = `Assign team · ${booking.customerName} – ${booking.eventName}, ${formatDate(booking.eventDate)}`
   const [ready, setReady] = useState(false)
   const loading = (assigned && team.isPending) || cats.isPending
@@ -47,24 +58,50 @@ export function AssignTeamModal({ booking, assigned: assignedAtOpen, onClose }: 
       </Modal>
     )
   }
-  return <TeamForm booking={booking} title={title} existing={assigned ? (team.data ?? null) : null} categories={cats.data ?? []} onClose={onClose} />
+  return <TeamForm booking={booking} title={title} existing={assigned ? (team.data ?? null) : null} categories={list} shared={shared} onClose={onClose} />
 }
 
-function TeamForm({ booking, title, existing, categories, onClose }: { booking: BookingDto; title: string; existing: BookingTeamDto | null; categories: TeamCategoryDto[]; onClose: () => void }) {
+function TeamForm({
+  booking,
+  title,
+  existing,
+  categories,
+  shared,
+  onClose,
+}: {
+  booking: BookingDto
+  title: string
+  existing: BookingTeamDto | null
+  /** Captain (shared list only) is flagged; it has its own row, so it is never a member's category. */
+  categories: StudioCategoryDto[]
+  shared: boolean
+  onClose: () => void
+}) {
   const qc = useQueryClient()
   const staff = useStaffPicker()
   const staffList = staff.data?.data ?? []
   const [captain, setCaptain] = useState<Person>(() =>
     existing ? { key: 'cap', categoryId: '', name: existing.captain.name, phone: display(existing.captain.phone), staffId: existing.captain.staffId, saveToStaff: false } : { ...blank(), key: 'cap' },
   )
-  const [members, setMembers] = useState<Person[]>(() =>
-    existing ? existing.members.map((m) => ({ key: m.id, categoryId: m.categoryId ?? '', name: m.name, phone: display(m.phone), staffId: m.staffId, saveToStaff: false })) : [],
-  )
+  const [members, setMembers] = useState<Person[]>(() => {
+    const saved: Person[] = existing
+      ? existing.members.map((m) => ({ key: m.id, categoryId: m.categoryId ?? '', name: m.name, phone: display(m.phone), staffId: m.staffId, saveToStaff: false, saved: { categoryId: m.categoryId ?? '', category: m.category } }))
+      : []
+    if (!shared) return saved
+    // Shared categories: a blank row for each category nobody in the team has yet (Name and Phone empty).
+    const used = new Set(saved.map((m) => m.categoryId))
+    return [...saved, ...teamCategoryRows(categories, used).map((c) => ({ ...blank(c.id), prefilled: true }))]
+  })
+  /** The categories a member can have (Captain has its own row). */
+  const memberCats = shared ? teamCategoryRows(categories) : categories
   const [notify, setNotify] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [newCat, setNewCat] = useState<{ row: string; name: string; error?: string } | null>(null)
   const [result, setResult] = useState<TeamSaveResultDto | null>(null)
+
+  /** A row made from a category that nobody typed anything into: left out of the team. */
+  const isBlankRow = (p: Person) => Boolean(p.prefilled) && isBlankTeamRow(p)
 
   /** Is this number already in the Staff list? (Then no "Save to Staff list".) */
   const staffByPhone = (phone: string) => staffList.find((s) => digits(s.phone) === digits(phone))
@@ -104,7 +141,10 @@ function TeamForm({ booking, title, existing, categories, onClose }: { booking: 
       else seen.add(d)
     }
     person(captain, 'captain', false)
-    members.forEach((m, i) => person(m, `members.${i}`, true))
+    members.forEach((m, i) => {
+      if (isBlankRow(m)) return
+      person(m, `members.${i}`, true)
+    })
     return errs
   }
 
@@ -114,7 +154,11 @@ function TeamForm({ booking, title, existing, categories, onClose }: { booking: 
     setErrors(errs)
     if (Object.keys(errs).length) return
     const out = (p: Person) => ({ name: p.name.trim(), phone: p.phone, staffId: p.staffId ?? undefined, saveToStaff: !p.staffId && !staffByPhone(p.phone) && p.saveToStaff })
-    const body = { captain: out(captain), members: members.map((m) => ({ ...out(m), categoryId: m.categoryId })), notify }
+    // Rows nobody filled in are not sent; the server's messages about "members.N" are mapped back to the row.
+    const sent = members.map((m, row) => ({ m, row })).filter(({ m }) => !isBlankRow(m))
+    const onRow = (fields: Record<string, string>) =>
+      Object.fromEntries(Object.entries(fields).map(([k, v]) => [k.replace(/^members\.(\d+)\./, (_, n: string) => `members.${sent[Number(n)]?.row ?? n}.`), v]))
+    const body = { captain: out(captain), members: sent.map(({ m }) => ({ ...out(m), categoryId: m.categoryId })), notify }
     setBusy(true)
     try {
       const r = existing ? await api.put<TeamSaveResultDto>(`/bookings/${booking.id}/team`, body) : await api.post<TeamSaveResultDto>(`/bookings/${booking.id}/team`, body)
@@ -125,7 +169,7 @@ function TeamForm({ booking, title, existing, categories, onClose }: { booking: 
         onClose()
       }
     } catch (err) {
-      if (isApiError(err) && err.fields) setErrors(err.fields)
+      if (isApiError(err) && err.fields) setErrors(onRow(err.fields))
       toastError(err)
     } finally {
       setBusy(false)
@@ -221,6 +265,25 @@ function TeamForm({ booking, title, existing, categories, onClose }: { booking: 
           {personRow(captain, 'captain', (f) => setCaptain((c) => f(c)), 'Captain')}
         </fieldset>
 
+        {shared && (
+          <CategoryChips
+            categories={categories}
+            idPrefix="tm"
+            addLabel="Add another category"
+            pickHint="Each category has a row below. Shared with Customer quotations."
+            onAdded={(c) => setMembers((cur) => [...cur, { ...blank(c.id), prefilled: true }])}
+            onRemoved={(c) =>
+              setMembers((cur) =>
+                cur
+                  // Blank rows of the deleted category go; a row someone typed in must pick another category,
+                  // unless the saved team already had it (then it keeps the category it was saved with).
+                  .filter((m) => !(m.categoryId === c.id && isBlankRow(m)))
+                  .map((m) => (m.categoryId === c.id && m.saved?.categoryId !== c.id ? { ...m, categoryId: '' } : m)),
+              )
+            }
+          />
+        )}
+
         {members.map((m, i) => {
           const at = `members.${i}`
           return (
@@ -242,12 +305,16 @@ function TeamForm({ booking, title, existing, categories, onClose }: { booking: 
                   }}
                 >
                   <option value="">Choose…</option>
-                  {categories.map((c) => (
+                  {memberCats.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
                   ))}
-                  <option value={NEW_CATEGORY}>+ Add new category…</option>
+                  {/* A saved member whose category was deleted since: the team keeps it (and its saved name). */}
+                  {shared && m.saved?.category && m.categoryId === m.saved.categoryId && !memberCats.some((c) => c.id === m.categoryId) && (
+                    <option value={m.categoryId}>{m.saved.category} (removed)</option>
+                  )}
+                  {!shared && <option value={NEW_CATEGORY}>+ Add new category…</option>}
                 </select>
                 {errors[`${at}.categoryId`] && <p className="field-error">{errors[`${at}.categoryId`]}</p>}
               </div>

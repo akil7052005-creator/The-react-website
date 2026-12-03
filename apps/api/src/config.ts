@@ -80,6 +80,8 @@ const schema = z.object({
   DEFAULT_TEMPLATES_ENABLED: bool,
   // Assign team on bookings, with on-the-spot WhatsApp messages. Off unless "true".
   ASSIGN_TEAM_ENABLED: bool,
+  // One editable category list shared by Customer quotations and Assign team (add, rename, delete). Off unless "true".
+  SHARED_CATEGORIES_ENABLED: bool,
   // Quotations: shareable quotation links, customer responses and Add booking auto-fill. Off unless "true".
   QUOTATIONS_ENABLED: bool,
   // Customer quotations: a quotation for one customer, sent as a branded image (drawn in the browser). Off unless "true".

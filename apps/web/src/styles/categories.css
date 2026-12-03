@@ -1,0 +1,148 @@
+/* Shared categories (SHARED_CATEGORIES_ENABLED): the category list with Rename / Delete / Add, shown in
+   Customer quotations and Assign team. Nothing here is on the page while the feature is off. */
+
+.cat-box {
+  grid-column: 1 / -1;
+  border: 1px dashed var(--border-strong, #ddd0bc);
+  border-radius: var(--radius-sm, 10px);
+  padding: 10px 12px 12px;
+  margin: 0 0 8px;
+  min-width: 0;
+}
+.cat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 8px;
+}
+.cat-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.cat-hint {
+  margin: 0;
+  color: var(--text-muted, #8f8286);
+  font-size: 0.8rem;
+}
+
+.cat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cat-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  max-width: 100%;
+  border: 1px solid var(--border, #ece3d5);
+  border-radius: 999px;
+  padding: 1px 4px 1px 12px;
+  background: var(--surface, #fff);
+}
+.cat-item.is-editing {
+  flex: 1 1 100%;
+  border-radius: var(--radius-sm, 10px);
+  padding: 4px 6px;
+}
+.cat-name {
+  font: inherit;
+  font-size: 0.9rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 6px 4px;
+  min-height: 36px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.cat-pick {
+  cursor: pointer;
+}
+button.cat-pick:hover:not(:disabled) {
+  text-decoration: underline;
+}
+button.cat-pick:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button.cat-pick:focus-visible {
+  outline: 2px solid var(--gold, #b8913f);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+.cat-item .icon-btn {
+  min-width: 36px;
+  min-height: 36px;
+}
+.cat-lock {
+  font-size: 0.7rem;
+  margin-inline: 2px;
+}
+.cat-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 100%;
+}
+.cat-edit input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.cat-note {
+  flex-basis: 100%;
+  margin: 2px 8px 6px 0;
+  font-size: 0.85rem;
+}
+.cat-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.btn.cat-danger {
+  background: var(--danger, #b3261e);
+  border-color: var(--danger, #b3261e);
+  color: #fff;
+}
+.btn.cat-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.cat-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cat-add input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.cat-add-btn {
+  margin-top: 10px;
+}
+
+/* Fingers: 44px targets, and the list fills the width. */
+@media (pointer: coarse) {
+  .cat-item .icon-btn,
+  .cat-name {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) {
+  .cat-item {
+    max-width: 100%;
+  }
+  .cat-add .btn {
+    min-height: 44px;
+  }
+}
