@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common'
 import { AlbumsController, PublicAlbumsController } from './albums/albums.controller'
 import { AlbumsService } from './albums/albums.service'
 import { CreditsController, InvoicesController, PlansController } from './billing/billing.controller'
+import { BookingInvoicesController } from './billing/booking-invoices.controller'
+import { BookingInvoicesService } from './billing/booking-invoices.service'
 import { InvoicesService } from './billing/invoices.service'
 import { SubscriptionsService } from './billing/subscriptions.service'
 import { BannersController, HelpController } from './business/banners-help.controller'
@@ -79,6 +81,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PlansController,
     CreditsController,
     InvoicesController,
+    BookingInvoicesController,
     ExpensesController,
     ReminderTemplatesController,
     BookingsController,
@@ -132,6 +135,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     AlbumsService,
     SubscriptionsService,
     InvoicesService,
+    BookingInvoicesService,
     ExpensesService,
     ReminderContextService,
     ReminderSenderService,

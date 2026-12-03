@@ -954,6 +954,7 @@ model Invoice {
   items      InvoiceItem[]
   milestones Milestone[]
   payments   InvoicePayment[]
+  bookingLink BookingInvoice?
 
   @@unique([studioId, number])
   @@index([studioId, issueDate])
@@ -1419,10 +1420,27 @@ model Booking {
   staffReminders Reminder[]       @relation("StaffReminderEvent")
   autoSync       BookingAutoSync?
   team           BookingTeam?
+  invoices       BookingInvoice[]
 
   @@index([studioId, deletedAt, createdAt])
   @@index([studioId, phone])
   @@map("bookings")
+}
+
+/// Which booking an invoice was made from (the bookings table's Invoice column). The invoice itself is an
+/// ordinary one: it stays in Billing whatever happens to the booking.
+model BookingInvoice {
+  id        String   @id @default(uuid()) @db.Uuid
+  studioId  String   @map("studio_id") @db.Uuid
+  bookingId String   @map("booking_id") @db.Uuid
+  invoiceId String   @unique @map("invoice_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, bookingId])
+  @@map("booking_invoices")
 }
 
 model BookingPayment {

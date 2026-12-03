@@ -29,7 +29,7 @@ test('studio: the Team column; assign a captain and members (with a new category
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await expect(row.getByRole('button', { name: `Assign team for ${customer}` })).toBeVisible()
   const headers = (await page.getByTestId('bookings-table').locator('thead th').allTextContents()).map((h) => h.trim())
-  expect(headers.slice(-5)).toEqual(['Order Price', 'Team', 'Reminders', 'Edit', 'Delete'])
+  expect(headers.slice(-6)).toEqual(['Order Price', 'Team', 'Invoice', 'Reminders', 'Edit', 'Delete'])
 
   await row.getByRole('button', { name: `Assign team for ${customer}` }).click()
   const dialog = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer} – Wedding`) })

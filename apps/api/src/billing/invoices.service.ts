@@ -182,8 +182,9 @@ export class InvoicesService {
   /**
    * Creates the invoice and takes the next number in the financial-year series
    * inside the same transaction, so numbers are gap-free and never duplicated.
+   * `also`: more to save with it (if it throws, no invoice is made and no number used).
    */
-  async create(studioId: string, body: InvoiceOutput) {
+  async create(studioId: string, body: InvoiceOutput, also?: (tx: Tx, invoiceId: string) => Promise<void>) {
     const studio = await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId } })
     const client = await this.prisma.client.findFirst({ where: { id: body.clientId, studioId, deletedAt: null } })
     if (!client) throw badRequest('Client not found', { clientId: 'Select one of your clients' })
@@ -197,7 +198,7 @@ export class InvoicesService {
 
     const created = await this.prisma.$transaction(async (tx: Tx) => {
       const seq = await nextSequence(tx, studioId, `INV-${fy}`, 1)
-      return tx.invoice.create({
+      const invoice = await tx.invoice.create({
         data: {
           studioId,
           number: formatInvoiceNumber(fy, seq),
@@ -232,6 +233,8 @@ export class InvoicesService {
         },
         include,
       })
+      await also?.(tx, invoice.id)
+      return invoice
     })
     return this.toDto(created)
   }

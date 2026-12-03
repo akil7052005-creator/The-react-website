@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type Paginated } from '@weddyzone/shared'
+import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type InvoiceDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { useBookingInvoices } from '../components/billing/bookingInvoiceApi'
+import { BookingInvoiceModal } from '../components/billing/BookingInvoiceModal'
+import { InvoiceDetailModal, RecordPaymentModal } from '../components/billing/InvoiceDialogs'
 import { useConfirm } from '../components/Modal'
 import { BookingFormModal, BookingRemindersModal, BookingStatusPill } from '../components/reminders/BookingModals'
 import { RemindersBanner } from '../components/reminders/RemindersBanner'
@@ -41,6 +44,11 @@ function CustomerReminders() {
   // Assign team (off unless ASSIGN_TEAM_ENABLED): the Team column, with Reminders before Edit and Delete.
   const team = useTeamAssignments(rows.map((b) => b.id))
   const [assigning, setAssigning] = useState<BookingDto | null>(null)
+  // The Invoice column (just before Reminders): create one from the booking, or view it.
+  const invoices = useBookingInvoices(rows.map((b) => b.id))
+  const [invoicing, setInvoicing] = useState<BookingDto | null>(null)
+  const [viewingInvoice, setViewingInvoice] = useState<string | null>(null)
+  const [paying, setPaying] = useState<InvoiceDto | null>(null)
   const from = (page - 1) * limit + 1
   const filtered = Boolean(url.search || url.status)
 
@@ -70,6 +78,23 @@ function CustomerReminders() {
       </button>
     </td>
   )
+
+  const invoiceCell = (b: BookingDto) => {
+    const invoice = invoices.byBooking.get(b.id)
+    return (
+      <td className="rm-c-act">
+        {invoice ? (
+          <button className="btn btn-sm btn-ghost" onClick={() => setViewingInvoice(invoice.invoiceId)} title={invoice.number} aria-label={`View invoice ${invoice.number} for ${b.customerName}`}>
+            <i className="bi bi-eye" aria-hidden="true" /> View
+          </button>
+        ) : (
+          <button className="btn btn-sm btn-ghost" onClick={() => setInvoicing(b)} disabled={!invoices.ready} aria-label={`Create invoice for ${b.customerName}`}>
+            <i className="bi bi-receipt" aria-hidden="true" /> Create
+          </button>
+        )}
+      </td>
+    )
+  }
 
   const addButton = (
     <button className="btn btn-primary" onClick={() => setEditing('new')}>
@@ -160,9 +185,11 @@ function CustomerReminders() {
                     <th className="num">Due</th>
                     <th className="num">Order Price</th>
                     {team.live && <th className="rm-c-act">Team</th>}
+                    {team.live && <th className="rm-c-act">Invoice</th>}
                     {team.live && <th className="rm-c-act">Reminders</th>}
                     <th className="rm-c-act">Edit</th>
                     <th className="rm-c-act">Delete</th>
+                    {!team.live && <th className="rm-c-act">Invoice</th>}
                     {!team.live && <th className="rm-c-act">Reminders</th>}
                   </tr>
                 </thead>
@@ -198,6 +225,7 @@ function CustomerReminders() {
                           )}
                         </td>
                       )}
+                      {team.live && invoiceCell(b)}
                       {team.live && remindersCell(b)}
                       <td className="rm-c-act">
                         <button className="icon-btn" onClick={() => setEditing(b.id)} aria-label={`Edit booking for ${b.customerName}`}>
@@ -209,6 +237,7 @@ function CustomerReminders() {
                           <i className="bi bi-trash" />
                         </button>
                       </td>
+                      {!team.live && invoiceCell(b)}
                       {!team.live && remindersCell(b)}
                     </tr>
                   ))}
@@ -223,6 +252,18 @@ function CustomerReminders() {
       {editing && <BookingFormModal bookingId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       {reminding && <BookingRemindersModal booking={rows.find((b) => b.id === reminding.id) ?? reminding} onClose={() => setReminding(null)} teamAssigned={team.assigned.has(reminding.id)} />}
       {assigning && <AssignTeamModal booking={assigning} assigned={team.assigned.has(assigning.id)} onClose={() => setAssigning(null)} />}
+      {invoicing && (
+        <BookingInvoiceModal
+          booking={invoicing}
+          onClose={() => setInvoicing(null)}
+          onCreated={(id) => {
+            setInvoicing(null)
+            setViewingInvoice(id)
+          }}
+        />
+      )}
+      <InvoiceDetailModal id={viewingInvoice} onClose={() => setViewingInvoice(null)} onPay={setPaying} />
+      <RecordPaymentModal invoice={paying} onClose={() => setPaying(null)} />
     </div>
   )
 }
