@@ -18,6 +18,13 @@ export function useStudioCategories() {
   return useQuery({ queryKey: categoryKeys.all, queryFn: () => api.get<StudioCategoryDto[]>('/categories'), enabled: live })
 }
 
+export interface CategoryBody {
+  /** What Assign team shows. */
+  roleName: string
+  /** What a quotation shows; left out for a role with no service. */
+  serviceName?: string
+}
+
 /** Add / rename / delete. Each reloads the list, so every form that shows it changes at once. */
 export function useCategoryActions() {
   const qc = useQueryClient()
@@ -26,8 +33,8 @@ export function useCategoryActions() {
     return r
   }
   return {
-    add: (name: string) => api.post<StudioCategoryDto>('/categories', { name }).then(reloaded),
-    rename: (id: string, name: string) => api.patch<StudioCategoryDto>(`/categories/${id}`, { name }).then(reloaded),
+    add: (body: CategoryBody) => api.post<StudioCategoryDto>('/categories', body).then(reloaded),
+    rename: (id: string, body: CategoryBody) => api.patch<StudioCategoryDto>(`/categories/${id}`, body).then(reloaded),
     remove: (id: string) => api.delete<StudioCategoryDto[]>(`/categories/${id}`).then(reloaded),
   }
 }

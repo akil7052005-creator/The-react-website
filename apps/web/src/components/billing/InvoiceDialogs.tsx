@@ -8,16 +8,16 @@ import {
   todayIST,
   type InvoiceDetailDto,
   type InvoiceDto,
-  type SendResultDto,
 } from '@weddyzone/shared'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
 import { toastError } from '../../lib/query'
-import { sendViaWhatsApp } from '../../lib/whatsapp'
 import { formatDate, formatMoney } from '../../utils/format'
 import { applyApiErrors, SelectField, SubmitButton, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal, useConfirm } from '../Modal'
 import { CardSkeleton, ErrorState, StatusPill } from '../ui'
+import { InvoiceSendModal } from './InvoiceSendModal'
 
 const methodOptions = PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))
 
@@ -83,23 +83,10 @@ export function useInvoiceActions(onPay: (inv: InvoiceDto) => void) {
 
   const print = (inv: InvoiceDto) => window.open(`/invoices/${inv.id}/print`, '_blank', 'noopener')
 
-  const whatsapp = (inv: InvoiceDto) =>
-    confirm({
-      title: `Send ${inv.number} on WhatsApp?`,
-      icon: 'whatsapp',
-      message: (
-        <>
-          We'll open WhatsApp with the invoice amount ({formatMoney(inv.totalPaise)}) and due date for <strong>{inv.client.name}</strong>. This uses{' '}
-          <strong>1 credit</strong>.
-        </>
-      ),
-      confirmLabel: 'Send on WhatsApp',
-      onConfirm: () =>
-        sendViaWhatsApp(() => api.post<SendResultDto>(`/invoices/${inv.id}/send`), qc, `Invoice ${inv.number} sent to ${inv.client.name}`).catch((e) => {
-          toastError(e)
-          throw e
-        }),
-    })
+  // "Send on WhatsApp" attaches the invoice PDF; the caller renders `sendDialog`.
+  const [sending, setSending] = useState<InvoiceDto | null>(null)
+  const whatsapp = (inv: InvoiceDto) => setSending(inv)
+  const sendDialog = sending && <InvoiceSendModal invoice={sending} onClose={() => setSending(null)} />
 
   const markPaid = (inv: InvoiceDto) =>
     confirm({
@@ -147,7 +134,7 @@ export function useInvoiceActions(onPay: (inv: InvoiceDto) => void) {
       },
     })
 
-  return { print, whatsapp, markPaid, cancel, pay: onPay }
+  return { print, whatsapp, sendDialog, markPaid, cancel, pay: onPay }
 }
 
 export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; onClose: () => void; onPay: (inv: InvoiceDto) => void }) {
@@ -316,6 +303,7 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
           </div>
         )
       )}
+      {actions.sendDialog}
     </Modal>
   )
 }

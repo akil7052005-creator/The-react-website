@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { login, uniqueTag } from './helpers'
 
 // Shared categories (SHARED_CATEGORIES_ENABLED, ASSIGN_TEAM_ENABLED, QUOTATIONS_ENABLED and CUSTOMER_QUOTATIONS_ENABLED
-// on the API; skipped when they are off): one editable list for Customer quotations and Assign team. Assign team
-// opens with a blank row for each category, a category added in one form shows in the other, and renaming
-// or deleting never changes what was already saved. WA_SHOTS=<folder> keeps screenshots.
+// on the API; skipped when they are off): one list of service / role pairs. A quotation row picks a service
+// from its dropdown; Assign team rows pick a role, and repeated roles are numbered. Neither form has a
+// category box, and renaming or deleting never changes what was already saved. WA_SHOTS=<folder> keeps screenshots.
 
 test.describe.configure({ mode: 'serial' })
 // The first tests run on the desktop; the phone checks run on the phone.
@@ -18,12 +18,12 @@ const shot = async (page: Page, name: string) => {
 const tag = uniqueTag()
 const customer = `Divya ${tag}`
 const drone = `Drone ${tag}`
-const aerial = `Aerial ${tag}`
+const preService = `Pre wedding photography ${tag}`
+const preRole = `Pre wedding photographer ${tag}`
 const iso = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + days * 86_400_000))
 const seed = Date.now() % 100_000_000
 const phone = (k: number) => `9${String(seed + k * 7919).padStart(9, '0')}`.slice(0, 10)
 const CAPTAIN_DELETE = 'Captain is the required role in Assign team, so it can’t be deleted.'
-const CAPTAIN_RENAME = 'Captain is the required role in Assign team, so it can’t be renamed.'
 
 let bookingId = ''
 
@@ -38,7 +38,7 @@ async function openTeam(page: Page, name: string) {
   return { row }
 }
 
-test('Assign team opens with a blank row for each category; blank rows are skipped; adding a category adds a row', async ({ page }) => {
+test('Assign team: no category box; any role in the dropdown; repeated roles are numbered, here and in the messages', async ({ page }) => {
   await login(page)
   test.skip(!(await on(page)), 'SHARED_CATEGORIES_ENABLED (with Assign team and Customer quotations) is off')
   const res = await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: '98402 55555', eventName: 'Wedding', eventDate: iso(15), orderPrice: 90000, advance: 10000 } })
@@ -47,174 +47,156 @@ test('Assign team opens with a blank row for each category; blank rows are skipp
   await row.getByRole('button', { name: `Assign team for ${customer}` }).click()
   const dialog = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer} – Wedding`) })
   const form = dialog.getByTestId('team-form')
+  await expect(form.getByTestId('category-list')).toHaveCount(0)
+  await expect(form.getByText('Categories')).toHaveCount(0)
+  // The top section is as before.
+  await expect(form.getByLabel('Captain name')).toHaveValue('')
 
-  // The studio's categories, Captain first (a required role), each with its own blank row.
-  const list = form.getByTestId('category-list')
-  const items = list.getByTestId('category-item')
-  await expect(items.first()).toContainText('Captain')
-  await expect(items.first()).toContainText('Required')
-  await expect(list.getByRole('button', { name: 'Traditional photographer', exact: true })).toHaveCount(0) // not a quick-add here
   const rows = form.getByRole('group', { name: /^Team member \d+$/ })
-  const names = await items.allTextContents()
-  const memberCategories = names.filter((n) => !n.includes('Captain')).length
-  expect(memberCategories).toBeGreaterThanOrEqual(2)
-  await expect(rows).toHaveCount(memberCategories)
-  for (let i = 0; i < memberCategories; i++) {
-    await expect(rows.nth(i).getByLabel('Member name')).toHaveValue('')
-    await expect(rows.nth(i).getByLabel('Phone')).toHaveValue('')
-  }
-  const first = rows.nth(0).getByRole('combobox', { name: /^Category/ })
-  await expect(first.locator('option:checked')).toHaveText('Traditional photographer')
-  await expect(rows.nth(1).getByRole('combobox', { name: /^Category/ }).locator('option:checked')).toHaveText('Candid photographer')
-  await shot(page, 'assign-team-open')
+  const category = (i: number) => rows.nth(i).getByRole('combobox', { name: /^Category/ })
+  const chosen = (i: number) => category(i).locator('option:checked')
+  const defaults = ['Traditional photographer', 'Traditional videographer', 'Candid photographer', 'Candid videographer']
+  for (let i = 0; i < defaults.length; i++) await expect(chosen(i)).toHaveText(defaults[i])
+  const options = await category(0).locator('option').allTextContents()
+  expect(options).toContain('Captain')
+  expect(options.at(-1)).toBe('+ Add new category…')
 
-  // Captain stays required; the blank member rows ask for nothing.
+  // No Captain: blocked, with a clear message.
   await dialog.getByRole('button', { name: 'Assign' }).click()
-  await expect(form.getByText('Enter the name')).toHaveCount(1)
-  await expect(form.getByText('Choose a category')).toHaveCount(0)
+  await expect(form.getByText('Add the Captain first: the Captain’s name and phone are needed before you can assign.')).toBeVisible()
   await form.getByLabel('Captain name').fill(`Karthik ${tag}`)
   await form.getByLabel('Phone').first().fill(phone(1))
 
-  // A name without a phone is still caught.
+  // Two Traditional photographers: numbered while both are there.
   await rows.nth(0).getByLabel('Member name').fill('Suresh')
-  await dialog.getByRole('button', { name: 'Assign' }).click()
-  await expect(rows.nth(0).getByText('Enter a valid 10-digit mobile number')).toBeVisible()
   await rows.nth(0).getByLabel('Phone').fill(phone(2))
+  await form.getByRole('button', { name: 'Add member' }).click()
+  const extra = defaults.length
+  await category(extra).selectOption({ label: 'Traditional photographer' })
+  await expect(chosen(0)).toHaveText('Traditional photographer 1')
+  await expect(chosen(extra)).toHaveText('Traditional photographer 2')
+  await shot(page, 'assign-team-numbered')
+  await form.getByRole('button', { name: new RegExp(`^Remove member ${extra + 1}`) }).click()
+  await expect(chosen(0)).toHaveText('Traditional photographer')
+  await form.getByRole('button', { name: 'Add member' }).click()
+  await category(extra).selectOption({ label: 'Traditional photographer' })
+  await rows.nth(extra).getByLabel('Member name').fill('Ravi')
+  await rows.nth(extra).getByLabel('Phone').fill(phone(4))
 
-  // + Add another category: saved to the shared list, with its own blank row (category chosen).
-  await list.getByRole('button', { name: 'Add another category' }).click()
-  await list.getByLabel('New category name').fill(drone)
-  await list.getByLabel('New category name').press('Enter')
-  await expect(items.filter({ hasText: drone })).toHaveCount(1)
-  await expect(rows).toHaveCount(memberCategories + 1)
-  const last = rows.nth(memberCategories)
-  await expect(last.getByRole('combobox', { name: /^Category/ }).locator('option:checked')).toHaveText(drone)
-  await expect(last.getByLabel('Member name')).toHaveValue('')
-  await last.getByLabel('Member name').fill('Arjun')
-  await last.getByLabel('Phone').fill(phone(3))
-  // A name that is already there is refused, inline.
-  await list.getByRole('button', { name: 'Add another category' }).click()
-  await list.getByLabel('New category name').fill(drone.toUpperCase())
-  await list.getByLabel('New category name').press('Enter')
-  await expect(list.getByText('This category already exists')).toBeVisible()
-  await list.getByRole('button', { name: 'Cancel', exact: true }).click()
+  // + Add new category from a member row: saved to the shared list and chosen.
+  await form.getByRole('button', { name: 'Add member' }).click()
+  await category(extra + 1).selectOption({ label: '+ Add new category…' })
+  await rows.nth(extra + 1).getByLabel('New category name').fill(drone)
+  await rows.nth(extra + 1).getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(chosen(extra + 1)).toHaveText(drone)
+  await rows.nth(extra + 1).getByLabel('Member name').fill('Arjun')
+  await rows.nth(extra + 1).getByLabel('Phone').fill(phone(3))
 
-  // Candid stays blank. Assign: the captain, two members and the customer get a message.
   await dialog.getByRole('button', { name: 'Assign' }).click()
   const sendTable = page.getByTestId('team-send-table')
-  await expect(sendTable.locator('tbody tr')).toHaveCount(4)
+  await expect(sendTable.locator('tbody tr')).toHaveCount(5)
+  const captainRow = sendTable.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })
+  await expect(captainRow).toContainText('Traditional photographer 1: Suresh, +91')
+  await expect(captainRow).toContainText('Traditional photographer 2: Ravi, +91')
+  await expect(captainRow).toContainText(`${drone}: Arjun, +91`)
+  await expect(captainRow).toContainText('Customer: +91 98402 55555')
   const customerRow = sendTable.locator('tbody tr').filter({ has: page.getByText(/^Customer · /) })
   await expect(customerRow).toContainText(`Your captain is Karthik ${tag}`)
   await expect(customerRow).not.toContainText('Suresh')
-  await expect(customerRow).not.toContainText('Arjun')
-  await expect(sendTable.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })).toContainText('Customer: +91 98402 55555')
-  await expect(sendTable.locator('tbody tr').filter({ has: page.getByText(/^Team member · /) }).filter({ hasText: 'Arjun' })).not.toContainText('98402 55555')
+  await expect(sendTable.locator('tbody tr').filter({ hasText: 'you\'re assigned as Traditional photographer 2' })).toHaveCount(1)
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(row.getByRole('button', { name: `View assigned team for ${customer}` })).toHaveText('Assigned ✓')
 })
 
-test('Customer quotation: the same list (the new category is there); a category added or renamed here shows in Assign team; Captain is locked', async ({ page }) => {
+test('Customer quotation: a service dropdown per row, with add (role suggested) and edit or delete; Captain never listed', async ({ page }) => {
   await login(page)
   test.skip(!(await on(page)), 'SHARED_CATEGORIES_ENABLED (with Assign team and Customer quotations) is off')
   await page.goto('/quotations?tab=customer')
   await page.getByRole('button', { name: 'New customer quotation' }).first().click()
   const form = page.getByTestId('cq-form')
-  const list = form.getByTestId('category-list')
-  await expect(list.getByTestId('category-item').filter({ hasText: drone })).toHaveCount(1)
-  // The form is otherwise as before: the four starter descriptions.
+  await expect(form.getByTestId('category-list')).toHaveCount(0)
+  await expect(form.getByText('Click a category')).toHaveCount(0)
+  // The four starter descriptions, as before.
   await expect(page.locator('#cq-d-3')).toHaveValue('Drone')
-  await expect(page.locator('#cq-d-4')).toHaveCount(0)
+  const select = (i: number) => form.getByRole('combobox', { name: `Category ${i}`, exact: true })
+  const options = await select(1).locator('option').allTextContents()
+  expect(options.slice(0, 5)).toEqual(['Category', 'Traditional photography', 'Traditional videography', 'Candid photography', 'Candid videography'])
+  expect(options).not.toContain('Captain')
+  expect(options).not.toContain(drone) // a role added in Assign team has no service
 
-  // Clicking a category adds it as a description.
-  await list.getByRole('button', { name: drone, exact: true }).click()
-  await expect(page.locator('#cq-d-4')).toHaveValue(drone)
-  await shot(page, 'quotation-categories')
+  await select(4).selectOption('Candid videography')
+  await expect(page.locator('#cq-d-3')).toHaveValue('Candid videography')
 
-  // Add here, see it in Assign team.
-  await list.getByRole('button', { name: 'Add new category' }).click()
-  await list.getByLabel('New category name').fill(`Album ${tag}`)
-  await list.getByLabel('New category name').press('Enter')
-  await expect(list.getByRole('button', { name: `Album ${tag}`, exact: true })).toBeVisible()
+  await select(4).selectOption({ label: '+ Add new category' })
+  const add = form.getByRole('group', { name: 'New category' })
+  await add.getByLabel('Service name').fill(preService)
+  await expect(add.getByTestId('role-preview')).toHaveText(`Will appear in Assign Team as: ${preRole}`)
+  await shot(page, 'quotation-new-category')
+  await add.getByRole('button', { name: 'Save category' }).click()
+  await expect(page.locator('#cq-d-3')).toHaveValue(preService)
+  await expect(select(1).locator('option', { hasText: preService })).toHaveCount(1)
+  await shot(page, 'quotation-dropdown')
 
-  // Rename: the list changes; the description already typed does not.
-  await list.getByRole('button', { name: `Rename ${drone}` }).click()
-  const renaming = list.getByLabel(`New name for ${drone}`)
-  await renaming.fill(aerial)
-  await renaming.press('Enter')
-  await expect(list.getByRole('button', { name: aerial, exact: true })).toBeVisible()
-  await expect(list.getByRole('button', { name: drone, exact: true })).toHaveCount(0)
-  await expect(page.locator('#cq-d-4')).toHaveValue(drone)
+  await select(1).selectOption({ label: 'Edit or delete categories…' })
+  const manager = form.getByTestId('category-manager')
+  await manager.getByRole('button', { name: 'Delete Captain' }).click()
+  await expect(manager.getByText(CAPTAIN_DELETE)).toBeVisible()
+  await shot(page, 'quotation-manage')
+  // Rename: the list changes; what is typed in the row does not.
+  await manager.getByRole('button', { name: `Rename ${preService}` }).click()
+  await manager.getByLabel(`Service name for ${preService}`).fill(`Reels ${tag}`)
+  await manager.getByLabel(`Role name for ${preService}`).fill(`Reels maker ${tag}`)
+  await manager.getByRole('button', { name: `Save ${preService}` }).click()
+  await expect(manager.getByRole('button', { name: `Rename Reels ${tag}` })).toBeVisible()
+  await expect(page.locator('#cq-d-3')).toHaveValue(preService)
+  await manager.getByRole('button', { name: `Delete Reels ${tag}` }).click()
+  await manager.getByRole('button', { name: 'Yes, delete' }).click()
+  await expect(manager.getByRole('button', { name: `Delete Reels ${tag}` })).toHaveCount(0)
+  await manager.getByRole('button', { name: 'Done' }).click()
+  await page.keyboard.press('Escape')
 
-  // Captain: required, so neither rename nor delete.
-  await list.getByRole('button', { name: 'Delete Captain' }).click()
-  await expect(list.getByText(CAPTAIN_DELETE)).toBeVisible()
-  await list.getByRole('button', { name: 'Rename Captain' }).click()
-  await expect(list.getByText(CAPTAIN_RENAME)).toBeVisible()
-  await expect(list.getByTestId('category-item').first()).toContainText('Captain')
-
-  // Delete asks first and keeps the other categories.
-  await list.getByRole('button', { name: `Delete Album ${tag}` }).click()
-  await expect(list.getByText(/Delete “Album .*”\?/)).toBeVisible()
-  await list.getByRole('button', { name: 'Keep it' }).click()
-  await expect(list.getByRole('button', { name: `Album ${tag}`, exact: true })).toBeVisible()
-  await list.getByRole('button', { name: `Delete Album ${tag}` }).click()
-  await list.getByRole('button', { name: 'Yes, delete' }).click()
-  await expect(list.getByRole('button', { name: `Album ${tag}`, exact: true })).toHaveCount(0)
-
-  // Assign team shows the new name; the saved team and its messages keep the name they were saved with.
+  // Deleting a role the saved team uses leaves the team as it was saved.
+  const list = (await (await page.request.get('/api/v1/categories')).json()) as { id: string; roleName: string }[]
+  expect(list.map((c) => c.roleName)).toContain(drone)
+  const saved = await (await page.request.get(`/api/v1/bookings/${bookingId}/team`)).json()
+  await page.request.delete(`/api/v1/categories/${list.find((c) => c.roleName === drone)!.id}`, { headers: { 'content-type': 'application/json' } })
   const { row } = await openTeam(page, customer)
   await row.getByRole('button', { name: `View assigned team for ${customer}` }).click()
   const dialog = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer}`) })
-  const teamForm = dialog.getByTestId('team-form')
-  // The saved members first (Suresh, Arjun), then a blank row for the category nobody has yet.
-  const teamRows = teamForm.getByRole('group', { name: /^Team member \d+$/ })
-  await expect(teamForm.getByTestId('category-list').getByTestId('category-item').filter({ hasText: aerial })).toHaveCount(1)
-  await expect(teamRows.nth(1).getByLabel('Member name')).toHaveValue('Arjun')
-  const saved = await (await page.request.get(`/api/v1/bookings/${bookingId}/team`)).json()
-  expect(saved.members.map((m: { name: string; category: string }) => `${m.name}:${m.category}`)).toEqual(['Suresh:Traditional photographer', `Arjun:${drone}`])
-  expect(JSON.stringify(saved.messages)).toContain(`assigned as ${drone}`)
-  expect(JSON.stringify(saved.messages)).not.toContain(aerial)
-  await shot(page, 'assign-team-edit')
-
-  // Delete the category the saved member has: the team keeps it, and saving changes nothing.
-  const chips = teamForm.getByTestId('category-list')
-  await chips.getByRole('button', { name: `Delete ${aerial}` }).click()
-  await chips.getByRole('button', { name: 'Yes, delete' }).click()
-  await expect(chips.getByTestId('category-item').filter({ hasText: aerial })).toHaveCount(0)
-  await expect(teamRows.nth(1).getByLabel('Member name')).toHaveValue('Arjun')
+  await expect(dialog.getByTestId('team-form').locator('option:checked', { hasText: `${drone} (removed)` })).toHaveCount(1)
   await dialog.getByRole('button', { name: 'Update' }).click()
   await expect(page.getByText('Team updated')).toBeVisible()
   const after = await (await page.request.get(`/api/v1/bookings/${bookingId}/team`)).json()
-  expect(after.members.map((m: { name: string; category: string }) => `${m.name}:${m.category}`)).toEqual(['Suresh:Traditional photographer', `Arjun:${drone}`])
-  // Nothing new was messaged by that save.
+  expect(after.members.map((m: { name: string; category: string }) => `${m.name}:${m.category}`)).toEqual(saved.members.map((m: { name: string; category: string }) => `${m.name}:${m.category}`))
   expect(after.messages.length).toBe(saved.messages.length)
 })
 
-test('[phone] the category list and Assign team rows fit the screen, with big enough buttons', async ({ page }) => {
+test('[phone] the category dropdown, its panels and Assign team rows fit the screen', async ({ page }) => {
   await login(page)
   test.skip(!(await on(page)), 'SHARED_CATEGORIES_ENABLED (with Assign team and Customer quotations) is off')
+  const fits = async () => {
+    const [doc, win] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
+    expect(doc).toBeLessThanOrEqual(win)
+  }
   const name = `Phone ${tag}`
   await page.request.post('/api/v1/bookings', { data: { customerName: name, phone: '98402 66666', eventName: 'Wedding', eventDate: iso(25), orderPrice: 50000, advance: 0 } })
   await page.goto(`/reminders/customers?search=${encodeURIComponent(name)}`)
   await page.getByRole('button', { name: `Assign team for ${name}` }).click()
-  const form = page.getByTestId('team-form')
-  const list = form.getByTestId('category-list')
-  await expect(list).toBeVisible()
-  await expect(form.getByRole('group', { name: /^Team member \d+$/ }).first()).toBeVisible()
-  const [doc, win] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
-  expect(doc).toBeLessThanOrEqual(win)
-  const box = (await list.getByRole('button', { name: 'Rename Candid photographer' }).boundingBox())!
-  expect(box.width).toBeGreaterThanOrEqual(36)
-  expect(box.height).toBeGreaterThanOrEqual(36)
-  const listBox = (await list.boundingBox())!
-  expect(listBox.x + listBox.width).toBeLessThanOrEqual(win + 1)
+  await expect(page.getByTestId('team-form').getByRole('group', { name: /^Team member \d+$/ }).first()).toBeVisible()
+  await fits()
   await shot(page, 'phone-assign-team')
-
   await page.keyboard.press('Escape')
   await page.goto('/quotations?tab=customer')
   await page.getByRole('button', { name: 'New customer quotation' }).first().click()
-  await expect(page.getByTestId('cq-form').getByTestId('category-list')).toBeVisible()
-  const [doc2, win2] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
-  expect(doc2).toBeLessThanOrEqual(win2)
+  const form = page.getByTestId('cq-form')
+  await form.getByRole('combobox', { name: 'Category 2', exact: true }).scrollIntoViewIfNeeded()
+  await shot(page, 'phone-quotation-rows')
+  await form.getByRole('combobox', { name: 'Category 1', exact: true }).selectOption({ label: 'Edit or delete categories…' })
+  const manager = form.getByTestId('category-manager')
+  const box = (await manager.getByRole('button', { name: 'Rename Candid photography' }).boundingBox())!
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(36)
+  const area = (await manager.boundingBox())!
+  expect(area.x + area.width).toBeLessThanOrEqual((await page.evaluate(() => window.innerWidth)) + 1)
+  await fits()
   await shot(page, 'phone-quotation')
 })

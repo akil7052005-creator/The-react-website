@@ -7,6 +7,7 @@ import {
   planTeamMessages,
   REMINDER_CREDIT_COST,
   renderTeamMessage,
+  STUDIO_CAPTAIN_CATEGORY,
   TEAM_DEFAULT_CATEGORIES,
   TEAM_DEFAULT_MESSAGES,
   TEAM_MESSAGE_KINDS,
@@ -60,7 +61,7 @@ function messageDto(m: BookingTeamMessage): TeamMessageDto {
 }
 
 /** Staff role for someone added to the Staff list from a team (existing staff are never changed). */
-const staffRole = (category: string | null) => (category === null ? 'PHOTOGRAPHER' : /video/i.test(category) ? 'VIDEOGRAPHER' : /photo/i.test(category) ? 'PHOTOGRAPHER' : 'OTHER')
+const staffRole = (category: string | null) => (category === null || category === STUDIO_CAPTAIN_CATEGORY ? 'PHOTOGRAPHER' : /video/i.test(category) ? 'VIDEOGRAPHER' : /photo/i.test(category) ? 'PHOTOGRAPHER' : 'OTHER')
 
 /**
  * Assign team: a booking's Captain and members, their categories, and the on-the-spot WhatsApp messages
@@ -206,11 +207,11 @@ export class AssignTeamService {
     if (mode === 'create' && existing) throw conflict('This booking already has a team. Open it to change it.')
     if (mode === 'update' && !existing) throw notFound('Team')
 
-    // SHARED_CATEGORIES_ENABLED: the studio's shared list (without Captain, which has its own row). Someone who is
+    // SHARED_CATEGORIES_ENABLED: the studio's shared list of roles (Captain included, for a second captain). Someone who is
     // already in this team with the same category keeps the name saved with it, even if the category was renamed or
     // deleted since: a saved team never changes by itself. Off: Assign team's own list, as before.
     const sharedOn = config().SHARED_CATEGORIES_ENABLED
-    const cats = new Map((await (sharedOn ? this.shared.memberCategories(studioId) : this.categories(studioId))).map((c) => [c.id, c.name]))
+    const cats = new Map((await (sharedOn ? this.shared.list(studioId) : this.categories(studioId))).map((c) => [c.id, c.name]))
     const before = new Map<string, BookingTeamMember>(sharedOn && existing ? existing.members.filter((m) => m.role === 'MEMBER').map((m) => [m.phone, m]) : [])
     const catName = (m: { categoryId: string; phone: string }) => {
       const prev = before.get(m.phone)
@@ -268,10 +269,10 @@ export class AssignTeamService {
 
     const made: BookingTeamMessage[] = []
     if (input.notify) {
-      const plan = planTeamMessages(prevPlan, next)
+      const plan = planTeamMessages(prevPlan, next, sharedOn)
       const [studio, words] = await Promise.all([this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }), this.templates(studioId)])
       const body = (k: TeamMessageKind) => words.find((w) => w.kind === k)!.body
-      const values = teamMessageValues({ customerName: b.customerName, customerPhone: b.phone, event: b.eventName, eventDate: toIso(b.eventDate), studio: studio.name, captain: next.captain, members: nextMembers })
+      const values = teamMessageValues({ customerName: b.customerName, customerPhone: b.phone, event: b.eventName, eventDate: toIso(b.eventDate), studio: studio.name, captain: next.captain, members: nextMembers, numbered: sharedOn })
       const out: { kind: TeamMessageKind; toName: string; phone: string; text: string }[] = []
       if (plan.customer) out.push({ kind: 'CUSTOMER', toName: b.customerName, phone: b.phone, text: renderTeamMessage('CUSTOMER', body('CUSTOMER'), values.customer) })
       if (plan.captain) out.push({ kind: 'CAPTAIN', toName: next.captain.name, phone: next.captain.phone, text: renderTeamMessage('CAPTAIN', body('CAPTAIN'), values.captain) })

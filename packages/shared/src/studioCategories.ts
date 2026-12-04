@@ -1,31 +1,81 @@
-// Shared categories (SHARED_CATEGORIES_ENABLED, off by default): one editable list of categories per
-// studio, used by Customer quotations (quick-add a description) and Assign team (a row per category).
-// Captain, Traditional photographer and Candid photographer are there from the start. Quotations and
-// teams store the category NAME as text when they are saved, so renaming or deleting a category later
-// never changes a saved record.
+// Shared categories (SHARED_CATEGORIES_ENABLED, off by default): one editable list per studio, used by
+// Customer quotations and Assign team. A category is a pair: the service sold ("Traditional photography",
+// shown in a quotation) and the role that does it ("Traditional photographer", shown in Assign team).
+// Captain is a role with no service. Quotations store the service NAME and teams the role NAME as text
+// when they are saved, so renaming or deleting a category later never changes a saved record.
 
 import { z } from 'zod'
 import { TEAM_CATEGORY_NAME_MAX, teamCategoryKey } from './assignTeam'
-import { requiredText } from './validators'
 
 export const STUDIO_CAPTAIN_CATEGORY = 'Captain'
-export const STUDIO_DEFAULT_CATEGORIES = ['Traditional photographer', 'Candid photographer'] as const
+/** The pairs every studio starts with. */
+export const STUDIO_DEFAULT_PAIRS = [
+  { serviceName: 'Traditional photography', roleName: 'Traditional photographer' },
+  { serviceName: 'Traditional videography', roleName: 'Traditional videographer' },
+  { serviceName: 'Candid photography', roleName: 'Candid photographer' },
+  { serviceName: 'Candid videography', roleName: 'Candid videographer' },
+] as const
 export const STUDIO_CATEGORY_NAME_MAX = TEAM_CATEGORY_NAME_MAX
 export const STUDIO_CATEGORIES_MAX = 40
 
 /** The key a name is unique by (per studio): trimmed, single spaces, lower case. */
 export const studioCategoryKey = teamCategoryKey
 
-/** A category name: trimmed with single spaces ("Drone   operator" is saved as "Drone operator"). */
-export const studioCategorySchema = z.object({ name: requiredText('Category', STUDIO_CATEGORY_NAME_MAX).transform((v) => v.replace(/\s+/g, ' ')) })
+const matchCase = (from: string, to: string) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)
+
+/** The role suggested for a new service: photography → photographer, videography → videographer, else "…er". */
+export function suggestRoleName(serviceName: string): string {
+  const s = serviceName.trim().replace(/\s+/g, ' ')
+  if (!s) return ''
+  const swapped = s.replace(/photography|videography/gi, (m) => matchCase(m, `${m.slice(0, -1).toLowerCase()}er`))
+  return (swapped === s ? `${s}er` : swapped).slice(0, STUDIO_CATEGORY_NAME_MAX)
+}
+
+/** The service a role made earlier belongs to ("… photographer" → "… photography"), or null. */
+export function serviceNameForRole(roleName: string): string | null {
+  const out = roleName.replace(/(photograph|videograph)er$/i, '$1y')
+  return out === roleName ? null : out
+}
+
+/** A name: trimmed with single spaces ("Drone   operator" is saved as "Drone operator"). */
+const nameField = (label: string) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v),
+    z.string({ error: `${label} is required` }).min(1, `${label} is required`).max(STUDIO_CATEGORY_NAME_MAX, `${label} is too long (at most ${STUDIO_CATEGORY_NAME_MAX} characters)`),
+  )
+
+/**
+ * New category. From a quotation: serviceName (and its role, suggested when left out). From Assign team:
+ * roleName only. `name` is the older spelling of roleName.
+ */
+export const studioCategorySchema = z
+  .object({
+    name: z.string().optional(),
+    roleName: z.string().optional(),
+    serviceName: z.string().nullish(),
+  })
+  .transform((v, ctx) => {
+    const service = v.serviceName?.trim() ? nameField('Service name').safeParse(v.serviceName) : null
+    const roleInput = v.roleName ?? v.name ?? (service?.success ? suggestRoleName(service.data) : '')
+    const role = nameField('Category').safeParse(roleInput)
+    if (service && !service.success) ctx.addIssue({ code: 'custom', path: ['serviceName'], message: service.error.issues[0].message })
+    if (!role.success) ctx.addIssue({ code: 'custom', path: ['name'], message: role.error.issues[0].message })
+    if (!role.success || (service && !service.success)) return z.NEVER
+    return { roleName: role.data, serviceName: service?.success ? service.data : null }
+  })
 export type StudioCategoryInput = z.input<typeof studioCategorySchema>
+export type StudioCategoryOutput = z.output<typeof studioCategorySchema>
 
 export interface StudioCategoryDto {
   id: string
+  /** Same as roleName (what Assign team shows). */
   name: string
-  /** Captain, Traditional photographer and Candid photographer start as defaults. */
+  roleName: string
+  /** What a quotation shows; null for a role that sells no service (Captain, roles added in Assign team). */
+  serviceName: string | null
   isDefault: boolean
-  /** The category behind Assign team's required Captain row: it can't be renamed or deleted. */
+  isRoleOnly: boolean
+  /** The required role: it can't be renamed or deleted. */
   isCaptain: boolean
 }
 
@@ -39,7 +89,12 @@ export const STUDIO_CATEGORY_MESSAGES = {
 /** What a saved quotation or team says about deleting: shown beside the Delete button. */
 export const STUDIO_CATEGORY_DELETE_NOTE = 'Quotations and teams you already saved keep this name.'
 
-/** Assign team's member rows for a category list: every category except Captain (that has its own row). */
+/** The services a quotation can pick: never a role-only category (so never Captain). */
+export function quotationServices<T extends { serviceName: string | null; isRoleOnly: boolean }>(categories: readonly T[]): (T & { serviceName: string })[] {
+  return categories.filter((c): c is T & { serviceName: string } => !c.isRoleOnly && Boolean(c.serviceName))
+}
+
+/** Assign team's pre-filled member rows: every category except Captain (that has its own row). */
 export function teamCategoryRows<T extends { id: string; isCaptain: boolean }>(categories: readonly T[], usedIds: ReadonlySet<string> = new Set()): T[] {
   return categories.filter((c) => !c.isCaptain && !usedIds.has(c.id))
 }

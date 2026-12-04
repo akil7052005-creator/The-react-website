@@ -1,7 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { studioCategorySchema } from '@weddyzone/shared'
-import { z } from 'zod'
+import { studioCategorySchema, type StudioCategoryOutput } from '@weddyzone/shared'
 import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
 import { assertSharedCategoriesOn, SharedCategoriesService } from './shared-categories.service'
@@ -23,16 +22,16 @@ export class StudioCategoriesController {
 
   @Post()
   @ApiZodBody(studioCategorySchema)
-  add(@StudioId() studioId: string, @Body(zod(studioCategorySchema)) body: z.output<typeof studioCategorySchema>) {
+  add(@StudioId() studioId: string, @Body(zod(studioCategorySchema)) body: StudioCategoryOutput) {
     assertSharedCategoriesOn()
-    return this.categories.add(studioId, body.name)
+    return this.categories.add(studioId, body)
   }
 
   @Patch(':id')
   @ApiZodBody(studioCategorySchema)
-  rename(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string, @Body(zod(studioCategorySchema)) body: z.output<typeof studioCategorySchema>) {
+  rename(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string, @Body(zod(studioCategorySchema)) body: StudioCategoryOutput) {
     assertSharedCategoriesOn()
-    return this.categories.rename(studioId, id, body.name)
+    return this.categories.rename(studioId, id, body)
   }
 
   @Delete(':id')

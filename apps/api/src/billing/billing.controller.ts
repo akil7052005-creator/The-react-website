@@ -29,6 +29,8 @@ import { InvoicesService } from './invoices.service'
 import { platformInvoiceDto } from '../subscriptions/invoice'
 import { SubscriptionsService } from './subscriptions.service'
 
+const invoiceSendSchema = z.object({ attached: z.boolean().optional() }).default({})
+
 @ApiTags('plans')
 @Controller()
 export class PlansController {
@@ -223,9 +225,15 @@ export class InvoicesController {
     return this.invoices.cancel(studioId, id)
   }
 
+  @Get(':id/send-preview')
+  sendPreview(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.invoices.sendPreview(studioId, id)
+  }
+
+  /** `attached`: the invoice PDF goes with the message, and the text says so. */
   @Post(':id/send')
   @HttpCode(200)
-  send(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string) {
-    return this.invoices.send(studioId, id)
+  send(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string, @Body(zod(invoiceSendSchema)) body: z.output<typeof invoiceSendSchema>) {
+    return this.invoices.send(studioId, id, body.attached)
   }
 }

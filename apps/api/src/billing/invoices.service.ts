@@ -19,7 +19,7 @@ import type { z } from 'zod'
 import { badRequest, conflict, notFound } from '../common/errors'
 import { nextSequence, paginate, skipTake, toDate, toIso } from '../common/util'
 import { clientRef, eventRef } from '../core/mappers'
-import { MessagingService } from '../core/messaging.service'
+import { MessagingService, type OutgoingMessage } from '../core/messaging.service'
 import { NotificationsService } from '../core/notifications.service'
 import { StudioMapper } from '../core/studio.mapper'
 import { PrismaService, type Tx } from '../prisma/prisma.service'
@@ -32,6 +32,8 @@ export function invoiceStatus(i: { status: InvoiceRow['status']; dueDate: Date }
   if (i.status === 'PENDING' && toIso(i.dueDate) < today) return 'OVERDUE'
   return i.status
 }
+
+export const INVOICE_ATTACHED_NOTE = 'Please check the attached invoice PDF.'
 
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
@@ -295,12 +297,14 @@ export class InvoicesService {
     return this.toDto(updated)
   }
 
-  async send(studioId: string, id: string) {
+  /** The WhatsApp text an invoice goes with; `attached` adds that the PDF is with it. */
+  private async outgoing(studioId: string, id: string, attached: boolean): Promise<OutgoingMessage> {
     const inv = await this.find(studioId, id)
     if (inv.status === 'CANCELLED') throw conflict('This invoice is cancelled')
     const dto = this.toDto(inv)
-    return this.messaging.send(studioId, {
+    return {
       templateKey: 'INVOICE_SEND',
+      ...(attached ? { note: INVOICE_ATTACHED_NOTE } : {}),
       toName: inv.client.name,
       toPhone: inv.client.phone,
       vars: {
@@ -311,6 +315,15 @@ export class InvoicesService {
         eventTitle: inv.event?.title ?? '',
       },
       ref: { type: 'invoice', id: inv.id },
-    })
+    }
+  }
+
+  /** The text before sending (a phone's share sheet needs it at once). Nothing is charged. */
+  async sendPreview(studioId: string, id: string) {
+    return this.messaging.preview(studioId, await this.outgoing(studioId, id, true))
+  }
+
+  async send(studioId: string, id: string, attached = false) {
+    return this.messaging.send(studioId, await this.outgoing(studioId, id, attached))
   }
 }

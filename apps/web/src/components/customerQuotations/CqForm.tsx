@@ -9,6 +9,7 @@ import {
   cqStoredDiscount,
   customerQuotationSchema,
   formatINR,
+  quotationServices,
   todayIST,
   type CqDefaultsDto,
   type CqIcon,
@@ -24,8 +25,8 @@ import { formatDate } from '../../utils/format'
 import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { SuggestField } from '../form/SuggestField'
 import { Modal } from '../Modal'
-import { CategoryChips } from '../categories/CategoryChips'
 import { useStudioCategories } from '../categories/categoriesApi'
+import { CategoryManager, NewServiceForm } from '../categories/ServiceCategories'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
 import { fetchPreview, generateCq, useCqDefaults, useCustomerSuggestions, useRefreshCq, type CustomerSuggestion } from './cqApi'
 
@@ -138,8 +139,13 @@ function Descriptions({ form }: { form: Form }) {
   const [dragging, setDragging] = useState<number | null>(null)
   const errors = form.formState.errors.descriptions as (FieldErrors & { message?: string; root?: { message?: string } }) | undefined
   const listError = errors?.message ?? errors?.root?.message
-  // SHARED_CATEGORIES_ENABLED: the studio's shared category list (also used by Assign team). Nothing while it is off.
+  // SHARED_CATEGORIES_ENABLED: each row picks a service from the studio's shared list (also used by Assign
+  // team). Nothing while it is off.
   const categories = useStudioCategories().data
+  const services = categories ? quotationServices(categories) : []
+  /** The row whose dropdown opened "add" or "edit or delete", shown under it. */
+  const [panel, setPanel] = useState<{ row: string; mode: 'add' | 'manage' } | null>(null)
+  const pickService = (i: number, name: string) => form.setValue(`descriptions.${i}.label` as const, name, { shouldDirty: true, shouldValidate: true })
   const onDrop = (e: DragEvent, to: number) => {
     e.preventDefault()
     if (dragging !== null && dragging !== to) move(dragging, to)
@@ -153,16 +159,6 @@ function Descriptions({ form }: { form: Form }) {
           *
         </span>
       </legend>
-      {categories && (
-        <CategoryChips
-          categories={categories}
-          idPrefix="cq"
-          addLabel="Add new category"
-          pickHint="Click a category to add it as a description. Shared with Assign team."
-          pickDisabled={fields.length >= CQ_DESCRIPTIONS_MAX}
-          onPick={(c) => append({ id: '', label: c.name, quantity: 1, icon: '' as unknown as CqIcon })}
-        />
-      )}
       <ol className="qt-row-list">
         {fields.map((f, i) => {
           const rowErr = (errors as Record<number, { label?: { message?: string }; quantity?: { message?: string } }> | undefined)?.[i]
@@ -178,7 +174,7 @@ function Descriptions({ form }: { form: Form }) {
               onDrop={(e) => onDrop(e, i)}
               onDragEnd={() => setDragging(null)}
             >
-              <div className="qt-row-main">
+              <div className={`qt-row-main${categories ? ' cq-cats' : ''}`}>
                 <span className="cq-handle" aria-hidden="true" title="Drag to reorder">
                   <i className="bi bi-grip-vertical" />
                 </span>
@@ -189,6 +185,30 @@ function Descriptions({ form }: { form: Form }) {
                   Description {i + 1}
                 </label>
                 <input id={`cq-d-${i}`} className="cq-desc" maxLength={120} placeholder="Description" aria-invalid={Boolean(rowErr?.label) || undefined} {...form.register(`descriptions.${i}.label` as const)} />
+                {categories && (
+                  <select
+                    className="cq-service"
+                    aria-label={`Category ${i + 1}`}
+                    // Always shows "Category": picking one writes its name into the box beside it.
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value === '__new') setPanel({ row: f.key, mode: 'add' })
+                      else if (e.target.value === '__manage') setPanel({ row: f.key, mode: 'manage' })
+                      else if (e.target.value) pickService(i, e.target.value)
+                    }}
+                  >
+                    <option value="" disabled hidden>
+                      Category
+                    </option>
+                    {services.map((s) => (
+                      <option key={s.id} value={s.serviceName}>
+                        {s.serviceName}
+                      </option>
+                    ))}
+                    <option value="__new">+ Add new category</option>
+                    <option value="__manage">Edit or delete categories…</option>
+                  </select>
+                )}
                 <label htmlFor={`cq-q-${i}`} className="sr-only">
                   Quantity {i + 1}
                 </label>
@@ -222,6 +242,17 @@ function Descriptions({ form }: { form: Form }) {
                   <i className="bi bi-exclamation-circle" /> {rowErr.label?.message ?? `Quantity: ${rowErr.quantity?.message}`}
                 </p>
               )}
+              {categories && panel?.row === f.key && panel.mode === 'add' && (
+                <NewServiceForm
+                  idPrefix={`cq-new-${i}`}
+                  onCancel={() => setPanel(null)}
+                  onSaved={(c) => {
+                    if (c.serviceName) pickService(i, c.serviceName)
+                    setPanel(null)
+                  }}
+                />
+              )}
+              {categories && panel?.row === f.key && panel.mode === 'manage' && <CategoryManager categories={categories} idPrefix="cq-cat" onClose={() => setPanel(null)} />}
             </li>
           )
         })}

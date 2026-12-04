@@ -1872,10 +1872,18 @@ model StudioCategory {
   /// CAPTAIN for the one category behind Assign team's required Captain row (never renamed or deleted); otherwise null.
   role      String?
   createdAt DateTime @default(now()) @map("created_at")
+  /// The service a quotation shows ("Traditional photography"); null for a role with no service.
+  serviceName String? @map("service_name")
+  /// Lower-cased service name: one category per service in a studio.
+  serviceKey  String? @map("service_key")
+  /// The role Assign team shows ("Traditional photographer"). Null only on rows not yet brought up to date.
+  roleName    String? @map("role_name")
+  isRoleOnly  Boolean? @map("is_role_only")
 
   studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
   @@unique([studioId, nameKey])
+  @@unique([studioId, serviceKey])
   @@map("studio_categories")
 }
 

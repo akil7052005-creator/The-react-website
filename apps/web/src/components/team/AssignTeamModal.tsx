@@ -1,12 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { isBlankTeamRow, TEAM_CATEGORY_NAME_MAX, TEAM_MEMBERS_MAX, TEAM_NAME_MAX, teamCategoryRows, type BookingDto, type BookingTeamDto, type StudioCategoryDto, type TeamCategoryDto, type TeamSaveResultDto } from '@weddyzone/shared'
+import { isBlankTeamRow, numberedCategories, TEAM_CATEGORY_NAME_MAX, TEAM_MEMBERS_MAX, TEAM_NAME_MAX, teamCategoryRows, type BookingDto, type BookingTeamDto, type StudioCategoryDto, type TeamCategoryDto, type TeamSaveResultDto } from '@weddyzone/shared'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { formatDate } from '../../utils/format'
-import { CategoryChips } from '../categories/CategoryChips'
-import { useSharedCategoriesLive, useStudioCategories } from '../categories/categoriesApi'
+import { useCategoryActions, useSharedCategoriesLive, useStudioCategories } from '../categories/categoriesApi'
 import { SubmitButton } from '../form/form'
 import { Modal } from '../Modal'
 import { CardSkeleton, ErrorState } from '../ui'
@@ -24,7 +23,7 @@ interface Person {
   /** Shared categories: a row made from a category. Skipped when nothing is typed in it. */
   prefilled?: boolean
   /** A member of the saved team: the category (and its name) the team was saved with. */
-  saved?: { categoryId: string; category: string | null }
+  saved?: { categoryId: string; category: string | null; phone: string }
 }
 
 const NEW_CATEGORY = '__new'
@@ -46,7 +45,7 @@ export function AssignTeamModal({ booking, assigned: assignedAtOpen, onClose }: 
   const ownCats = useTeamCategories(!shared)
   const sharedCats = useStudioCategories()
   const cats = shared ? sharedCats : ownCats
-  const list: StudioCategoryDto[] = shared ? (sharedCats.data ?? []) : (ownCats.data ?? []).map((c) => ({ ...c, isCaptain: false }))
+  const list: StudioCategoryDto[] = shared ? (sharedCats.data ?? []) : (ownCats.data ?? []).map((c) => ({ ...c, roleName: c.name, serviceName: null, isRoleOnly: true, isCaptain: false }))
   const title = `Assign team · ${booking.customerName} – ${booking.eventName}, ${formatDate(booking.eventDate)}`
   const [ready, setReady] = useState(false)
   const loading = (assigned && team.isPending) || cats.isPending
@@ -72,7 +71,7 @@ function TeamForm({
   booking: BookingDto
   title: string
   existing: BookingTeamDto | null
-  /** Captain (shared list only) is flagged; it has its own row, so it is never a member's category. */
+  /** Captain (shared list only) is flagged: it has its own row, so no member row is made for it up front. */
   categories: StudioCategoryDto[]
   shared: boolean
   onClose: () => void
@@ -85,15 +84,16 @@ function TeamForm({
   )
   const [members, setMembers] = useState<Person[]>(() => {
     const saved: Person[] = existing
-      ? existing.members.map((m) => ({ key: m.id, categoryId: m.categoryId ?? '', name: m.name, phone: display(m.phone), staffId: m.staffId, saveToStaff: false, saved: { categoryId: m.categoryId ?? '', category: m.category } }))
+      ? existing.members.map((m) => ({ key: m.id, categoryId: m.categoryId ?? '', name: m.name, phone: display(m.phone), staffId: m.staffId, saveToStaff: false, saved: { categoryId: m.categoryId ?? '', category: m.category, phone: m.phone } }))
       : []
     if (!shared) return saved
     // Shared categories: a blank row for each category nobody in the team has yet (Name and Phone empty).
     const used = new Set(saved.map((m) => m.categoryId))
     return [...saved, ...teamCategoryRows(categories, used).map((c) => ({ ...blank(c.id), prefilled: true }))]
   })
-  /** The categories a member can have (Captain has its own row). */
-  const memberCats = shared ? teamCategoryRows(categories) : categories
+  /** The categories a member can have (shared list: all of them, Captain too, for a second captain). */
+  const memberCats = categories
+  const categoryActions = useCategoryActions()
   const [notify, setNotify] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
@@ -116,11 +116,18 @@ function TeamForm({
   const onPhone = (p: Person, value: string): Person => ({ ...p, phone: value, staffId: p.staffId && digits(staffList.find((s) => s.id === p.staffId)?.phone ?? '') === digits(value) ? p.staffId : null })
   const setMember = (key: string, f: (p: Person) => Person) => setMembers((cur) => cur.map((m) => (m.key === key ? f(m) : m)))
 
+  // Shared categories: repeated categories are numbered in row order (display only; the saved name has no
+  // number). Rows that will be left out of the team aren't counted.
+  const categoryName = (m: Person) =>
+    m.saved?.category && m.categoryId === m.saved.categoryId && digits(m.phone) === digits(m.saved.phone) ? m.saved.category : (memberCats.find((c) => c.id === m.categoryId)?.name ?? null)
+  const numbered = shared ? numberedCategories(members.map((m) => (isBlankRow(m) ? null : categoryName(m)))) : []
+
   const addCategory = async () => {
     if (!newCat) return
     try {
-      const c = await api.post<TeamCategoryDto>('/team-categories', { name: newCat.name })
-      await qc.invalidateQueries({ queryKey: teamKeys.categories })
+      // Shared categories: a role only (no service), available in Customer quotations' manage list at once.
+      const c = shared ? await categoryActions.add({ roleName: newCat.name }) : await api.post<TeamCategoryDto>('/team-categories', { name: newCat.name })
+      if (!shared) await qc.invalidateQueries({ queryKey: teamKeys.categories })
       setMember(newCat.row, (m) => ({ ...m, categoryId: c.id }))
       setNewCat(null)
       toast.success(`Category “${c.name}” added`)
@@ -265,25 +272,6 @@ function TeamForm({
           {personRow(captain, 'captain', (f) => setCaptain((c) => f(c)), 'Captain')}
         </fieldset>
 
-        {shared && (
-          <CategoryChips
-            categories={categories}
-            idPrefix="tm"
-            addLabel="Add another category"
-            pickHint="Each category has a row below. Shared with Customer quotations."
-            onAdded={(c) => setMembers((cur) => [...cur, { ...blank(c.id), prefilled: true }])}
-            onRemoved={(c) =>
-              setMembers((cur) =>
-                cur
-                  // Blank rows of the deleted category go; a row someone typed in must pick another category,
-                  // unless the saved team already had it (then it keeps the category it was saved with).
-                  .filter((m) => !(m.categoryId === c.id && isBlankRow(m)))
-                  .map((m) => (m.categoryId === c.id && m.saved?.categoryId !== c.id ? { ...m, categoryId: '' } : m)),
-              )
-            }
-          />
-        )}
-
         {members.map((m, i) => {
           const at = `members.${i}`
           return (
@@ -307,14 +295,14 @@ function TeamForm({
                   <option value="">Choose…</option>
                   {memberCats.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      {m.categoryId === c.id && numbered[i] ? numbered[i] : c.name}
                     </option>
                   ))}
                   {/* A saved member whose category was deleted since: the team keeps it (and its saved name). */}
                   {shared && m.saved?.category && m.categoryId === m.saved.categoryId && !memberCats.some((c) => c.id === m.categoryId) && (
-                    <option value={m.categoryId}>{m.saved.category} (removed)</option>
+                    <option value={m.categoryId}>{numbered[i] ?? m.saved.category} (removed)</option>
                   )}
-                  {!shared && <option value={NEW_CATEGORY}>+ Add new category…</option>}
+                  <option value={NEW_CATEGORY}>+ Add new category…</option>
                 </select>
                 {errors[`${at}.categoryId`] && <p className="field-error">{errors[`${at}.categoryId`]}</p>}
               </div>
@@ -342,6 +330,12 @@ function TeamForm({
           <button type="button" className="btn btn-ghost tm-add" onClick={() => setMembers((cur) => [...cur, blank()])}>
             <i className="bi bi-plus-lg" aria-hidden="true" /> Add member
           </button>
+        )}
+
+        {shared && (errors['captain.name'] || errors['captain.phone']) && (
+          <p className="field-error" role="alert">
+            <i className="bi bi-exclamation-circle" aria-hidden="true" /> Add the Captain first: the Captain’s name and phone are needed before you can assign.
+          </p>
         )}
 
         <label className="rm-check">

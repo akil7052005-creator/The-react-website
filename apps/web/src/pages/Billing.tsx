@@ -8,12 +8,10 @@ import {
   StatusPill,
   Avatar,
   FeatureTooltip,
-  FeatureBar,
   EmptyState,
   ErrorState,
   TableSkeleton,
   Pagination,
-  type FeatureBarItem,
 } from '../components/ui'
 import { CreateInvoiceModal } from '../components/billing/CreateInvoiceModal'
 import { InvoiceDetailModal, RecordPaymentModal, useInvoiceActions } from '../components/billing/InvoiceDialogs'
@@ -27,25 +25,6 @@ const filters: { key: string; label: string; count: keyof InvoiceSummaryDto['cou
   { key: 'PENDING', label: 'Pending', count: 'pending' },
   { key: 'OVERDUE', label: 'Overdue', count: 'overdue' },
   { key: 'PAID', label: 'Paid', count: 'paid' },
-]
-
-const billingFeatures: FeatureBarItem[] = [
-  {
-    title: 'GST-Ready Invoices',
-    badge: 'SAC 9983',
-    icon: 'file-earmark-check',
-    summary: 'Automated 18% GST (9% CGST + 9% SGST or 18% IGST) calculations formatted for Indian tax compliance.',
-    highlights: ['Includes studio & client details', 'Automated sequential invoice numbers', 'Print-ready invoice layout'],
-    tip: 'Add your studio state in My Profile so the right GST split is applied.',
-  },
-  {
-    title: 'Milestone Tracking',
-    badge: 'Cash Flow',
-    icon: 'graph-up-arrow',
-    summary: 'Split an invoice into milestones such as booking advance, pre-shoot and final delivery, each with its own due date.',
-    highlights: ['Record full or partial payments by UPI, cash, card, bank transfer or cheque', 'Milestones are marked paid in order as payments come in', 'Balance due shown on every invoice'],
-    tip: 'Never release full-resolution unwatermarked photos before final payment.',
-  },
 ]
 
 function Billing() {
@@ -88,9 +67,6 @@ function Billing() {
           </FeatureTooltip>
         }
       />
-
-      {/* Feature Capabilities Ribbon */}
-      <FeatureBar items={billingFeatures} />
 
       <div className="grid grid-3">
         <StatCard
@@ -260,6 +236,7 @@ function Billing() {
       <CreateInvoiceModal open={url.create === '1'} onClose={() => setUrl({ create: '' })} />
       <InvoiceDetailModal id={url.invoice || null} onClose={() => setUrl({ invoice: '' })} onPay={setPaying} />
       <RecordPaymentModal invoice={paying} onClose={() => setPaying(null)} />
+      {actions.sendDialog}
     </div>
   )
 }

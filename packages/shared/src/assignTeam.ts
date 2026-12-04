@@ -92,6 +92,21 @@ export function teamListText(members: readonly TeamMemberPerson[]): string {
   return members.length ? members.map((m) => `${m.name} (${m.category})`).join(', ') : 'No other members'
 }
 
+/**
+ * Display numbers for repeated categories, in row order: ["A 1", "B", "A 2"]. A category used once has no
+ * number. null entries (no category, or a blank row) are left out of the count. Nothing is stored.
+ */
+export function numberedCategories(names: readonly (string | null)[]): (string | null)[] {
+  const total = new Map<string, number>()
+  for (const n of names) if (n) total.set(n, (total.get(n) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  return names.map((n) => {
+    if (!n || total.get(n)! < 2) return n
+    seen.set(n, (seen.get(n) ?? 0) + 1)
+    return `${n} ${seen.get(n)}`
+  })
+}
+
 /** The values for each message. */
 export function teamMessageValues(input: {
   customerName: string
@@ -101,7 +116,11 @@ export function teamMessageValues(input: {
   studio: string
   captain: TeamPerson
   members: readonly TeamMemberPerson[]
+  /** Shared categories: repeated categories are numbered, and the captain's list reads "Role 1: Name, Phone". */
+  numbered?: boolean
 }) {
+  const labels = input.numbered ? numberedCategories(input.members.map((m) => m.category)) : null
+  const list = labels && input.members.length ? input.members.map((m, i) => `${labels[i]}: ${m.name}, ${teamPhoneLabel(m.phone)}`).join('; ') : teamListText(input.members)
   const common = {
     event: input.event,
     event_date: formatReminderDate(input.eventDate),
@@ -111,8 +130,8 @@ export function teamMessageValues(input: {
   }
   return {
     customer: { ...common, name: input.customerName },
-    captain: { ...common, customer_name: input.customerName, customer_phone: teamPhoneLabel(input.customerPhone), team_list: teamListText(input.members) },
-    member: (m: TeamMemberPerson) => ({ ...common, customer_name: input.customerName, member_name: m.name, category: m.category }),
+    captain: { ...common, customer_name: input.customerName, customer_phone: teamPhoneLabel(input.customerPhone), team_list: list },
+    member: (m: TeamMemberPerson) => ({ ...common, customer_name: input.customerName, member_name: m.name, category: labels?.[input.members.indexOf(m)] ?? m.category }),
   }
 }
 
@@ -124,6 +143,8 @@ export function teamMessageValues(input: {
 export function planTeamMessages(
   prev: { captain: TeamPerson; members: readonly TeamMemberPerson[] } | null,
   next: { captain: TeamPerson; members: readonly TeamMemberPerson[] },
+  /** The captain's list shows phone numbers (numbered list), so a changed number also needs a new message. */
+  listHasPhones = false,
 ): { customer: boolean; captain: boolean; memberPhones: string[] } {
   if (!prev) return { customer: true, captain: true, memberPhones: next.members.map((m) => m.phone) }
   const captainChanged = prev.captain.phone !== next.captain.phone || prev.captain.name !== next.captain.name
@@ -131,7 +152,7 @@ export function planTeamMessages(
   const memberPhones = next.members.filter((m) => before.get(m.phone)?.category !== m.category).map((m) => m.phone)
   return {
     customer: captainChanged,
-    captain: captainChanged || teamListText(prev.members) !== teamListText(next.members),
+    captain: captainChanged || teamListText(prev.members) !== teamListText(next.members) || (listHasPhones && prev.members.map((m) => m.phone).join() !== next.members.map((m) => m.phone).join()),
     memberPhones,
   }
 }

@@ -17,6 +17,8 @@ export interface OutgoingMessage {
   toPhone: string
   vars: Record<string, string | number>
   ref?: { type: string; id: string }
+  /** A line added under the template's text (e.g. that a file is attached). */
+  note?: string
 }
 
 /**
@@ -34,6 +36,10 @@ export abstract class MessagingService {
 export function render(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => (vars[key] !== undefined ? String(vars[key]) : ''))
 }
+
+const withNote = (body: string, note?: string) => (note ? `${body}
+
+${note}` : body)
 
 export function waLink(phone: string, text: string): string {
   const digits = phone.replace(/\D/g, '')
@@ -76,7 +82,7 @@ export class WaMeMessagingService extends MessagingService {
       this.template(msg.templateKey),
       this.prisma.studio.findUniqueOrThrow({ where: { id: studioId } }),
     ])
-    const body = render(t.body, { studioName: studio.name, clientName: msg.toName, ...msg.vars })
+    const body = withNote(render(t.body, { studioName: studio.name, clientName: msg.toName, ...msg.vars }), msg.note)
     return {
       studioName: studio.name,
       toName: msg.toName,
@@ -91,7 +97,7 @@ export class WaMeMessagingService extends MessagingService {
     const t = await this.template(msg.templateKey)
     return this.prisma.$transaction(async (tx) => {
       const studio = await tx.studio.findUniqueOrThrow({ where: { id: studioId } })
-      const body = render(t.body, { studioName: studio.name, clientName: msg.toName, ...msg.vars })
+      const body = withNote(render(t.body, { studioName: studio.name, clientName: msg.toName, ...msg.vars }), msg.note)
       const link = waLink(msg.toPhone, body)
       const message = await tx.whatsAppMessage.create({
         data: {
