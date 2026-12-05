@@ -94,6 +94,8 @@ export class FacePublicService {
       coverUrl: e.coverKey ? `/api/v1/public/face/${code}/cover?v=${e.updatedAt.getTime()}` : null,
       retentionDays: e.retentionDays,
       consentText: consentText(e.retentionDays),
+      // People page: the guest's phone checks the photo is clear before it is sent.
+      ...(facePeopleOn() ? { photoCheck: true } : {}),
     }
   }
 
@@ -130,7 +132,7 @@ export class FacePublicService {
   }
 
   /** One registration per phone per event: registering again replaces the selfie. */
-  async register(code: string, b: FaceRegister, file: Express.Multer.File | undefined, ip: string): Promise<FaceRegisterResultDto> {
+  async register(code: string, b: FaceRegister, file: Express.Multer.File | undefined, ip: string, file2?: Express.Multer.File): Promise<FaceRegisterResultDto> {
     const e = await this.byCode(code)
     const state = await this.state(e)
     if (state !== 'open') throw closedFor(state)
@@ -142,13 +144,17 @@ export class FacePublicService {
     if (fromIp >= PER_IP_HOUR || fromDevice >= PER_DEVICE_HOUR) throw new AppError(HttpStatus.TOO_MANY_REQUESTS, ERROR_CODES.RATE_LIMITED, 'Too many registrations from here. Please try again in a while.')
 
     const jpeg = await this.checkSelfie(file)
+    // The second photo is only used by the People page.
+    const jpeg2 = file2 && facePeopleOn() ? await this.checkSelfie(file2) : null
     const selfieKey = await this.storage.save(jpeg, 'jpg', 'image/jpeg')
+    const second = jpeg2 ? { selfie2Key: await this.storage.save(jpeg2, 'jpg', 'image/jpeg'), selfie2Mime: 'image/jpeg' } : { selfie2Key: null, selfie2Mime: null }
     const deleteToken = newToken()
     const consent = { consentText: consentText(e.retentionDays), consentAt: new Date(), consentIp: ip }
     const existing = await this.prisma.faceGuest.findUnique({ where: { faceEventId_phone: { faceEventId: e.id, phone: b.phone } } })
     let guestId: string
     if (existing) {
       await this.storage.remove(existing.selfieKey).catch(() => undefined)
+      if (existing.selfie2Key) await this.storage.remove(existing.selfie2Key).catch(() => undefined)
       const reset = existing.status === 'WAITING' || existing.status === 'MATCHED'
       await this.prisma.$transaction([
         ...(reset ? [this.prisma.faceMatch.deleteMany({ where: { faceGuestId: existing.id, source: 'ai', removed: false } })] : []),
@@ -156,14 +162,14 @@ export class FacePublicService {
         ...(reset ? [this.prisma.facePerson.updateMany({ where: { faceGuestId: existing.id, noAuto: false }, data: { faceGuestId: null } })] : []),
         this.prisma.faceGuest.update({
           where: { id: existing.id },
-          data: { name: b.name, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', deviceId: b.deviceId, deleteTokenHash: hashToken(deleteToken), ...consent, ...(reset ? { status: 'WAITING' } : {}) },
+          data: { name: b.name, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', ...second, deviceId: b.deviceId, deleteTokenHash: hashToken(deleteToken), ...consent, ...(reset ? { status: 'WAITING' } : {}) },
         }),
       ])
       guestId = existing.id
     } else {
       guestId = (
         await this.prisma.faceGuest.create({
-          data: { faceEventId: e.id, name: b.name, phone: b.phone, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', deviceId: b.deviceId, galleryToken: newToken(), deleteTokenHash: hashToken(deleteToken), ...consent },
+          data: { faceEventId: e.id, name: b.name, phone: b.phone, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', ...second, deviceId: b.deviceId, galleryToken: newToken(), deleteTokenHash: hashToken(deleteToken), ...consent },
         })
       ).id
     }
@@ -182,6 +188,7 @@ export class FacePublicService {
     const g = await this.prisma.faceGuest.findFirst({ where: { faceEventId: e.id, deleteTokenHash: hashToken(deleteToken) } })
     if (!g) throw notFound('Registration')
     await this.storage.remove(g.selfieKey).catch(() => undefined)
+    if (g.selfie2Key) await this.storage.remove(g.selfie2Key).catch(() => undefined)
     await this.prisma.facePerson.deleteMany({ where: { faceGuestId: g.id } })
     await this.prisma.faceGuest.delete({ where: { id: g.id } })
     this.log.log(`guest ${g.id} deleted their data`)
@@ -205,7 +212,7 @@ export class FacePublicService {
 
   /** The guest's reviewed photos (not removed, still in the project). */
   private async galleryPhotos(g: Awaited<ReturnType<FacePublicService['galleryGuest']>>) {
-    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }] })
+    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }] })
     const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: g.event.projectId, deletedAt: null, file: { mimeType: { startsWith: 'image/' } } }, include: { file: true, thumb: true } })
     const byId = new Map(photos.map((p) => [p.id, p]))
     return matches.filter((m) => byId.has(m.photoId)).map((m) => ({ matchId: m.id, photo: byId.get(m.photoId)! }))
@@ -283,6 +290,7 @@ export class FacePublicService {
       return any
     })
     await this.storage.remove(g.selfieKey).catch(() => undefined)
+    if (g.selfie2Key) await this.storage.remove(g.selfie2Key).catch(() => undefined)
     await this.prisma.faceGuest.delete({ where: { id: g.id } })
     this.log.log(`guest ${g.id} deleted their data (gallery)`)
   }

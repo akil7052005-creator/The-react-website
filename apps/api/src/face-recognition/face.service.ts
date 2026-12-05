@@ -104,7 +104,7 @@ export class FaceService {
       this.prisma.faceEvent.count({ where }),
       this.prisma.faceGuest.count({ where: { event: where } }),
       facePeopleOn() ? this.prisma.facePeoplePhoto.count({ where: { event: where } }) : this.prisma.facePhoto.count({ where: { event: where, scannedAt: { not: null } } }),
-      this.prisma.faceMatch.count({ where: { removed: false, guest: { status: 'SENT', event: where } } }),
+      this.prisma.faceMatch.count({ where: { removed: false, doubtful: false, guest: { status: 'SENT', event: where } } }),
     ])
     return { events, guests, scanned, delivered, available: reason === null, unavailableReason: reason }
   }
@@ -295,8 +295,8 @@ export class FaceService {
   /** Deletes the collection, selfies, guests, face records and cover of an event (retention end or delete). */
   async purge(e: Pick<FaceEvent, 'id' | 'collectionId' | 'coverKey'>) {
     await this.provider.deleteCollection(e.collectionId).catch((err: Error) => this.log.warn(`collection delete failed for ${e.id}: ${err.message}`))
-    const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { selfieKey: true } })
-    for (const g of guests) await this.storage.remove(g.selfieKey).catch(() => undefined)
+    const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { selfieKey: true, selfie2Key: true } })
+    for (const g of guests) for (const key of [g.selfieKey, g.selfie2Key]) if (key) await this.storage.remove(key).catch(() => undefined)
     if (e.coverKey) await this.storage.remove(e.coverKey).catch(() => undefined)
     await this.prisma.$transaction([
       this.prisma.faceGuest.deleteMany({ where: { faceEventId: e.id } }),
@@ -329,7 +329,7 @@ export class FaceService {
     const rows = await this.prisma.$queryRaw<{ guest: string; n: number }[]>`
       SELECT m.face_guest_id AS guest, COUNT(*)::int AS n FROM face_matches m
       JOIN photos p ON p.id = m.photo_id AND p.deleted_at IS NULL AND p.selection_id = ${projectId}::uuid
-      WHERE m.removed = false AND m.face_guest_id = ANY(${guestIds}::uuid[])
+      WHERE m.removed = false AND m.doubtful = false AND m.face_guest_id = ANY(${guestIds}::uuid[])
       GROUP BY m.face_guest_id`
     return new Map(rows.map((r) => [r.guest, r.n]))
   }
@@ -353,7 +353,7 @@ export class FaceService {
     )
     const unclear = new Set<string>()
     if (facePeopleOn()) {
-      const read = await this.prisma.faceGuestFace.findMany({ where: { faceGuestId: { in: rows.map((r) => r.id) }, descriptor: null }, select: { faceGuestId: true, selfieKey: true } })
+      const read = await this.prisma.faceGuestFace.findMany({ where: { faceGuestId: { in: rows.map((r) => r.id) }, descriptor: null, descriptor2: null }, select: { faceGuestId: true, selfieKey: true } })
       for (const f of read) if (rows.some((r) => r.id === f.faceGuestId && r.selfieKey === f.selfieKey)) unclear.add(f.faceGuestId)
     }
     return rows.map((g) => ({ ...this.guestDto({ ...g, _count: { matches: counts.get(g.id) ?? 0 } }, e.projectId), ...(unclear.has(g.id) ? { selfieUnclear: true } : {}) }))
@@ -366,15 +366,16 @@ export class FaceService {
     return { e, g }
   }
 
-  async selfie(studioId: string, projectId: string, guestId: string) {
+  async selfie(studioId: string, projectId: string, guestId: string, second = false) {
     assertFaceOn()
     const { g } = await this.guest(studioId, projectId, guestId)
-    return this.readKey(g.selfieKey)
+    return this.readKey(second ? g.selfie2Key : g.selfieKey)
   }
 
   /** "Delete guest" (studio) and "Delete my data" (guest): selfie, matches, gallery link, the guest. */
-  async deleteGuestData(g: Pick<FaceGuest, 'id' | 'selfieKey'>, by: string) {
+  async deleteGuestData(g: Pick<FaceGuest, 'id' | 'selfieKey' | 'selfie2Key'>, by: string) {
     await this.storage.remove(g.selfieKey).catch(() => undefined)
+    if (g.selfie2Key) await this.storage.remove(g.selfie2Key).catch(() => undefined)
     await this.prisma.facePerson.deleteMany({ where: { faceGuestId: g.id } })
     await this.prisma.faceGuest.delete({ where: { id: g.id } })
     this.log.log(`guest ${g.id} deleted (${by})`)
@@ -391,7 +392,7 @@ export class FaceService {
   async review(studioId: string, projectId: string, guestId: string): Promise<FaceReviewDto> {
     await assertFaceAllowed(this.prisma, studioId)
     const { e, g } = await this.guest(studioId, projectId, guestId)
-    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }] })
+    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }] })
     const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: e.projectId, deletedAt: null }, select: { id: true, fileId: true, thumbFileId: true } })
     const byId = new Map(photos.map((p) => [p.id, p]))
     const live = matches.filter((m) => byId.has(m.photoId))
@@ -420,7 +421,7 @@ export class FaceService {
   private async afterReviewChange(g: FaceGuest) {
     // A change after review needs a new review; a sent guest stays Sent.
     if (g.status === 'SENT') return
-    const n = await this.prisma.faceMatch.count({ where: { faceGuestId: g.id, removed: false } })
+    const n = await this.prisma.faceMatch.count({ where: { faceGuestId: g.id, removed: false, doubtful: false } })
     await this.prisma.faceGuest.update({ where: { id: g.id }, data: { status: n ? 'MATCHED' : 'WAITING' } })
   }
 
@@ -442,7 +443,7 @@ export class FaceService {
       await this.prisma.faceMatch.upsert({
         where: { faceGuestId_photoId: { faceGuestId: g.id, photoId: p.id } },
         create: { faceGuestId: g.id, photoId: p.id, source: 'manual' },
-        update: { removed: false },
+        update: { removed: false, doubtful: false },
       })
     }
     await this.afterReviewChange(g)

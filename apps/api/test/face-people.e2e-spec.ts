@@ -7,8 +7,8 @@ import { FaceJobsService } from '../src/face-recognition/face-jobs.service'
 import { restoreFaceFlag } from './face-flag'
 import { createTestApp, resetDb, signup, type SignedUp } from './helpers'
 
-// The People page (FACE_PEOPLE_ENABLED): the browser's face data is grouped, named from selfies,
-// corrected, and the guest's gallery follows. No face model runs here: faces are given as numbers.
+// The People page (FACE_PEOPLE_ENABLED): only guests who registered are recognised. Their photos are
+// "sure" or "doubtful"; nothing is kept for anyone else. No face model runs here: faces are given as numbers.
 
 /** A "face": 128 numbers, all zero but one. Two different spots are about 0.85 apart. */
 const face = (spot: number, nudge = 0) => {
@@ -18,8 +18,11 @@ const face = (spot: number, nudge = 0) => {
   return out.toString('base64')
 }
 const PRIYA = face(1)
-const PRIYA_AGAIN = face(1, 0.2)
+/** Her second photo: a different look. */
+const PRIYA_SIDE = face(5)
 const ARUN = face(2)
+const MEENA = face(9)
+const STRANGER = face(20)
 const box = [0.2, 0.2, 0.3, 0.4]
 
 describe('Face Recognition: People page', () => {
@@ -29,15 +32,25 @@ describe('Face Recognition: People page', () => {
   let B: SignedUp
   let project: { id: string }
   let code: string
-  let photos: string[] = []
+  const photos: string[] = []
+  const ids: Record<string, string> = {}
   const pub = () => request(app.getHttpServer())
   const fr = (path = '') => `/api/v1/face-recognition/${project.id}${path}`
   const people = async () => (await A.agent.get(fr('/people')).expect(200)).body
-  const add = (i: number, faces: string[]) => A.agent.post(fr('/people/photo')).send({ photoId: photos[i], aspect: 1.33, faces: faces.map((descriptor) => ({ box, descriptor })) })
-  const guests = async () => (await A.agent.get(fr('/guests')).expect(200)).body
-  const matches = async (guestId: string) => (await A.agent.get(fr(`/guests/${guestId}/review`)).expect(200)).body.matches.map((m: { photoId: string }) => m.photoId).sort()
-  const named = async (name: string) => (await people()).people.find((p: { guestName: string | null; name: string }) => p.guestName === name || p.name === name)
-  let guestId: string
+  const summary = async () => (await people()).guests.map((g: { number: number; name: string; photos: number; doubtful: number }) => [g.number, g.name, g.photos, g.doubtful])
+  const add = (i: number, faces: (string | { descriptor: string; low: boolean })[]) =>
+    A.agent.post(fr('/people/photo')).send({ photoId: photos[i], aspect: 1.33, faces: faces.map((f) => ({ box, ...(typeof f === 'string' ? { descriptor: f } : f) })) })
+  const detail = async (name: string) => (await A.agent.get(fr(`/people/${ids[name]}`)).expect(200)).body.photos.map((p: { photoId: string; doubtful: boolean }) => [photos.indexOf(p.photoId), p.doubtful])
+  const reviewPhotos = async (name: string) => (await A.agent.get(fr(`/guests/${ids[name]}/review`)).expect(200)).body.matches.map((m: { photoId: string }) => photos.indexOf(m.photoId)).sort()
+  const picture = (r: number) => sharp({ create: { width: 400, height: 400, channels: 3, background: { r, g: 150, b: 120 } } }).jpeg().toBuffer()
+
+  /** A guest registers with one or two photos (no FACE_AWS keys are set: Amazon must not be called). */
+  async function register(name: string, phone: string, two = false) {
+    const r = pub().post(`/api/v1/public/face/${code}/register`).field('name', name).field('phone', phone).field('consent', 'true').field('deviceId', `device-${name.toLowerCase()}-aaaaaaaaaaaa`).attach('selfie', await picture(200), 'me.jpg')
+    if (two) r.attach('selfie2', await picture(100), 'me2.jpg')
+    await r.expect(201)
+    ids[name] = (await prisma.faceGuest.findFirstOrThrow({ where: { name } })).id
+  }
 
   beforeAll(async () => {
     ;({ app, prisma } = await createTestApp())
@@ -60,89 +73,138 @@ describe('Face Recognition: People page', () => {
     await app?.close()
   })
 
-  it('is listed in /auth/me; a guest registers without Amazon', async () => {
+  it('guests register with one or two photos, and are numbered in that order', async () => {
     expect((await A.agent.get('/api/v1/auth/me').expect(200)).body.features).toMatchObject({ faceRecognitionLive: true, facePeople: true })
-    const selfie = await sharp({ create: { width: 400, height: 400, channels: 3, background: { r: 200, g: 150, b: 120 } } }).jpeg().toBuffer()
-    // No FACE_AWS keys are set: registering must not call Amazon.
-    await pub().post(`/api/v1/public/face/${code}/register`).field('name', 'Priya').field('phone', '98400 11111').field('consent', 'true').field('deviceId', 'device-aaaaaaaaaaaaaaaa').attach('selfie', selfie, 'me.jpg').expect(201)
-    guestId = (await guests())[0].id
+    expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.photoCheck).toBe(true)
+    await register('Priya', '98400 11111', true)
+    await register('Arun', '98400 22222')
     const list = await people()
-    expect(list).toMatchObject({ scanned: 0, noFace: 0, people: [] })
-    expect(list.pending).toHaveLength(4)
-    expect(list.selfies).toEqual([{ guestId, url: fr(`/guests/${guestId}/selfie`) }])
-  })
-
-  it('groups faces that look alike, once per photo', async () => {
-    await add(0, [PRIYA, ARUN]).expect(200)
-    await add(1, [PRIYA_AGAIN]).expect(200)
-    await add(2, []).expect(200)
-    await add(1, [ARUN]).expect(200) // already read: ignored
-    const list = await people()
-    expect(list).toMatchObject({ scanned: 3, noFace: 1 })
-    expect(list.pending.map((p: { photoId: string }) => p.photoId)).toEqual([photos[3]])
-    expect(list.people.map((p: { number: number; photos: number }) => [p.number, p.photos])).toEqual([
-      [1, 2],
-      [2, 1],
+    expect(await summary()).toEqual([
+      [1, 'Priya', 0, 0],
+      [2, 'Arun', 0, 0],
     ])
-    expect((await A.agent.get(fr()).expect(200)).body.stats).toMatchObject({ scanned: 3, faces: 3 })
+    expect(list.pending).toHaveLength(4)
+    expect(list.selfies).toEqual([
+      { guestId: ids.Priya, url: fr(`/guests/${ids.Priya}/selfie`), url2: fr(`/guests/${ids.Priya}/selfie2`) },
+      { guestId: ids.Arun, url: fr(`/guests/${ids.Arun}/selfie`), url2: null },
+    ])
+    await A.agent.get(fr(`/guests/${ids.Priya}/selfie2`)).expect(200).expect('Content-Type', /image\/jpeg/)
+    await A.agent.get(fr(`/guests/${ids.Arun}/selfie2`)).expect(404)
+    // Before any guest's photo has been read, nothing is recorded: the photo stays to be read.
+    await add(0, [PRIYA]).expect(200)
+    expect((await people()).pending).toHaveLength(4)
   })
 
-  it('a selfie names the right group and fills the gallery list; later photos follow', async () => {
-    await A.agent.post(fr('/people/selfie')).send({ guestId, descriptor: PRIYA }).expect(200)
+  it('only registered guests are recognised: sure, doubtful, and nothing about anyone else', async () => {
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Priya, descriptor: PRIYA, descriptor2: PRIYA_SIDE }).expect(200)
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Arun, descriptor: ARUN }).expect(200)
     expect((await people()).selfies).toEqual([])
-    expect(await named('Priya')).toMatchObject({ number: 1, photos: 2, guestStatus: 'MATCHED' })
-    expect(await matches(guestId)).toEqual([photos[0], photos[1]].sort())
-    await add(3, [PRIYA]).expect(200)
-    expect(await matches(guestId)).toEqual([photos[0], photos[1], photos[3]].sort())
+    await add(0, [PRIYA, ARUN, STRANGER]).expect(200)
+    await add(1, [face(1, 0.53)]).expect(200) // only just like Priya
+    await add(2, [STRANGER]).expect(200)
+    await add(3, [face(5, 0.1)]).expect(200) // like her second photo
+    expect(await summary()).toEqual([
+      [1, 'Priya', 2, 1],
+      [2, 'Arun', 1, 0],
+    ])
+    expect(await detail('Priya')).toEqual([
+      [0, false],
+      [1, true],
+      [3, false],
+    ])
+    expect(await people()).toMatchObject({ scanned: 4, pending: [] })
+    expect(await prisma.faceMatch.count()).toBe(4)
+    expect(await Promise.all([prisma.facePerson.count(), prisma.facePersonFace.count()])).toEqual([0, 0])
+    expect((await A.agent.get(fr()).expect(200)).body.stats).toMatchObject({ scanned: 4 })
+    // Doubtful photos are not the guest's yet.
+    expect(await reviewPhotos('Priya')).toEqual([0, 3])
+    expect((await people()).guests[0].status).toBe('MATCHED')
   })
 
-  it('"Not this person" moves the face to its own group and out of the gallery; merge puts it back', async () => {
-    const priya = await named('Priya')
-    const after = (await A.agent.delete(fr(`/people/${priya.id}/photos/${photos[3]}`)).expect(200)).body
-    expect(after.person.photos).toBe(2)
-    expect(await matches(guestId)).toEqual([photos[0], photos[1]].sort())
-    // The split group is not named again from the selfie.
-    await A.agent.post(fr('/people/link')).expect(200)
-    const split = (await people()).people.find((p: { number: number }) => p.number === 3)
-    expect(split.guestId).toBeNull()
-    await A.agent.post(fr(`/people/${priya.id}/merge`)).send({ fromId: split.id }).expect(200)
-    expect(await matches(guestId)).toEqual([photos[0], photos[1], photos[3]].sort())
-    expect((await people()).people).toHaveLength(2)
+  it('a tiny or blurry face is never sure', async () => {
+    await register('Kala', '98400 44444')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Kala, descriptor: face(30) }).expect(200)
+    await add(2, [{ descriptor: face(30), low: true }]).expect(200)
+    expect(await detail('Kala')).toEqual([[2, true]])
+    await A.agent.delete(fr(`/guests/${ids.Kala}`)).expect(204)
   })
 
-  it('a name stays on its person; the studio can unlink a wrong guest for good', async () => {
-    const arun = (await people()).people.find((p: { number: number }) => p.number === 2)
-    await A.agent.put(fr(`/people/${arun.id}`)).send({ name: ' Arun ' }).expect(200)
-    expect((await named('Arun')).number).toBe(2)
-    const priya = await named('Priya')
-    await A.agent.put(fr(`/people/${priya.id}`)).send({ guestId: null }).expect(200)
-    await A.agent.post(fr('/people/link')).expect(200)
-    expect(await named('Priya')).toBeUndefined()
-    expect(await matches(guestId)).toEqual([])
-    await A.agent.put(fr(`/people/${priya.id}`)).send({ guestId }).expect(200)
-    expect(await matches(guestId)).toHaveLength(3)
+  it('a newcomer who is clearly that face takes it out of the earlier guest’s "please check"', async () => {
+    await register('Sam', '98400 55555')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Sam, descriptor: face(40) }).expect(200)
+    await add(2, [face(40, 0.53)]).expect(200)
+    expect(await detail('Sam')).toEqual([[2, true]])
+    await register('Tom', '98400 66666')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Tom, descriptor: face(40, 0.53) }).expect(200)
+    await add(2, [face(40, 0.53)]).expect(200)
+    expect(await detail('Tom')).toEqual([[2, false]])
+    expect(await detail('Sam')).toEqual([])
+    await A.agent.delete(fr(`/guests/${ids.Sam}`)).expect(204)
+    await A.agent.delete(fr(`/guests/${ids.Tom}`)).expect(204)
   })
 
-  it('send works as before after review; the ZIP downloads', async () => {
-    await A.agent.post(fr(`/guests/${guestId}/send`)).send({}).expect(409)
-    await A.agent.post(fr(`/guests/${guestId}/reviewed`)).expect(200)
-    const sent = (await A.agent.post(fr(`/guests/${guestId}/send`)).send({}).expect(200)).body
+  it('"Yes" makes a doubtful photo theirs; "Not this person" keeps a photo off for good', async () => {
+    await A.agent.post(fr(`/people/${ids.Priya}/confirm`)).send({ photoIds: [photos[1]] }).expect(200)
+    expect(await reviewPhotos('Priya')).toEqual([0, 1, 3])
+    const after = (await A.agent.delete(fr(`/people/${ids.Priya}/photos/${photos[3]}`)).expect(200)).body
+    expect(after.guest).toMatchObject({ photos: 2, doubtful: 0 })
+    await add(3, [face(5, 0.1)]).expect(200)
+    expect(await reviewPhotos('Priya')).toEqual([0, 1])
+    await A.agent.delete(fr(`/people/${ids.Priya}/photos/${photos[3]}`)).expect(404)
+  })
+
+  it('a guest who registers later has the photos read again, for them only', async () => {
+    await register('Meena', '98400 33333')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Meena, descriptor: MEENA }).expect(200)
+    expect((await people()).pending).toHaveLength(4)
+    await add(2, [MEENA, STRANGER]).expect(200)
+    await add(3, [face(5, 0.1)]).expect(200)
+    await add(0, [PRIYA, ARUN]).expect(200)
+    await add(1, [face(1, 0.53)]).expect(200)
+    expect((await people()).pending).toEqual([])
+    expect(await summary()).toEqual([
+      [1, 'Priya', 2, 0],
+      [2, 'Arun', 1, 0],
+      [3, 'Meena', 1, 0],
+    ])
+  })
+
+  it('lists each guest’s originals; sends the gallery with sure photos only; the ZIP downloads', async () => {
+    const originals = (await A.agent.get(fr('/people/originals')).expect(200)).body
+    expect(originals.event).toBe('Wedding')
+    expect(originals.guests.map((g: { number: number; name: string; photos: { originalName: string }[] }) => [g.number, g.name, g.photos.map((p) => p.originalName)])).toEqual([
+      [1, 'Priya', ['P0.png', 'P1.png']],
+      [2, 'Arun', ['P0.png']],
+      [3, 'Meena', ['P2.png']],
+    ])
+    await A.agent.post(fr(`/guests/${ids.Priya}/send`)).send({}).expect(409)
+    await A.agent.post(fr(`/guests/${ids.Priya}/reviewed`)).expect(200)
+    const sent = (await A.agent.post(fr(`/guests/${ids.Priya}/send`)).send({}).expect(200)).body
     expect(sent.link).toContain('wa.me/919840011111')
-    const priya = await named('Priya')
-    const zip = await A.agent.get(fr(`/people/${priya.id}/zip`)).buffer(true).parse((res, cb) => {
-      const chunks: Buffer[] = []
-      res.on('data', (c: Buffer) => chunks.push(c))
-      res.on('end', () => cb(null, Buffer.concat(chunks)))
-    }).expect(200)
+    const token = (await prisma.faceGuest.findUniqueOrThrow({ where: { id: ids.Priya } })).galleryToken
+    expect((await pub().get(`/api/v1/public/face-gallery/${token}`).expect(200)).body.photos).toHaveLength(2)
+    const zip = await A.agent
+      .get(fr(`/people/${ids.Priya}/zip`))
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = []
+        res.on('data', (c: Buffer) => chunks.push(c))
+        res.on('end', () => cb(null, Buffer.concat(chunks)))
+      })
+      .expect(200)
     expect((zip.body as Buffer).subarray(0, 2).toString()).toBe('PK')
   })
 
-  it('another studio sees nothing; bad face data is refused', async () => {
-    const priya = await named('Priya')
+  it('another studio sees nothing; bad data is refused; folders must be this event’s', async () => {
     await B.agent.get(fr('/people')).expect(404)
-    await B.agent.get(fr(`/people/${priya.id}`)).expect(404)
-    await B.agent.get(fr(`/people/${priya.id}/zip`)).expect(404)
+    await B.agent.get(fr(`/people/${ids.Priya}`)).expect(404)
+    await B.agent.get(fr('/people/originals')).expect(404)
+    await B.agent.get(fr(`/people/${ids.Priya}/zip`)).expect(404)
     await A.agent.post(fr('/people/photo')).send({ photoId: photos[0], aspect: 1, faces: [{ box, descriptor: 'AAAA' }] }).expect(400)
+    await A.agent.post(fr('/people/folders')).send({ folderIds: ['3b241101-e2bb-4255-8caf-4136c566a962'] }).expect(400)
+    const extra = (await A.agent.post(`/api/v1/selections/${project.id}/folders`).send({ name: 'Reception' }).expect(201)).body
+    await A.agent.post(fr('/people/folders')).send({ folderIds: [extra.id] }).expect(200)
+    expect((await A.agent.get(fr()).expect(200)).body.setup.scanFolderIds).toContain(extra.id)
   })
 
   it('Amazon scanning is not run', async () => {
@@ -150,18 +212,20 @@ describe('Face Recognition: People page', () => {
     expect(await app.get(FaceJobsService).cleanup()).toEqual({ photos: 0, matches: 0 })
   })
 
-  it('a deleted photo leaves the groups; deleting the guest deletes their face group', async () => {
+  it('a deleted photo leaves its guests; deleting a guest closes the numbering up', async () => {
     await A.agent.delete(`/api/v1/selections/${project.id}/photos/${photos[1]}`).expect(200)
     await app.get(FaceJobsService).cleanup()
-    expect((await named('Priya')).photos).toBe(2)
-    expect((await people()).scanned).toBe(3)
-    await A.agent.delete(fr(`/guests/${guestId}`)).expect(204)
-    expect((await people()).people.map((p: { number: number }) => p.number)).toEqual([2])
-    expect(await prisma.faceGuestFace.count()).toBe(0)
+    expect((await summary())[0]).toEqual([1, 'Priya', 1, 0])
+    await A.agent.delete(fr(`/guests/${ids.Priya}`)).expect(204)
+    expect(await summary()).toEqual([
+      [1, 'Arun', 1, 0],
+      [2, 'Meena', 1, 0],
+    ])
+    expect(await prisma.faceGuestFace.count()).toBe(2)
   })
 
   it('removing the setup removes all face data', async () => {
     await A.agent.delete(fr()).expect(204)
-    expect(await Promise.all([prisma.facePerson.count(), prisma.facePersonFace.count(), prisma.facePeoplePhoto.count()])).toEqual([0, 0, 0])
+    expect(await Promise.all([prisma.faceGuest.count(), prisma.faceMatch.count(), prisma.facePeoplePhoto.count()])).toEqual([0, 0, 0])
   })
 })

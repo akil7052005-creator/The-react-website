@@ -1,122 +1,246 @@
 import { expect, test, type Page } from '@playwright/test'
-import { readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gradientPng } from '../../apps/api/src/common/png'
 import { login, uniqueTag } from './helpers'
 
 // The People page (FACE_RECOGNITION_ENABLED=true FACE_PEOPLE_ENABLED=true, demo studio on VIP). Skipped in
 // a normal run (flags off). The real face model runs in the browser.
-// FACE_SAMPLE_DIR (optional): a folder of face photos to group, containing selfie.jpg of one of the people;
-// without it, plain pictures are used and only "no face" is checked.
+// FACE_SAMPLE_DIR (optional): a folder of face photos with selfie.jpg (one person), priya_1.jpg (another)
+// and noface.jpg; without it the parts that need real faces are skipped.
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Desktop run only'))
 
 const SAMPLES = process.env.FACE_SAMPLE_DIR
+const SHOTS = process.env.FACE_SHOT_DIR
 const tag = uniqueTag()
-const customer = `Nila ${tag}`
+const fr = '/api/v1/face-recognition'
+const shot = async (page: Page, name: string) => void (SHOTS && (await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true })))
 
 async function on(page: Page) {
   const me = await (await page.request.get('/api/v1/auth/me')).json()
   return me.features?.facePeople === true && me.studio?.plan?.code === 'ALL_ACCESS'
 }
 
-test('studio: find people in the browser, name them from a selfie, correct and send', async ({ page, context }) => {
-  test.setTimeout(900_000)
-  await login(page)
-  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED, FACE_PEOPLE_ENABLED and the demo studio on VIP')
-
-  const project = await (await page.request.post('/api/v1/selections/details', { data: { customerName: customer, customerPhone: '98450 22334', eventName: `${customer} Wedding`, quota: 5 } })).json()
+/** A project with Face Recognition on. */
+async function setup(page: Page, name: string, photos: { name: string; mimeType: string; buffer: Buffer }[] = []) {
+  const project = await (await page.request.post('/api/v1/selections/details', { data: { customerName: `${name} ${tag}`, customerPhone: '98450 22334', eventName: `${name} ${tag} Wedding`, quota: 5 } })).json()
   const folder = await (await page.request.post(`/api/v1/selections/${project.id}/folders`, { data: { name: 'Edited' } })).json()
-  const files = SAMPLES
-    ? readdirSync(SAMPLES)
-        .filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
-        .map((f) => ({ name: f, mimeType: 'image/jpeg', buffer: readFileSync(join(SAMPLES, f)) }))
-    : [0, 1, 2].map((i) => ({ name: `E${i}.png`, mimeType: 'image/png', buffer: gradientPng(320, 240, i * 70, i * 70 + 40) }))
-  for (const file of files) expect((await page.request.post(`/api/v1/selections/${project.id}/photos`, { multipart: { folderId: folder.id, file } })).ok()).toBe(true)
-
-  const fr = `/api/v1/face-recognition`
+  for (const file of photos) expect((await page.request.post(`/api/v1/selections/${project.id}/photos`, { multipart: { folderId: folder.id, file } })).ok()).toBe(true)
   const event = await (await page.request.post(`${fr}/events`, { data: { projectId: project.id } })).json()
   await page.request.put(`${fr}/${project.id}`, { data: { ...event.setup, enabled: true } })
-  const selfie = SAMPLES ? readFileSync(join(SAMPLES, 'selfie.jpg')) : null
-  if (selfie) {
-    const r = await page.request.post(`/api/v1/public/face/${event.code}/register`, {
-      multipart: { name: 'Kavin', phone: '98400 77777', consent: 'true', deviceId: 'device-e2e-aaaaaaaaaaaa', selfie: { name: 'me.jpg', mimeType: 'image/jpeg', buffer: selfie } },
-    })
-    expect(r.status()).toBe(201)
-  }
+  return { id: project.id as string, code: event.code as string }
+}
 
+async function register(page: Page, code: string, name: string, phone: string, photo: Buffer) {
+  const r = await page.request.post(`/api/v1/public/face/${code}/register`, {
+    multipart: { name, phone, consent: 'true', deviceId: `device-e2e-${name.toLowerCase()}-aaaaaaaa`, selfie: { name: 'me.jpg', mimeType: 'image/jpeg', buffer: photo } },
+  })
+  expect(r.status()).toBe(201)
+}
+
+const guestsOf = async (page: Page, projectId: string) => (await (await page.request.get(`${fr}/${projectId}/people`)).json()).guests as { guestId: string; number: number; name: string; photos: number; doubtful: number }[]
+const plain = [0, 1, 2].map((i) => ({ name: `E${i}.png`, mimeType: 'image/png', buffer: gradientPng(320, 240, i * 70, i * 70 + 40) }))
+
+/** A "face" as 128 numbers, for the parts that don't need the model. */
+const numbers = (spot: number, nudge = 0) => {
+  const out = Buffer.alloc(128 * 4)
+  out.writeFloatLE(0.6, spot * 4)
+  out.writeFloatLE(nudge, 127 * 4)
+  return out.toString('base64')
+}
+
+test('studio: only registered guests, numbered, with a "please check" circle for doubtful photos', async ({ page }) => {
+  await login(page)
+  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED, FACE_PEOPLE_ENABLED and the demo studio on VIP')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await page.goto(`/face-recognition/${project.id}`)
-  await expect(page.getByRole('tab')).toHaveText([/People/, /Guests/, /QR & Setup/])
-  await page.getByRole('tab', { name: /People/ }).click()
-  const started = Date.now()
-  await page.getByRole('button', { name: 'Find people' }).click()
-  const summary = page.getByTestId('face-people-summary')
-  await expect(summary).toContainText(`${files.length} photos read`, { timeout: 600_000 })
-  await expect(summary).toContainText('0 still to read')
-  await expect(page.getByRole('button', { name: 'Find people' })).toBeVisible({ timeout: 120_000 })
-  console.log(`${files.length} photos read in ${((Date.now() - started) / 1000).toFixed(0)} s: ${await summary.innerText()}`)
-
-  if (!selfie) {
-    await expect(summary).toContainText(`${files.length} with no face`)
-    await expect(page.getByText('No people yet')).toBeVisible()
-    expect(errors).toEqual([])
-    return
+  const p = await setup(page, 'Nila', plain)
+  await register(page, p.code, 'Kavin', '98400 11111', Buffer.from(plain[0].buffer))
+  await register(page, p.code, 'Meena', '98400 22222', Buffer.from(plain[1].buffer))
+  // Meena's photo is given as numbers; Kavin's (a plain picture) is read in the browser and has no face.
+  const [, meena] = await guestsOf(page, p.id)
+  await page.request.post(`${fr}/${p.id}/people/selfie`, { data: { guestId: meena.guestId, descriptor: numbers(1) } })
+  const photos = (await (await page.request.get(`${fr}/${p.id}/people`)).json()).pending as { photoId: string }[]
+  const box = [0.3, 0.3, 0.2, 0.25]
+  for (const [i, faces] of [[numbers(1), numbers(7)], [numbers(1, 0.53)], [numbers(7)]].entries()) {
+    expect((await page.request.post(`${fr}/${p.id}/people/photo`, { data: { photoId: photos[i].photoId, aspect: 1.33, faces: faces.map((descriptor) => ({ box, descriptor })) } })).ok()).toBe(true)
   }
 
+  await page.goto(`/face-recognition/${p.id}?tab=people`)
   const grid = page.getByTestId('face-people')
-  const list = async () => (await (await page.request.get(`${fr}/${project.id}/people`)).json()).people as { id: string; number: number; guestName: string | null; photos: number }[]
-  for (const p of await list()) {
-    const d = await (await page.request.get(`${fr}/${project.id}/people/${p.id}`)).json()
-    const names = await (await page.request.get(`${fr}/${project.id}/photos`)).json()
-    const byId = new Map(names.data.map((x: { photoId: string; name: string | null }) => [x.photoId, x.name]))
-    console.log(`  ${p.guestName ?? `Person ${p.number}`} (${p.photos}): ${d.photos.map((x: { photoId: string }) => byId.get(x.photoId) ?? x.photoId).join(', ')}`)
-  }
-  if (process.env.FACE_SHOT_DIR) await page.screenshot({ path: join(process.env.FACE_SHOT_DIR, 'people.png'), fullPage: true })
+  await expect(grid.getByRole('button')).toHaveText([/^1 · Kavin.*isn’t clear/, /^2 · Meena1 photo/, /^2 · Meena – please check1 photo/])
+  await expect(page.getByRole('button', { name: 'Person 1' })).toHaveCount(0)
+  await shot(page, 'guests')
 
-  // The guest's group carries their name and opens with their photos.
-  await grid.getByRole('button', { name: /Kavin/ }).first().click()
-  await expect(page.getByRole('heading', { name: 'Kavin' })).toBeVisible()
-  const photos = page.getByRole('region', { name: 'Photos of Kavin' }).locator('.fr-photo')
-  const before = await photos.count()
-  expect(before).toBeGreaterThan(1)
-  if (process.env.FACE_SHOT_DIR) await page.screenshot({ path: join(process.env.FACE_SHOT_DIR, 'person.png'), fullPage: true })
-  await page.getByRole('button', { name: 'Remove this photo (not this person)' }).first().click()
-  await expect(photos).toHaveCount(before - 1)
+  await grid.getByRole('button', { name: /please check/ }).click()
+  await expect(page.getByRole('heading', { name: '2 · Meena – please check' })).toBeVisible()
+  const ask = page.getByRole('region', { name: 'Photos to check for Meena' })
+  await expect(ask.locator('.fr-photo')).toHaveCount(1)
+  await shot(page, 'check')
+  await ask.getByRole('button', { name: 'Yes' }).click()
+  await expect(page.getByText('Nothing left to check.')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to Meena’s photos' }).click()
+  const mine = page.getByRole('region', { name: 'Photos of Meena' })
+  await expect(mine.locator('.fr-photo')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Add missed photos' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy originals to a folder' })).toBeVisible()
+  await shot(page, 'guest')
+  await mine.getByRole('button', { name: 'Remove this photo (not this person)' }).first().click()
+  await expect(mine.locator('.fr-photo')).toHaveCount(1)
   const download = page.waitForEvent('download')
-  await page.getByRole('link', { name: 'Download photos' }).click()
-  expect((await download).suggestedFilename()).toBe('Kavin.zip')
-
-  // A typed name stays on its person after a reload.
-  await page.getByRole('button', { name: 'All people' }).click()
-  const other = (await list()).find((p) => !p.guestName)!
-  await grid.getByRole('button', { name: new RegExp(`^Person ${other.number} `) }).click()
-  await page.getByRole('textbox', { name: 'Name' }).fill('Aunt Meena')
-  await page.getByRole('button', { name: 'Save name' }).click()
-  await expect(page.getByRole('heading', { name: 'Aunt Meena' })).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Aunt Meena' })).toBeVisible()
-
-  await page.getByRole('button', { name: 'All people' }).click()
-  await grid.getByRole('button', { name: /Kavin/ }).first().click()
-  const [wa] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: /^Send$/ }).click()])
+  await page.getByRole('link', { name: 'Download copies' }).click()
+  expect((await download).suggestedFilename()).toBe('Meena.zip')
+  const [wa] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: /^Send$/ }).click()])
   await wa.waitForURL(/wa\.me|whatsapp/, { waitUntil: 'commit' }).catch(() => undefined)
-  const sentTo = decodeURIComponent(wa.url())
-  expect(sentTo).toMatch(/wa\.me\/919840077777|phone=919840077777/)
-  const token = /\/p\/([A-Za-z0-9_-]{22,})/.exec(sentTo)![1]
+  expect(decodeURIComponent(wa.url())).toMatch(/wa\.me\/919840022222|phone=919840022222/)
   await wa.close()
-  const guest = await (await context.browser()!.newContext({ viewport: { width: 390, height: 844 } })).newPage()
-  await guest.goto(new URL(`/p/${token}`, page.url()).href)
-  await expect(guest.locator('.fg-gallery img')).toHaveCount(before - 1)
 
   // Phone width: no sideways scroll.
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'All people' }).click()
+  await page.getByRole('button', { name: 'All guests' }).click()
   await expect(grid).toBeVisible()
   const [doc, win] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
   expect(doc).toBeLessThanOrEqual(win)
-  if (process.env.FACE_SHOT_DIR) await page.screenshot({ path: join(process.env.FACE_SHOT_DIR, 'phone.png'), fullPage: true })
+  await shot(page, 'phone')
   expect(errors).toEqual([])
+})
+
+test('guest: a photo that isn’t clear brings up the note with an ✕, then takes it again', async ({ page, browser }) => {
+  test.setTimeout(240_000)
+  await login(page)
+  test.skip(!(await on(page)), 'Needs the People page switched on')
+  const p = await setup(page, 'Latha')
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const guest = await context.newPage()
+  await guest.goto(new URL(`/f/${p.code}`, page.url()).href)
+  await guest.getByRole('button', { name: 'Get started' }).click()
+  await guest.getByLabel('Your name').fill('Ravi')
+  await guest.getByLabel('WhatsApp number').fill('98400 33333')
+  await guest.getByRole('button', { name: 'Next' }).click()
+  await expect(guest.getByText('Remove glasses, mask or cap.')).toBeVisible()
+  const gallery = guest.locator('input[type=file]:not([capture])')
+  const give = (buffer: Buffer, name = 'p.jpg') => gallery.setInputFiles({ name, mimeType: name.endsWith('png') ? 'image/png' : 'image/jpeg', buffer })
+
+  await give(Buffer.from(plain[0].buffer), 'plain.png')
+  const note = guest.getByRole('alertdialog')
+  await expect(note).toContainText('Your photo isn’t clear. Please try again.', { timeout: 90_000 })
+  for (const line of ['Face the camera in good light', 'Remove glasses, mask or cap', 'Only your face in the photo', 'Hold the phone steady']) await expect(note).toContainText(line)
+  await shot(guest, 'note')
+  await note.getByRole('button', { name: 'Close' }).click()
+  await expect(note).toHaveCount(0)
+  await expect(guest.getByRole('button', { name: 'Take a selfie' })).toBeVisible()
+  await expect(guest.getByRole('button', { name: /^Use / })).toHaveCount(0)
+
+  if (SAMPLES) {
+    await give(readFileSync(join(SAMPLES, 'selfie.jpg')))
+    const use = guest.getByRole('button', { name: /^Use / })
+    const more = guest.getByText('one more photo')
+    await expect(use.or(more)).toBeVisible({ timeout: 90_000 })
+    if (await more.isVisible()) {
+      console.log('a second photo was asked for')
+      await give(readFileSync(join(SAMPLES, 'selfie.jpg')))
+    }
+    await shot(guest, 'photo-taken')
+    await use.click()
+    await guest.getByRole('checkbox').check()
+    await guest.getByRole('button', { name: 'Register' }).click()
+    await expect(guest.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
+    expect(await guestsOf(page, p.id)).toMatchObject([{ number: 1, name: 'Ravi' }])
+  }
+  await context.close()
+})
+
+test('studio: guests are found in the originals while a folder uploads', async ({ page }) => {
+  test.setTimeout(600_000)
+  await login(page)
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs the People page and FACE_SAMPLE_DIR')
+  const p = await setup(page, 'Divya')
+  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
+  const dir = join(test.info().outputPath('shoot'), 'Reception')
+  mkdirSync(dir, { recursive: true })
+  const files = readdirSync(SAMPLES!).filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
+  for (const f of files) copyFileSync(join(SAMPLES!, f), join(dir, f))
+
+  await page.goto(`/photo-selection/${p.id}`)
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
+  await (await chooser).setFiles(dir)
+  const dialog = page.getByRole('dialog', { name: 'Select Folders to Upload' })
+  await expect(dialog.getByTestId('find-guests')).toContainText('Find registered guests while uploading (2 registered)')
+  await expect(dialog.getByTestId('find-guests').getByRole('checkbox')).toBeChecked()
+  await shot(page, 'upload')
+  const started = Date.now()
+  await dialog.getByTestId('start-upload').click()
+  await expect(page.getByText(`Looked for guests in ${files.length} photos`)).toBeVisible({ timeout: 400_000 })
+  console.log(`${files.length} photos uploaded and read in ${((Date.now() - started) / 1000).toFixed(0)} s`)
+
+  const people = await (await page.request.get(`${fr}/${p.id}/people`)).json()
+  expect(people.pending).toEqual([])
+  const photos = await (await page.request.get(`${fr}/${p.id}/photos`)).json()
+  const nameOf = new Map(photos.data.map((x: { photoId: string; name: string | null }) => [x.photoId, x.name]))
+  for (const g of people.guests as { guestId: string; name: string; photos: number; doubtful: number }[]) {
+    const d = await (await page.request.get(`${fr}/${p.id}/people/${g.guestId}`)).json()
+    console.log(`  ${g.name}: ${d.photos.map((x: { photoId: string; doubtful: boolean }) => `${nameOf.get(x.photoId)}${x.doubtful ? ' (check)' : ''}`).join(', ')}`)
+    // Each guest is found in their own pictures, and never surely in someone else's solo picture.
+    const sure = d.photos.filter((x: { doubtful: boolean }) => !x.doubtful).map((x: { photoId: string }) => String(nameOf.get(x.photoId)))
+    expect(sure.length).toBeGreaterThan(0)
+    const others = ['david', 'priya', 'elena', 'marcus'].filter((o) => o !== g.name.toLowerCase())
+    expect(sure.filter((n: string) => others.some((o) => n.startsWith(`${o}_`)))).toEqual([])
+  }
+  // The folder picker is stood in for by the browser's own private folder, holding the same originals.
+  await page.addInitScript(() => Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shoot', { create: true }) }))
+  await page.goto(`/face-recognition/${p.id}?tab=people`)
+  await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} photos read · 0 still to read`)
+  await shot(page, 'found')
+  await page.evaluate(
+    async (list) => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('shoot', { create: true })
+      const folder = await root.getDirectoryHandle('Reception', { create: true })
+      for (const f of list) {
+        const w = await (await folder.getFileHandle(f.name, { create: true })).createWritable()
+        await w.write(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)))
+        await w.close()
+      }
+    },
+    files.map((f) => ({ name: f, data: readFileSync(join(dir, f)).toString('base64') })),
+  )
+  await page.getByRole('button', { name: 'Copy originals for all guests' }).click()
+  await expect(page.getByText(/copied into “Guest photos - Divya/)).toBeVisible({ timeout: 60_000 })
+  const copies = await page.evaluate(async () => {
+    type Dir = FileSystemDirectoryHandle & { entries(): AsyncIterable<[string, FileSystemHandle]> }
+    const out: Record<string, number> = {}
+    const walk = async (d: Dir, path: string) => {
+      for await (const [name, h] of d.entries()) {
+        if (h.kind === 'directory') await walk(h as Dir, `${path}${name}/`)
+        else out[`${path}${name}`] = (await (h as FileSystemFileHandle).getFile()).size
+      }
+    }
+    await walk((await (await navigator.storage.getDirectory()).getDirectoryHandle('shoot')) as Dir, '')
+    return out
+  })
+  const guests = await guestsOf(page, p.id)
+  for (const g of guests) {
+    const mine = Object.entries(copies).filter(([path]) => path.startsWith('Guest photos - ') && path.includes(`/${g.number} - ${g.name} - `))
+    expect(mine).toHaveLength(g.photos)
+    // Byte for byte the originals.
+    for (const [path, size] of mine) expect(size).toBe(readFileSync(join(dir, path.split('/').pop()!)).length)
+  }
+  console.log(`  folders: ${[...new Set(Object.keys(copies).filter((k) => k.startsWith('Guest photos - ')).map((k) => k.split('/')[1]))].join(' | ')}`)
+
+  // A guest who registers afterwards: found by reading the originals again.
+  await register(page, p.code, 'Elena', '98400 66666', readFileSync(join(SAMPLES!, 'elena_1.jpg')))
+  await page.reload()
+  await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 90_000 })
+  await page.getByLabel(/Read from the original photos/).check()
+  await expect(page.getByRole('button', { name: 'Find guests' })).toBeEnabled({ timeout: 90_000 })
+  await page.getByRole('button', { name: 'Find guests' }).click()
+  await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read', { timeout: 300_000 })
+  const after = await guestsOf(page, p.id)
+  expect(after.map((g) => g.number)).toEqual([1, 2, 3])
+  expect(after[2]).toMatchObject({ name: 'Elena' })
+  expect(after[2].photos).toBeGreaterThan(0)
+  console.log(`  Elena (registered late): ${after[2].photos} sure, ${after[2].doubtful} to check`)
 })

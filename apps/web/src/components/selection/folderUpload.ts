@@ -3,7 +3,7 @@
 
 import { cleanFolderName, videoFolderName } from '@weddyzone/shared'
 import { isJunk } from '../photoUpload'
-import { COPY_FOLDER_PREFIX } from './localCopy'
+import { isOwnCopyFolder } from './localCopy'
 
 export type Media = 'image' | 'video'
 
@@ -126,8 +126,8 @@ export function folderPathOf(f: File): string | null {
   return parts.length > 1 ? parts.slice(0, -1).join('/') : null
 }
 
-/** A "Selected - …" folder that Download Selected made (our own output), at any depth of the path. */
-const isOutputFolder = (dirs: string[]) => dirs.some((d) => d.trim().startsWith(COPY_FOLDER_PREFIX))
+/** A "Selected - …" or "Guest photos - …" folder (our own output), at any depth of the path. */
+const isOutputFolder = (dirs: string[]) => dirs.some(isOwnCopyFolder)
 /** Hidden and system folders: .git, .thumbnails, __MACOSX, $RECYCLE.BIN, System Volume Information. */
 const SYSTEM_DIRS = ['__macosx', '$recycle.bin', 'system volume information', '@eadir']
 const isHiddenFolder = (dirs: string[]) => dirs.some((d) => d.startsWith('.') || SYSTEM_DIRS.includes(d.trim().toLowerCase()))

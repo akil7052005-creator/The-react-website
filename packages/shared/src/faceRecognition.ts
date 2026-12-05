@@ -254,6 +254,8 @@ export interface FacePageDto {
   coverUrl: string | null
   retentionDays: number
   consentText: string
+  /** People page: check the photo on the phone before sending it. */
+  photoCheck?: boolean
 }
 
 export interface FaceRegisterResultDto {

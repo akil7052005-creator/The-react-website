@@ -1,45 +1,87 @@
 // Finds faces in the browser with @vladmandic/face-api (MIT), copied into /public/vendor/face-api with its
-// models (about 14 MB, downloaded only when the People page needs it). No photo leaves for another service.
+// models (about 14 MB, downloaded only when needed). No photo leaves for another service.
+//
+// The detector looks at its own small copy of whatever it is given, then reads each face it finds from the
+// full picture handed to it. So the bigger that picture (the original), the more detail each face has.
 
 import { api } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
+import { brightnessAndSharpness } from './selfie'
 
 const BASE = '/vendor/face-api'
-/** Photos are read at this size at most. */
-const MAX_EDGE = 1600
-/** Faces smaller than this (pixels, at that size) are too small to tell apart. */
+/** The largest picture faces are read from (originals are bigger; this holds nearly all their face detail). */
+const MAX_EDGE = 3200
+/** Used when the graphics card can't take the big one. */
+const SAFE_EDGE = 1600
+/** Faces smaller than this (pixels, in the picture read) are too small to tell apart. */
 const MIN_FACE_PX = 36
+/** A face smaller than this, or this blurry, is never "sure". */
+const LOW_FACE_PX = 70
+const LOW_SHARPNESS = 8
 /** How sure the finder must be that it is a face (0.5 missed real faces in group photos). */
 const MIN_CONFIDENCE = 0.4
 
-interface Detection {
-  detection: { score: number; box: { x: number; y: number; width: number; height: number } }
+export interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+export interface Detection {
+  detection: { score: number; box: Box }
+  landmarks: { positions: { x: number; y: number }[] }
   descriptor: Float32Array
 }
-interface FaceApi {
-  nets: Record<'ssdMobilenetv1' | 'faceLandmark68Net' | 'faceRecognitionNet', { loadFromUri(uri: string): Promise<void> }>
+type Net = { loadFromUri(uri: string): Promise<void> }
+export interface FaceApi {
+  nets: Record<'ssdMobilenetv1' | 'faceLandmark68Net' | 'faceRecognitionNet', Net>
   SsdMobilenetv1Options: new (o: { minConfidence: number; maxResults: number }) => object
-  detectAllFaces(source: HTMLCanvasElement, options: object): { withFaceLandmarks(): { withFaceDescriptors(): Promise<Detection[]> } }
+  detectAllFaces(source: HTMLCanvasElement, options: object): { withFaceLandmarks(): PromiseLike<Omit<Detection, 'descriptor'>[]> & { withFaceDescriptors(): Promise<Detection[]> } }
 }
 
-let loading: Promise<FaceApi> | null = null
+let library: Promise<FaceApi> | null = null
+const nets: Partial<Record<keyof FaceApi['nets'], Promise<void>>> = {}
 
-export function loadFaceEngine() {
-  loading ??= (async () => {
+async function load(names: (keyof FaceApi['nets'])[]) {
+  library ??= (async () => {
     // A full URL: the file is served as it is, not built into the app.
     const url = new URL(`${BASE}/face-api.esm.js`, window.location.origin).href
-    const faceapi = (await import(/* @vite-ignore */ url)) as FaceApi
-    await Promise.all([faceapi.nets.ssdMobilenetv1, faceapi.nets.faceLandmark68Net, faceapi.nets.faceRecognitionNet].map((n) => n.loadFromUri(`${BASE}/models`)))
-    return faceapi
+    return (await import(/* @vite-ignore */ url)) as FaceApi
   })().catch((e: unknown) => {
-    loading = null
+    library = null
     throw e
   })
-  return loading
+  const faceapi = await library
+  await Promise.all(
+    names.map(
+      (n) =>
+        (nets[n] ??= faceapi.nets[n].loadFromUri(`${BASE}/models`).catch((e: unknown) => {
+          delete nets[n]
+          throw e
+        })),
+    ),
+  )
+  return faceapi
 }
 
-/** A signed-in image as a canvas, upright and no larger than MAX_EDGE. */
-async function loadImage(path: string) {
+/** Everything needed to recognise faces. */
+export const loadFaceEngine = () => load(['ssdMobilenetv1', 'faceLandmark68Net', 'faceRecognitionNet'])
+/** Only what is needed to check a guest's photo on their phone (about 7 MB). */
+export const loadFaceFinder = () => load(['ssdMobilenetv1', 'faceLandmark68Net'])
+export const finderOptions = (faceapi: FaceApi, maxResults: number) => new faceapi.SsdMobilenetv1Options({ minConfidence: MIN_CONFIDENCE, maxResults })
+
+/** A picture as a canvas, upright and no larger than `maxEdge`. */
+export async function toCanvas(source: Blob, maxEdge: number) {
+  const bitmap = await createImageBitmap(source, { imageOrientation: 'from-image' })
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) })
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  return canvas
+}
+
+/** A signed-in image from the app. */
+export async function fetchPicture(path: string) {
   const get = () => fetch(fileUrl(path)!, { credentials: 'include' })
   let res = await get()
   if (res.status === 401) {
@@ -48,12 +90,20 @@ async function loadImage(path: string) {
     res = await get()
   }
   if (!res.ok) throw new Error(`Could not load the photo (${res.status})`)
-  const bitmap = await createImageBitmap(await res.blob(), { imageOrientation: 'from-image' })
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
-  const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(bitmap.width * scale)), height: Math.max(1, Math.round(bitmap.height * scale)) })
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
-  return canvas
+  return res.blob()
+}
+
+/** Brightness and sharpness of one face, measured on a small grey copy of it. */
+export function faceQuality(canvas: HTMLCanvasElement, box: Box) {
+  const w = 96
+  const h = Math.max(8, Math.round((box.height / box.width) * w))
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h })
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  ctx.drawImage(canvas, box.x, box.y, box.width, box.height, 0, 0, w, h)
+  const { data } = ctx.getImageData(0, 0, w, h)
+  const gray = new Uint8ClampedArray(w * h)
+  for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]
+  return brightnessAndSharpness(gray, w, h)
 }
 
 /** 128 floats (little-endian) as base64, as the server expects them. */
@@ -63,12 +113,15 @@ function encode(d: Float32Array) {
   return btoa(String.fromCharCode(...new Uint8Array(view.buffer)))
 }
 
-export async function findFaces(path: string, maxFaces = 100) {
-  const [faceapi, canvas] = await Promise.all([loadFaceEngine(), loadImage(path)])
-  const found = await faceapi
-    .detectAllFaces(canvas, new faceapi.SsdMobilenetv1Options({ minConfidence: MIN_CONFIDENCE, maxResults: maxFaces }))
-    .withFaceLandmarks()
-    .withFaceDescriptors()
+async function detect(source: Blob, maxEdge: number, maxFaces: number) {
+  const [faceapi, canvas] = await Promise.all([loadFaceEngine(), toCanvas(source, maxEdge)])
+  const found = await faceapi.detectAllFaces(canvas, finderOptions(faceapi, maxFaces)).withFaceLandmarks().withFaceDescriptors()
+  return { canvas, found }
+}
+
+export async function readFaces(source: Blob, maxFaces = 100) {
+  // Some graphics cards can't take a large picture: read it smaller instead.
+  const { canvas, found } = await detect(source, MAX_EDGE, maxFaces).catch(() => detect(source, SAFE_EDGE, maxFaces))
   const { width, height } = canvas
   const clamp = (n: number) => Math.min(2, Math.max(-1, n))
   // The surest first; a box whose centre is inside a surer one is the same face found twice.
@@ -85,14 +138,15 @@ export async function findFaces(path: string, maxFaces = 100) {
       .map(({ detection: { box }, descriptor }) => ({
         box: [clamp(box.x / width), clamp(box.y / height), clamp(box.width / width), clamp(box.height / height)] as [number, number, number, number],
         size: box.width * box.height,
+        low: Math.min(box.width, box.height) < LOW_FACE_PX || faceQuality(canvas, box).sharpness < LOW_SHARPNESS,
         descriptor: encode(descriptor),
       })),
   }
 }
 
-/** A selfie's one clear face (the largest, when the others are far behind), or null. */
+/** A guest photo's one clear face (the largest, when the others are far behind), or null. */
 export async function readSelfie(path: string) {
-  const { faces } = await findFaces(path, 10)
+  const { faces } = await readFaces(await fetchPicture(path), 10)
   const [first, second] = [...faces].sort((a, b) => b.size - a.size)
   if (!first || (second && second.size > first.size * 0.4)) return null
   return first.descriptor

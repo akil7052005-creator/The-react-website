@@ -761,6 +761,58 @@ button.fr-photo:disabled {
   object-fit: contain;
   transform: scaleX(-1); /* a mirror, like the phone's own selfie camera (the photo itself isn't mirrored) */
 }
+/* The guest's second photo, and the "isn't clear" note. */
+.fg-shots {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.fg-shots .fg-selfie-preview {
+  min-width: 0;
+}
+.fg-more {
+  font-weight: 500;
+}
+.fg-note-back {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.fg-note {
+  position: relative;
+  width: min(100%, 340px);
+  padding: 22px 20px 18px;
+  border-radius: 16px;
+  background: #fff;
+  color: #1d1a1a;
+  text-align: left;
+}
+.fg-note h2 {
+  margin: 0 36px 10px 0;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.fg-note ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.8;
+}
+.fg-note-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: #f2eeee;
+  cursor: pointer;
+}
+
 .fg-oval {
   position: absolute;
   left: 50%;
@@ -925,6 +977,42 @@ button.fr-photo:disabled {
   opacity: 0.7;
   font-size: 0.85rem;
 }
+/* The "please check" circle, a guest's registration photo, and the two answers on a doubtful photo. */
+.fr-person.doubt .fr-face {
+  outline: 3px dashed #c98a00;
+  outline-offset: 2px;
+}
+.fr-person.doubt strong {
+  white-space: normal;
+}
+.fr-person .fr-unclear {
+  color: #b3261e;
+  opacity: 1;
+}
+.fr-selfie-small {
+  width: 64px;
+  height: 64px;
+  margin-left: auto;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.fr-photo figcaption.fr-ask {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+.fr-ask .btn-ghost {
+  background: #fff;
+  color: #1d1a1a;
+}
+
 .fr-face {
   position: relative;
   display: block;
@@ -956,31 +1044,6 @@ button.fr-photo:disabled {
 }
 .fr-person-head h2 {
   margin: 0;
-}
-.fr-person-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 14px;
-}
-.fr-person-form form,
-.fr-person-form > div {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  min-width: 0;
-}
-.fr-person-form label {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  font-size: 0.85rem;
-}
-.fr-person-form select,
-.fr-person-form input {
-  width: 100%;
-  min-height: 40px;
 }
 .fr-person-actions {
   display: flex;

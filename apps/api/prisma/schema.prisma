@@ -1620,6 +1620,9 @@ model FaceGuest {
   side            String?
   selfieKey       String    @map("selfie_key")
   selfieMime      String    @map("selfie_mime")
+  /// A second photo, asked for only when the first was usable but not good enough.
+  selfie2Key      String?   @map("selfie2_key")
+  selfie2Mime     String?   @map("selfie2_mime")
   consentText     String    @map("consent_text")
   consentAt       DateTime  @map("consent_at")
   consentIp       String    @map("consent_ip")
@@ -1674,6 +1677,10 @@ model FaceMatch {
   /// ai | manual
   source      String   @default("ai")
   removed     Boolean  @default(false)
+  /// People page: not sure it is this guest. Left out of the gallery and sends until the studio says yes.
+  doubtful    Boolean  @default(false)
+  /// People page: where the face is, [x, y, width, height, photo width / height]; empty when added by hand.
+  box         Float[]  @default([])
   createdAt   DateTime @default(now()) @map("created_at")
 
   guest FaceGuest @relation(fields: [faceGuestId], references: [id], onDelete: Cascade)
@@ -2193,6 +2200,8 @@ model FacePeoplePhoto {
   photoId     String   @map("photo_id") @db.Uuid
   faceCount   Int      @map("face_count")
   scannedAt   DateTime @default(now()) @map("scanned_at")
+  /// The guests' photos this one was compared with (their storage keys): a new guest reads it again.
+  seen        String[] @default([])
 
   event FaceEvent @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
 
@@ -2207,6 +2216,8 @@ model FaceGuestFace {
   selfieKey   String   @map("selfie_key")
   /// Null: no single clear face in the selfie.
   descriptor  Bytes?
+  /// The same for the second photo, when there is one.
+  descriptor2 Bytes?
   checkedAt   DateTime @default(now()) @map("checked_at")
 
   guest FaceGuest @relation(fields: [faceGuestId], references: [id], onDelete: Cascade)

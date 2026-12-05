@@ -86,6 +86,9 @@ export interface FoundFile<H = FileEntryHandle> {
 
 /** Earlier copies are skipped, so their files never count as originals. */
 export const COPY_FOLDER_PREFIX = 'Selected - '
+/** Face Recognition's copies of each guest's originals (also our own output). */
+export const GUEST_FOLDER_PREFIX = 'Guest photos - '
+export const isOwnCopyFolder = (name: string) => [COPY_FOLDER_PREFIX, GUEST_FOLDER_PREFIX].some((p) => name.trim().startsWith(p))
 
 /**
  * Every file under the picked folder, subfolders included, with its byte size (to tell apart
@@ -100,7 +103,7 @@ export async function scanFolder(root: DirEntryHandle, onFound?: (n: number) => 
         const size = !wanted || wanted.has(entry.name.toLowerCase()) ? (await entry.getFile()).size : undefined
         out.push({ name: entry.name, dirs, handle: entry, size })
         if (out.length % 200 === 0) onFound?.(out.length)
-      } else if (!entry.name.startsWith(COPY_FOLDER_PREFIX)) {
+      } else if (!isOwnCopyFolder(entry.name)) {
         await walk(entry, [...dirs, entry.name])
       }
     }

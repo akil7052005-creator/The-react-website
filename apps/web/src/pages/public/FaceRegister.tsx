@@ -1,7 +1,9 @@
 import { FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
+import { loadFaceFinder } from '../../components/face/engine'
 import { prepareSelfie, SelfieError } from '../../components/face/selfie'
+import { checkPhoto } from '../../components/face/selfieCheck'
 import { Spinner } from '../../components/ui'
 import { api, isApiError, request } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
@@ -12,6 +14,27 @@ import NotFound from '../NotFound'
 // checked again on the server.
 
 type Step = 'welcome' | 'details' | 'selfie' | 'consent' | 'done'
+type Shot = { blob: Blob; url: string }
+
+/** Shown when a photo isn't clear enough; closing it goes back to taking the photo. */
+function RetakeNote({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fg-note-back">
+      <div className="fg-note" role="alertdialog" aria-modal="true" aria-labelledby="fg-note-title">
+        <button type="button" className="fg-note-x" onClick={onClose} aria-label="Close" autoFocus>
+          <i className="bi bi-x-lg" aria-hidden="true" />
+        </button>
+        <h2 id="fg-note-title">Your photo isn’t clear. Please try again.</h2>
+        <ul>
+          <li>Face the camera in good light</li>
+          <li>Remove glasses, mask or cap</li>
+          <li>Only your face in the photo</li>
+          <li>Hold the phone steady</li>
+        </ul>
+      </div>
+    </div>
+  )
+}
 const CLOSED: Record<Exclude<FacePageDto['state'], 'open'>, [string, string, string]> = {
   not_started: ['hourglass-split', 'Registration hasn’t opened yet', 'Please come back when the event begins.'],
   closed: ['heart', 'Registration has closed', 'Thank you for being part of the day!'],
@@ -111,7 +134,11 @@ export default function FaceRegister() {
   const [phone, setPhone] = useState('')
   const [side, setSide] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [selfie, setSelfie] = useState<{ blob: Blob; url: string } | null>(null)
+  const [selfie, setSelfie] = useState<Shot | null>(null)
+  // The People page: when the first photo is usable but not good enough, one more is asked for.
+  const [needSecond, setNeedSecond] = useState(false)
+  const [second, setSecond] = useState<Shot | null>(null)
+  const [note, setNote] = useState(false)
   const [selfieError, setSelfieError] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [camera, setCamera] = useState(false)
@@ -144,6 +171,27 @@ export default function FaceRegister() {
     },
     [selfie],
   )
+  useEffect(
+    () => () => {
+      if (second) URL.revokeObjectURL(second.url)
+    },
+    [second],
+  )
+  const photoCheck = page?.photoCheck === true
+  // Fetch the checker while the guest types, so the photo is checked quickly.
+  useEffect(() => {
+    if (photoCheck && step === 'details') void loadFaceFinder().catch(() => undefined)
+  }, [photoCheck, step])
+  /** Both photos still wanted are there. */
+  const photosReady = Boolean(selfie) && (!needSecond || Boolean(second))
+  /** The next photo taken is the second one. */
+  const takingSecond = photoCheck && Boolean(selfie) && needSecond && !second
+  const startAgain = () => {
+    setSelfie(null)
+    setSecond(null)
+    setNeedSecond(false)
+    setSelfieError(null)
+  }
 
   const onCameraUnavailable = useCallback(() => {
     setCamera(false)
@@ -158,10 +206,19 @@ export default function FaceRegister() {
     setPreparing(true)
     try {
       const blob = await prepareSelfie(file)
-      setSelfie({ blob, url: URL.createObjectURL(blob) })
+      const shot = () => ({ blob, url: URL.createObjectURL(blob) })
+      if (!photoCheck) return setSelfie(shot())
+      const verdict = await checkPhoto(blob)
+      if (verdict === 'refuse') return setNote(true)
+      if (takingSecond) return setSecond(shot())
+      setSelfie(shot())
+      setSecond(null)
+      // A phone that couldn't run the check keeps one photo; the studio sees it either way.
+      setNeedSecond(verdict === 'second')
     } catch (e) {
-      setSelfie(null)
-      setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
+      if (!takingSecond) setSelfie(null)
+      if (photoCheck && e instanceof SelfieError) setNote(true)
+      else setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
     } finally {
       setPreparing(false)
     }
@@ -180,7 +237,7 @@ export default function FaceRegister() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!consent || !selfie) return
+    if (!consent || !selfie || !photosReady) return
     setSending(true)
     setSubmitError(null)
     const fd = new FormData()
@@ -190,14 +247,16 @@ export default function FaceRegister() {
     fd.append('consent', 'true')
     fd.append('deviceId', deviceId())
     fd.append('selfie', selfie.blob, 'selfie.jpg')
+    if (second) fd.append('selfie2', second.blob, 'selfie2.jpg')
     try {
       const r = await request<FaceRegisterResultDto>('POST', `/public/face/${encodeURIComponent(code)}/register`, { body: fd })
       store.set(tokenKey, r.deleteToken)
       setStep('done')
     } catch (err) {
       if (isApiError(err) && err.fields?.selfie) {
-        setSelfieError(err.fields.selfie)
-        setSelfie(null)
+        startAgain()
+        if (photoCheck) setNote(true)
+        else setSelfieError(err.fields.selfie)
         setStep('selfie')
       } else setSubmitError(isApiError(err) ? err.message : 'Couldn’t register. Check your connection and try again.')
     } finally {
@@ -324,8 +383,22 @@ export default function FaceRegister() {
 
         {step === 'selfie' && (
           <div className="fg-selfie">
-            <p>Take a clear selfie: just you, facing the camera, in good light.</p>
-            {selfie ? <img className="fg-selfie-preview" src={selfie.url} alt="Your selfie" /> : <div className="fg-selfie-empty" aria-hidden="true"><i className="bi bi-person-bounding-box" /></div>}
+            <p>Take a clear selfie: just you, facing the camera, in good light.{photoCheck ? ' Remove glasses, mask or cap.' : ''}</p>
+            {takingSecond && (
+              <p className="fg-more" role="status">
+                Almost there. Please add <strong>one more photo</strong>, looking straight at the camera.
+              </p>
+            )}
+            {selfie ? (
+              <div className="fg-shots">
+                <img className="fg-selfie-preview" src={selfie.url} alt="Your selfie" />
+                {second && <img className="fg-selfie-preview" src={second.url} alt="Your second photo" />}
+              </div>
+            ) : (
+              <div className="fg-selfie-empty" aria-hidden="true">
+                <i className="bi bi-person-bounding-box" />
+              </div>
+            )}
             {preparing && <Spinner label="Checking your selfie" />}
             {selfieError && (
               <p className="fg-error" role="alert">
@@ -333,16 +406,21 @@ export default function FaceRegister() {
               </p>
             )}
             <button type="button" className="btn btn-primary fg-big" disabled={preparing} onClick={() => (typeof navigator.mediaDevices?.getUserMedia === 'function' && !cameraBlocked ? setCamera(true) : captureRef.current?.click())}>
-              <i className="bi bi-camera" aria-hidden="true" /> {selfie ? 'Retake selfie' : 'Take a selfie'}
+              <i className="bi bi-camera" aria-hidden="true" /> {takingSecond ? 'Take the second photo' : selfie ? 'Retake selfie' : 'Take a selfie'}
             </button>
             <button type="button" className="btn btn-ghost fg-big" disabled={preparing} onClick={() => pickRef.current?.click()}>
               <i className="bi bi-images" aria-hidden="true" /> Choose from gallery
             </button>
             <input ref={captureRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => (void takeFile(e.target.files?.[0]), (e.target.value = ''))} />
             <input ref={pickRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" hidden onChange={(e) => (void takeFile(e.target.files?.[0]), (e.target.value = ''))} />
-            {selfie && (
+            {photosReady && (
               <button type="button" className="btn btn-primary fg-big" onClick={() => setStep('consent')}>
-                Use this selfie
+                {second ? 'Use these photos' : 'Use this selfie'}
+              </button>
+            )}
+            {selfie && needSecond && (
+              <button type="button" className="link fg-back" onClick={startAgain}>
+                Start again with a new photo
               </button>
             )}
             <button type="button" className="link fg-back" onClick={() => setStep('details')}>
@@ -402,6 +480,7 @@ export default function FaceRegister() {
         )}
       </div>
       {camera && <FrontCamera onShot={(b) => void takeFile(b)} onClose={() => setCamera(false)} onUnavailable={onCameraUnavailable} />}
+      {note && <RetakeNote onClose={() => setNote(false)} />}
     </main>
   )
 }

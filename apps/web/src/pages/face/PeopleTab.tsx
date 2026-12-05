@@ -1,23 +1,37 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { facePersonLabel, type FaceEventDto, type FacePeopleDto, type FacePersonDetailDto, type FacePersonDto } from '@weddyzone/shared'
+import { faceGuestLabel, type FaceCoverDto, type FaceEventDto, type FaceGuestOriginalsDto, type FaceGuestPhotosDto, type FacePeopleDto, type FacePeopleGuestDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { findFaces, loadFaceEngine, readSelfie } from '../../components/face/engine'
-import { faceKeys, useFaceActions, useFaceGuests } from '../../components/face/faceApi'
-import { useConfirm } from '../../components/Modal'
+import { loadFaceEngine, fetchPicture } from '../../components/face/engine'
+import { faceKeys, useFaceActions } from '../../components/face/faceApi'
+import { copyGuestOriginals, findOriginals } from '../../components/face/originals'
+import { peopleBase, readNewSelfies, readPhoto } from '../../components/face/reading'
+import { allowSaving, canCopyLocally, PermissionNeeded, pickOriginalsFolder, type DirEntryHandle, type FileEntryHandle } from '../../components/selection/localCopy'
 import { Card, EmptyState, ErrorState, Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 import { GuestStatus } from './GuestTabs'
 
+// The People page: one circle for each guest who registered, numbered in that order, with a second
+// "please check" circle for photos that only might be them. Nobody else gets a circle.
+
 const nf = new Intl.NumberFormat('en-IN')
 const message = (e: unknown, fallback: string) => (isApiError(e) || e instanceof Error ? e.message : fallback)
 const peopleKey = (id: string) => ['face', 'people', id] as const
+const count = (n: number) => `${nf.format(n)} photo${n === 1 ? '' : 's'}`
+const CHECK = ':check'
 /** Stop after this many photos in a row fail (no internet, signed out). */
 const MAX_FAILS = 5
 
-/** The face of a group, cut out of its photo. box = [x, y, width, height, photo width / height]. */
-function FaceCircle({ cover }: { cover: FacePersonDto['cover'] }) {
+/** The guest's face, cut out of one of their photos; until there is one, the photo they registered with. */
+function FaceCircle({ cover, selfieUrl }: { cover: FaceCoverDto | null; selfieUrl: string }) {
+  if (!cover) {
+    return (
+      <span className="fr-face">
+        <img src={fileUrl(selfieUrl)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', left: 0, top: 0 }} />
+      </span>
+    )
+  }
   const [x, y, w, h, aspect] = cover.box
   // In units of the photo's width.
   const side = Math.max(w, h / aspect) * 1.5
@@ -30,19 +44,54 @@ function FaceCircle({ cover }: { cover: FacePersonDto['cover'] }) {
   )
 }
 
+/** The folder picker, from a click. Null when it was closed or saving isn't allowed. */
+async function pickFolder(): Promise<DirEntryHandle | null> {
+  try {
+    const picked = await pickOriginalsFolder()
+    if (picked.writable || (await allowSaving(picked.dir))) return picked.dir
+    toast.error('Allow “Edit files” so the folders can be saved. Please try again.')
+  } catch (e) {
+    if (!(e instanceof PermissionNeeded)) toast.error(message(e, 'Could not open the folder'))
+    else if (e.reason === 'denied') toast.error('The browser is blocking the folder. Allow “File editing” for this site, then try again.')
+  }
+  return null
+}
+
+/** Copies originals into a folder per guest (all guests, or one). */
+function useCopyOriginals(projectId: string) {
+  const [copying, setCopying] = useState<string | null>(null)
+  const copy = async (guestId?: string) => {
+    const dir = await pickFolder()
+    if (!dir) return
+    setCopying('Finding the originals…')
+    try {
+      const data = await api.get<FaceGuestOriginalsDto>(`${peopleBase(projectId)}/originals`)
+      const only = guestId ? { ...data, guests: data.guests.filter((g) => g.guestId === guestId) } : data
+      if (!only.guests.length) return void toast.error('There are no sure photos to copy yet')
+      const r = await copyGuestOriginals(dir, only, (done, total) => setCopying(`Copying ${nf.format(done)} of ${nf.format(total)}`))
+      if (r.copied) toast.success(`${count(r.copied)} copied into “${r.folder}”`, { duration: 15_000 })
+      if (r.missing.length) toast.error(`${nf.format(r.missing.length)} not found in that folder`, { description: r.missing.slice(0, 5).join(', '), duration: 15_000 })
+    } catch (e) {
+      toast.error(message(e, 'Could not copy the originals'))
+    } finally {
+      setCopying(null)
+    }
+  }
+  return { copying, copy }
+}
+
 interface Progress {
   text: string
   done: number
   total: number
 }
 
-/** Reads the photos still to be read, then the new selfies, in this browser tab. */
+/** Reads the new guest photos, then (when asked) the photos still to be read, in this browser tab. */
 function useScanner(projectId: string) {
   const qc = useQueryClient()
   const [progress, setProgress] = useState<Progress | null>(null)
   const stop = useRef(false)
   const busy = useRef(false)
-  const base = `/face-recognition/${projectId}/people`
 
   const refresh = useCallback(() => {
     void qc.invalidateQueries({ queryKey: peopleKey(projectId) })
@@ -65,29 +114,38 @@ function useScanner(projectId: string) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [progress])
 
+  /** `originals`: the folder on this computer to read from instead of the smaller stored copies. */
   const run = useCallback(
-    async (photos: boolean) => {
+    async (photos: boolean, originals?: DirEntryHandle) => {
       if (busy.current) return
       busy.current = true
       stop.current = false
       try {
-        const data = await api.get<FacePeopleDto>(base)
-        const pending = photos ? data.pending : []
-        if (!pending.length && !data.selfies.length) {
-          if (photos) toast.success('No new photos to read')
-          return
-        }
         setProgress({ text: 'Getting the face finder ready…', done: 0, total: 0 })
         await loadFaceEngine()
-        let failed = 0
+        let data = await api.get<FacePeopleDto>(peopleBase(projectId))
+        let failed = await readNewSelfies(projectId, data.selfies, (i, n) => setProgress({ text: `Reading guest photo ${i + 1} of ${n}`, done: i, total: n }))
+        if (!photos) return
+        data = await api.get<FacePeopleDto>(peopleBase(projectId))
+        if (data.guests.every((g) => g.selfieUnclear)) return void toast.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
+        if (!data.pending.length) return void toast.success('No new photos to read')
+        let found = new Map<string, FileEntryHandle>()
+        if (originals) {
+          setProgress({ text: 'Finding the originals…', done: 0, total: 0 })
+          found = await findOriginals(originals, data.pending)
+          if (found.size < data.pending.length) toast.info(`${nf.format(data.pending.length - found.size)} originals not found: their stored copies are read instead.`)
+        }
         let row = 0
         let lastRefresh = Date.now()
-        for (const [i, p] of pending.entries()) {
+        for (const [i, p] of data.pending.entries()) {
           if (stop.current) break
-          setProgress({ text: `Reading photo ${nf.format(i + 1)} of ${nf.format(pending.length)}`, done: i, total: pending.length })
+          setProgress({ text: `Reading photo ${nf.format(i + 1)} of ${nf.format(data.pending.length)}`, done: i, total: data.pending.length })
           try {
-            const found = await findFaces(p.url)
-            await api.post(`${base}/photo`, { photoId: p.photoId, aspect: found.aspect, faces: found.faces.map(({ box, descriptor }) => ({ box, descriptor })) })
+            const handle = found.get(p.photoId)
+            const stored = () => fetchPicture(p.url).then((b) => readPhoto(projectId, p.photoId, b))
+            // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
+            if (handle) await handle.getFile().then((f) => readPhoto(projectId, p.photoId, f)).catch(stored)
+            else await stored()
             row = 0
           } catch (e) {
             failed++
@@ -98,18 +156,8 @@ function useScanner(projectId: string) {
             refresh()
           }
         }
-        for (const [i, s] of data.selfies.entries()) {
-          if (stop.current) break
-          setProgress({ text: `Reading guest selfie ${i + 1} of ${data.selfies.length}`, done: i, total: data.selfies.length })
-          try {
-            await api.post(`${base}/selfie`, { guestId: s.guestId, descriptor: await readSelfie(s.url) })
-          } catch {
-            failed++
-          }
-        }
-        if (!stop.current) await api.post(`${base}/link`)
-        if (failed) toast.error(`${failed} could not be read. Press Find people to try them again.`)
-        else if (photos) toast.success(stop.current ? 'Stopped. What was read is saved.' : 'Done')
+        if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)
+        else toast.success(stop.current ? 'Stopped. What was read is saved.' : 'Done')
       } catch (e) {
         toast.error(message(e, 'Could not read the photos'))
       } finally {
@@ -118,28 +166,23 @@ function useScanner(projectId: string) {
         refresh()
       }
     },
-    [base, refresh],
+    [projectId, refresh],
   )
 
   return { progress, run, stop: () => (stop.current = true), refresh }
 }
 
-function Person({ event, personId, people, onBack, onReview, refresh }: { event: FaceEventDto; personId: string; people: FacePersonDto[]; onBack: () => void; onReview: (guestId: string) => void; refresh: () => void }) {
-  const base = `/face-recognition/${event.projectId}/people/${personId}`
+function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: FaceEventDto; guestId: string; check: boolean; onPick: (id: string) => void; onReview: (guestId: string) => void; refresh: () => void }) {
+  const base = `${peopleBase(event.projectId)}/${guestId}`
   const qc = useQueryClient()
-  const key = [...peopleKey(event.projectId), personId]
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<FacePersonDetailDto>(base) })
-  const guests = useFaceGuests(event.projectId, {})
+  const key = [...peopleKey(event.projectId), guestId]
+  const q = useQuery({ queryKey: key, queryFn: () => api.get<FaceGuestPhotosDto>(base) })
   const { reviewed, send } = useFaceActions(event.projectId)
-  const confirm = useConfirm()
-  const [name, setName] = useState<string | null>(null)
-  const [from, setFrom] = useState('')
+  const originals = useCopyOriginals(event.projectId)
   const change = useMutation({
-    mutationFn: (fn: () => Promise<FacePersonDetailDto>) => fn(),
+    mutationFn: (fn: () => Promise<FaceGuestPhotosDto>) => fn(),
     onSuccess: (d) => {
       qc.setQueryData(key, d)
-      setName(null)
-      setFrom('')
       refresh()
     },
     onError: (e) => toast.error(message(e, 'Could not save')),
@@ -147,19 +190,21 @@ function Person({ event, personId, people, onBack, onReview, refresh }: { event:
 
   if (q.isPending) return <Spinner label="Loading" />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
-  const { person: p, photos } = q.data
-  const sent = p.guestStatus === 'SENT'
+  const { guest: g, photos } = q.data
+  const sent = g.status === 'SENT'
+  const shown = photos.filter((p) => p.doubtful === check)
+  const remove = (photoId: string) => change.mutate(() => api.delete(`${base}/photos/${photoId}`))
 
   // The studio has these photos on screen: Send marks them reviewed, then sends. The window is opened
   // during the click, so the browser doesn't block it.
   const sendNow = async () => {
     const w = window.open('', '_blank')
     try {
-      if (p.guestStatus !== 'REVIEWED' && !sent) await reviewed.mutateAsync(p.guestId!)
-      const r = await send.mutateAsync({ guestId: p.guestId!, kind: 'photos' })
+      if (g.status !== 'REVIEWED' && !sent) await reviewed.mutateAsync(g.guestId)
+      const r = await send.mutateAsync({ guestId: g.guestId, kind: 'photos' })
       if (w) w.location.href = r.link
       else window.location.href = r.link
-      toast.success(`Sent to ${p.guestName} · 1 credit`)
+      toast.success(`Sent to ${g.name} · 1 credit`)
       refresh()
     } catch (e) {
       w?.close()
@@ -169,150 +214,162 @@ function Person({ event, personId, people, onBack, onReview, refresh }: { event:
 
   return (
     <div className="stack">
-      <button type="button" className="btn btn-ghost fr-back-btn" onClick={onBack}>
-        <i className="bi bi-arrow-left" aria-hidden="true" /> All people
+      <button type="button" className="btn btn-ghost fr-back-btn" onClick={() => onPick('')}>
+        <i className="bi bi-arrow-left" aria-hidden="true" /> All guests
       </button>
       <Card>
         <div className="fr-person-head">
-          <FaceCircle cover={p.cover} />
+          <FaceCircle cover={check ? g.doubtfulCover : g.cover} selfieUrl={g.selfieUrl} />
           <div>
-            <h2>{facePersonLabel(p)}</h2>
+            <h2>
+              {faceGuestLabel(g)}
+              {check ? ' – please check' : ''}
+            </h2>
             <p className="muted">
-              {nf.format(p.photos)} photo{p.photos === 1 ? '' : 's'} {p.guestStatus && <GuestStatus s={p.guestStatus} />}
+              {g.phone.replace(/^\+91/, '+91 ')} · {count(g.photos)}
+              {g.doubtful ? ` · ${nf.format(g.doubtful)} to check` : ''} <GuestStatus s={g.status} />
             </p>
           </div>
+          <img className="fr-selfie-small" src={fileUrl(g.selfieUrl)} alt={`${g.name}’s registration photo`} />
         </div>
-        <div className="fr-person-form">
-          <label>
-            <span>Registered guest</span>
-            <select aria-label="Registered guest" value={p.guestId ?? ''} disabled={change.isPending} onChange={(e) => change.mutate(() => api.put(base, { guestId: e.target.value || null }))}>
-              <option value="">Not a registered guest</option>
-              {(guests.data ?? []).map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} · {g.phone.replace(/^\+91/, '+91 ')}
-                </option>
-              ))}
-            </select>
-          </label>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              change.mutate(() => api.put(base, { name: name ?? p.name }))
-            }}
-          >
-            <label>
-              <span>Name</span>
-              <input aria-label="Name" maxLength={60} value={name ?? p.name} placeholder={p.guestName ?? `Person ${p.number}`} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <button type="submit" className="btn btn-ghost" disabled={name === null || name === p.name || change.isPending}>
-              Save name
-            </button>
-          </form>
-          <div>
-            <label>
-              <span>Same person as</span>
-              <select aria-label="Same person as" value={from} onChange={(e) => setFrom(e.target.value)}>
-                <option value="">Choose to merge…</option>
-                {people
-                  .filter((x) => x.id !== p.id)
-                  .map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {facePersonLabel(x)} · {x.photos} photos
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={!from || change.isPending}
-              onClick={() =>
-                void confirm({
-                  title: 'Merge these two?',
-                  message: 'Their photos become one person. A single wrong photo can be taken out again.',
-                  confirmLabel: 'Merge',
-                  icon: 'people',
-                  onConfirm: async () => {
-                    await change.mutateAsync(() => api.post(`${base}/merge`, { fromId: from }))
-                  },
-                })
-              }
-            >
-              Merge
-            </button>
-          </div>
-        </div>
-        <div className="fr-person-actions">
-          {p.guestId && (
-            <button type="button" className="btn btn-primary" disabled={send.isPending || reviewed.isPending} onClick={() => void sendNow()}>
-              <i className="bi bi-whatsapp" aria-hidden="true" /> {sent ? 'Send again' : 'Send'}
-            </button>
-          )}
-          {p.guestId && (
-            <button type="button" className="btn btn-ghost" onClick={() => onReview(p.guestId!)}>
-              <i className="bi bi-plus-lg" aria-hidden="true" /> Check or add missed photos
-            </button>
-          )}
-          <a className="btn btn-ghost" href={fileUrl(`/api/v1${base}/zip`)}>
-            <i className="bi bi-download" aria-hidden="true" /> Download photos
-          </a>
-        </div>
-        {p.guestId && <p className="muted fr-note">Check the photos below before you send. Sending uses 1 WhatsApp credit.</p>}
-      </Card>
-      <section aria-label={`Photos of ${facePersonLabel(p)}`}>
-        <div className="fr-photo-grid whole">
-          {photos.map((ph) => (
-            <figure key={ph.photoId} className="fr-photo">
-              <img src={fileUrl(ph.thumbUrl)} alt="" loading="lazy" />
-              {photos.length > 1 && (
-                <button type="button" className="fr-photo-x" title="Not this person" aria-label="Remove this photo (not this person)" disabled={change.isPending} onClick={() => change.mutate(() => api.delete(`${base}/photos/${ph.photoId}`))}>
-                  <i className="bi bi-x-lg" aria-hidden="true" />
+        {check ? (
+          <>
+            <p className="muted">These might be {g.name}. They are not sent until you say yes.</p>
+            <div className="fr-person-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => onPick(g.guestId)}>
+                Back to {g.name}’s photos
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="fr-person-actions">
+              <button type="button" className="btn btn-primary" disabled={!g.photos || send.isPending || reviewed.isPending} onClick={() => void sendNow()}>
+                <i className="bi bi-whatsapp" aria-hidden="true" /> {sent ? 'Send again' : 'Send'}
+              </button>
+              {canCopyLocally() && (
+                <button type="button" className="btn btn-ghost" disabled={!g.photos || Boolean(originals.copying)} onClick={() => void originals.copy(g.guestId)}>
+                  <i className="bi bi-folder-plus" aria-hidden="true" /> Copy originals to a folder
                 </button>
               )}
-            </figure>
-          ))}
-        </div>
+              <button type="button" className="btn btn-ghost" onClick={() => onReview(g.guestId)}>
+                <i className="bi bi-plus-lg" aria-hidden="true" /> Add missed photos
+              </button>
+              <a className="btn btn-ghost" href={fileUrl(`/api/v1${base}/zip`)}>
+                <i className="bi bi-download" aria-hidden="true" /> Download copies
+              </a>
+              {g.doubtful > 0 && (
+                <button type="button" className="btn btn-ghost" onClick={() => onPick(`${g.guestId}${CHECK}`)}>
+                  <i className="bi bi-question-circle" aria-hidden="true" /> Check {count(g.doubtful)}
+                </button>
+              )}
+            </div>
+            {originals.copying && (
+              <p className="muted" role="status">
+                {originals.copying}
+              </p>
+            )}
+            <p className="muted fr-note">
+              Send opens WhatsApp with the gallery link (1 credit). For full quality, copy the originals, then in that chat press 📎 → Document and choose the photos in {g.name}’s folder.
+            </p>
+          </>
+        )}
+      </Card>
+      <section aria-label={check ? `Photos to check for ${g.name}` : `Photos of ${g.name}`}>
+        {shown.length === 0 ? (
+          <p className="muted">{check ? 'Nothing left to check.' : 'No sure photos yet.'}</p>
+        ) : (
+          <div className="fr-photo-grid whole">
+            {shown.map((ph) => (
+              <figure key={ph.photoId} className="fr-photo">
+                <img src={fileUrl(ph.thumbUrl)} alt="" loading="lazy" />
+                {check ? (
+                  <figcaption className="fr-ask">
+                    <button type="button" className="btn btn-primary btn-sm" disabled={change.isPending} onClick={() => change.mutate(() => api.post(`${base}/confirm`, { photoIds: [ph.photoId] }))}>
+                      Yes
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={change.isPending} onClick={() => remove(ph.photoId)}>
+                      Not this person
+                    </button>
+                  </figcaption>
+                ) : (
+                  <button type="button" className="fr-photo-x" title="Not this person" aria-label="Remove this photo (not this person)" disabled={change.isPending} onClick={() => remove(ph.photoId)}>
+                    <i className="bi bi-x-lg" aria-hidden="true" />
+                  </button>
+                )}
+              </figure>
+            ))}
+          </div>
+        )}
       </section>
     </div>
+  )
+}
+
+/** A guest's circle, and after it their "please check" circle when there is one. */
+function Circles({ g, onPick }: { g: FacePeopleGuestDto; onPick: (id: string) => void }) {
+  return (
+    <>
+      <button type="button" className="fr-person" onClick={() => onPick(g.guestId)}>
+        <FaceCircle cover={g.cover} selfieUrl={g.selfieUrl} />
+        <strong>{faceGuestLabel(g)}</strong>
+        <span>{count(g.photos)}</span>
+        {g.selfieUnclear ? <span className="fr-unclear">Their photo isn’t clear</span> : <GuestStatus s={g.status} />}
+      </button>
+      {g.doubtful > 0 && (
+        <button type="button" className="fr-person doubt" onClick={() => onPick(`${g.guestId}${CHECK}`)}>
+          <FaceCircle cover={g.doubtfulCover} selfieUrl={g.selfieUrl} />
+          <strong>{faceGuestLabel(g)} – please check</strong>
+          <span>{count(g.doubtful)}</span>
+        </button>
+      )}
+    </>
   )
 }
 
 export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEventDto; personId: string | null; onPick: (id: string) => void; onReview: (guestId: string) => void }) {
   const { save } = useFaceActions(event.projectId)
   const scanner = useScanner(event.projectId)
-  const q = useQuery({ queryKey: peopleKey(event.projectId), queryFn: () => api.get<FacePeopleDto>(`/face-recognition/${event.projectId}/people`) })
+  const originals = useCopyOriginals(event.projectId)
+  const q = useQuery({ queryKey: peopleKey(event.projectId), queryFn: () => api.get<FacePeopleDto>(peopleBase(event.projectId)) })
   const [folders, setFolders] = useState<string[]>(event.setup.scanFolderIds)
+  const [useOriginals, setUseOriginals] = useState(false)
   const dirty = folders.slice().sort().join() !== event.setup.scanFolderIds.slice().sort().join()
   const data = q.data
   const { run, progress } = scanner
 
-  // Guests who registered since the last visit are matched when the page is opened.
-  const lateSelfies = Boolean(data?.people.length && data.selfies.length)
+  // The photos of guests who registered since the last visit are read when the page is opened.
+  const newSelfies = Boolean(data?.selfies.length)
   const ran = useRef(false)
   useEffect(() => {
-    if (!lateSelfies || ran.current) return
+    if (!newSelfies || ran.current) return
     ran.current = true
     void run(false)
-  }, [lateSelfies, run])
+  }, [newSelfies, run])
 
-  const findPeople = async () => {
+  const findGuests = async () => {
+    // The folder picker must open straight from the click, before anything else.
+    const dir = useOriginals ? await pickFolder() : undefined
+    if (dir === null) return
     try {
       if (dirty) await save.mutateAsync({ ...event.setup, scanFolderIds: folders })
     } catch (e) {
       toast.error(message(e, 'Could not save the folder choice'))
       return
     }
-    await run(true)
+    await run(true, dir)
   }
 
   if (q.isPending) return <Spinner label="Loading" />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
-  if (personId) return <Person key={personId} event={event} personId={personId} people={data!.people} onBack={() => onPick('')} onReview={onReview} refresh={scanner.refresh} />
+  const [guestId, check] = personId ? [personId.replace(CHECK, ''), personId.endsWith(CHECK)] : [null, false]
+  if (guestId) return <Guest key={personId} event={event} guestId={guestId} check={check} onPick={onPick} onReview={onReview} refresh={scanner.refresh} />
+  const guests = data!.guests
 
   return (
     <div className="stack">
-      <Card title="Find people">
-        <p className="muted">Choose the photo folders of this event, then press Find people. Photos are only read, never changed.</p>
+      <Card title="Find guests">
+        <p className="muted">Choose the photo folders of this event, then press Find guests. Only guests who registered are looked for; photos are only read, never changed.</p>
         {event.folders.length === 0 ? (
           <p className="muted">This event has no photo folders yet.</p>
         ) : (
@@ -327,6 +384,12 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
             ))}
           </div>
         )}
+        {canCopyLocally() && (
+          <label className="rm-check">
+            <input type="checkbox" disabled={Boolean(progress)} checked={useOriginals} onChange={(e) => setUseOriginals(e.target.checked)} />
+            <span>Read from the original photos on this computer (clearer). You’ll choose their folder.</span>
+          </label>
+        )}
         {progress ? (
           <div className="fr-progress" role="status" aria-live="polite">
             <p>{progress.text}</p>
@@ -337,30 +400,39 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
             </button>
           </div>
         ) : (
-          <button type="button" className="btn btn-primary" disabled={!folders.length || save.isPending} onClick={() => void findPeople()}>
-            <i className="bi bi-person-bounding-box" aria-hidden="true" /> Find people
-          </button>
+          <div className="fr-person-actions">
+            <button type="button" className="btn btn-primary" disabled={!folders.length || !guests.length || save.isPending} onClick={() => void findGuests()}>
+              <i className="bi bi-person-bounding-box" aria-hidden="true" /> Find guests
+            </button>
+          </div>
         )}
       </Card>
-      <Card title={`People (${nf.format(data!.people.length)})`}>
+      <Card title={`Registered guests (${nf.format(guests.length)})`}>
         <p className="muted" data-testid="face-people-summary">
-          {nf.format(data!.scanned)} photos read · {nf.format(data!.noFace)} with no face · {nf.format(data!.pending.length)} still to read
+          {nf.format(data!.scanned)} photos read · {nf.format(data!.pending.length)} still to read
         </p>
-        {data!.people.length === 0 ? (
-          <EmptyState icon="people" title="No people yet" text="Press Find people to group the faces in your photos." />
+        {guests.length === 0 ? (
+          <EmptyState icon="people" title="No guests yet" text="Share the QR from QR & Setup. Each guest who registers appears here." />
         ) : (
-          <div className="fr-people" data-testid="face-people">
-            {data!.people.map((p) => (
-              <button key={p.id} type="button" className="fr-person" onClick={() => onPick(p.id)}>
-                <FaceCircle cover={p.cover} />
-                <strong>{facePersonLabel(p)}</strong>
-                <span>
-                  {nf.format(p.photos)} photo{p.photos === 1 ? '' : 's'}
-                </span>
-                {p.guestStatus && <GuestStatus s={p.guestStatus} />}
-              </button>
-            ))}
-          </div>
+          <>
+            {canCopyLocally() && guests.some((g) => g.photos > 0) && (
+              <p>
+                <button type="button" className="btn btn-ghost" disabled={Boolean(originals.copying)} onClick={() => void originals.copy()}>
+                  <i className="bi bi-folder-plus" aria-hidden="true" /> Copy originals for all guests
+                </button>{' '}
+                {originals.copying && (
+                  <span className="muted" role="status">
+                    {originals.copying}
+                  </span>
+                )}
+              </p>
+            )}
+            <div className="fr-people" data-testid="face-people">
+              {guests.map((g) => (
+                <Circles key={g.guestId} g={g} onPick={onPick} />
+              ))}
+            </div>
+          </>
         )}
       </Card>
     </div>

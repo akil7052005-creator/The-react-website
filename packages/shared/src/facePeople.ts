@@ -1,17 +1,20 @@
-// Face Recognition "People" (FACE_PEOPLE_ENABLED): faces are found in the studio's browser; the server
-// groups the ones that look like the same person and names a group from a guest's selfie. A face is
-// described by 128 numbers; the smaller the distance between two, the more alike they are.
+// Face Recognition "People" (FACE_PEOPLE_ENABLED): faces are found in the studio's browser and compared
+// with the guests who registered through the QR, and nobody else. A face is described by 128 numbers;
+// the smaller the distance between two, the more alike they are. A face that is clearly one guest's is
+// "sure"; one that only might be is "doubtful" and waits for the studio. Every other face is dropped.
 
 import { z } from 'zod'
-import { cleanFaceName, FACE_NAME_MAX, type FaceGuestStatus } from './faceRecognition'
+import type { FaceGuestStatus } from './faceRecognition'
 
 export const FACE_DESCRIPTOR_SIZE = 128
 /** 128 little-endian 32-bit floats, base64. */
 export const FACE_DESCRIPTOR_BASE64_LENGTH = 684
-/** A face joins a group at this distance or closer. */
-export const FACE_PEOPLE_DISTANCE = 0.54
-/** A guest's selfie names a group only when this close (stricter: it decides who receives the photos). */
-export const FACE_PEOPLE_GUEST_DISTANCE = 0.5
+/** This close to a guest's photo, or closer: sure. */
+export const FACE_SURE_DISTANCE = 0.48
+/** Further than sure but this close: doubtful. Further still: not that guest. */
+export const FACE_DOUBT_DISTANCE = 0.58
+/** Another guest this nearly as close makes it doubtful. */
+export const FACE_TIE_MARGIN = 0.05
 export const FACE_PEOPLE_MAX_FACES = 100
 
 export function faceDistance(a: ArrayLike<number>, b: ArrayLike<number>) {
@@ -20,51 +23,43 @@ export function faceDistance(a: ArrayLike<number>, b: ArrayLike<number>) {
   return Math.sqrt(sum)
 }
 
-export function meanDescriptor(list: ArrayLike<number>[]): number[] {
-  const out = new Array<number>(list[0]?.length ?? 0).fill(0)
-  for (const d of list) for (let i = 0; i < out.length; i++) out[i] += d[i] / list.length
-  return out
+export interface FaceFound {
+  descriptor: ArrayLike<number>
+  /** Tiny or blurry: never sure. */
+  low?: boolean
 }
-
-/** The mean after one more face joins a group of `count`. */
-export function addToMean(mean: ArrayLike<number>, count: number, d: ArrayLike<number>): number[] {
-  return Array.from({ length: mean.length }, (_, i) => (mean[i] * count + d[i]) / (count + 1))
+export interface FaceSample {
+  id: string
+  /** One per registration photo; each is compared separately. */
+  descriptors: ArrayLike<number>[]
+}
+export interface FaceAllocation {
+  /** Index into the photo's faces. */
+  face: number
+  guest: string
+  doubtful: boolean
 }
 
 /**
- * For the faces of ONE photo: the group each joins (its index), or null for a new group. The closest
- * pairs are taken first, and two faces of one photo never join the same group (they are two people).
+ * Which guest each face of ONE photo is. The closest pairs are taken first, a face goes to one guest
+ * only, and a guest is in a photo once. Faces that are nobody registered are not returned.
  */
-export function assignFaces(groups: ArrayLike<number>[], faces: ArrayLike<number>[], limit = FACE_PEOPLE_DISTANCE): (number | null)[] {
-  const pairs: { face: number; group: number; d: number }[] = []
-  faces.forEach((f, face) =>
-    groups.forEach((g, group) => {
-      const d = faceDistance(f, g)
-      if (d <= limit) pairs.push({ face, group, d })
-    }),
-  )
-  const out: (number | null)[] = faces.map(() => null)
-  const taken = new Set<number>()
+export function allocateFaces(faces: FaceFound[], guests: FaceSample[]): FaceAllocation[] {
+  const near = faces.map((f) => guests.map((g) => Math.min(...g.descriptors.map((d) => faceDistance(f.descriptor, d)))))
+  const pairs: { face: number; guest: number; d: number }[] = []
+  near.forEach((row, face) => row.forEach((d, guest) => d <= FACE_DOUBT_DISTANCE && pairs.push({ face, guest, d })))
+  const faceDone = new Set<number>()
+  const guestDone = new Set<number>()
+  const out: FaceAllocation[] = []
   for (const p of pairs.sort((a, b) => a.d - b.d)) {
-    if (out[p.face] !== null || taken.has(p.group)) continue
-    out[p.face] = p.group
-    taken.add(p.group)
+    if (faceDone.has(p.face) || guestDone.has(p.guest)) continue
+    faceDone.add(p.face)
+    guestDone.add(p.guest)
+    const other = Math.min(Infinity, ...near[p.face].filter((_, g) => g !== p.guest))
+    const doubtful = p.d > FACE_SURE_DISTANCE || Boolean(faces[p.face].low) || other - p.d < FACE_TIE_MARGIN
+    out.push({ face: p.face, guest: guests[p.guest].id, doubtful })
   }
   return out
-}
-
-/** The guest whose selfie is closest to a group, if close enough. */
-export function closestGuest<T extends { descriptor: ArrayLike<number> }>(group: ArrayLike<number>, guests: T[], limit = FACE_PEOPLE_GUEST_DISTANCE): T | null {
-  let best: T | null = null
-  let bestD = limit
-  for (const g of guests) {
-    const d = faceDistance(group, g.descriptor)
-    if (d <= bestD) {
-      best = g
-      bestD = d
-    }
-  }
-  return best
 }
 
 // ---------------------------------------------------------------- requests
@@ -79,50 +74,81 @@ const share = z.number().min(-1).max(2)
 export const facePeopleScanSchema = z.object({
   photoId: z.string().uuid(),
   aspect: z.number().min(0.05).max(20),
-  faces: z.array(z.object({ box: z.tuple([share, share, share, share]), descriptor })).max(FACE_PEOPLE_MAX_FACES),
+  faces: z.array(z.object({ box: z.tuple([share, share, share, share]), descriptor, low: z.boolean().optional() })).max(FACE_PEOPLE_MAX_FACES),
 })
 export type FacePeopleScan = z.output<typeof facePeopleScanSchema>
 
-/** A guest's selfie as read in the browser; null = no single clear face. */
-export const facePeopleSelfieSchema = z.object({ guestId: z.string().uuid(), descriptor: descriptor.nullable() })
+/** A guest's registration photos as read in the browser; null = no single clear face. */
+export const facePeopleSelfieSchema = z.object({ guestId: z.string().uuid(), descriptor: descriptor.nullable(), descriptor2: descriptor.nullable().optional() })
 export type FacePeopleSelfie = z.output<typeof facePeopleSelfieSchema>
 
-export const facePersonUpdateSchema = z.object({
-  name: z.preprocess((v) => (typeof v === 'string' ? cleanFaceName(v) : v), z.string().max(FACE_NAME_MAX, `At most ${FACE_NAME_MAX} characters`).optional()),
-  guestId: z.string().uuid().nullable().optional(),
-})
-export type FacePersonUpdate = z.output<typeof facePersonUpdateSchema>
+/** "Yes, this is them" for doubtful photos. */
+export const faceConfirmSchema = z.object({ photoIds: z.array(z.string().uuid()).min(1).max(500) })
+export type FaceConfirm = z.output<typeof faceConfirmSchema>
 
-export const facePersonMergeSchema = z.object({ fromId: z.string().uuid() })
+/** Folders of an upload that should be searched for guests too. */
+export const facePeopleFoldersSchema = z.object({ folderIds: z.array(z.string().uuid()).min(1).max(200) })
+export type FacePeopleFolders = z.output<typeof facePeopleFoldersSchema>
 
 // ---------------------------------------------------------------- API shapes
 
-export interface FacePersonDto {
-  id: string
+/** A face circle's picture. box = [x, y, width, height, photo width / height]. */
+export interface FaceCoverDto {
+  thumbUrl: string
+  box: number[]
+}
+
+export interface FacePeopleGuestDto {
+  guestId: string
+  /** 1, 2, 3… in the order the guests registered. */
   number: number
-  /** Typed by the studio ('' when not). */
   name: string
-  guestId: string | null
-  guestName: string | null
-  guestStatus: FaceGuestStatus | null
+  phone: string
+  status: FaceGuestStatus
+  /** Sure photos: the ones that are sent. */
   photos: number
-  /** The largest face of the group, for the round picture. box = [x, y, width, height, aspect]. */
-  cover: { thumbUrl: string; box: number[] }
+  /** Photos waiting for "Yes" or "Not this person". */
+  doubtful: number
+  cover: FaceCoverDto | null
+  doubtfulCover: FaceCoverDto | null
+  selfieUrl: string
+  /** No clear face could be read from their photo. */
+  selfieUnclear: boolean
+}
+
+/** A photo still to be searched: its stored copy, and what identifies its original. */
+export interface FaceOriginalDto {
+  photoId: string
+  originalName: string | null
+  folder: string | null
+  size: number | null
+  relativePath: string | null
+  sha256: string | null
 }
 
 export interface FacePeopleDto {
-  people: FacePersonDto[]
-  /** Photos of the chosen folders already read, and how many of them had no face. */
+  guests: FacePeopleGuestDto[]
+  /** Photos of the chosen folders searched for every registered guest. */
   scanned: number
-  noFace: number
-  pending: { photoId: string; url: string }[]
-  /** Guest selfies still to be read in the browser. */
-  selfies: { guestId: string; url: string }[]
+  pending: (FaceOriginalDto & { url: string })[]
+  /** Guest photos still to be read in the browser. */
+  selfies: { guestId: string; url: string; url2: string | null }[]
 }
 
-export interface FacePersonDetailDto {
-  person: FacePersonDto
-  photos: { photoId: string; thumbUrl: string }[]
+export interface FaceGuestPhotosDto {
+  guest: FacePeopleGuestDto
+  photos: { photoId: string; thumbUrl: string; doubtful: boolean }[]
 }
 
-export const facePersonLabel = (p: { number: number; name: string; guestName: string | null }) => p.guestName || p.name || `Person ${p.number}`
+/** Each guest's sure photos, to copy their originals into a folder per guest. */
+export interface FaceGuestOriginalsDto {
+  event: string
+  guests: { guestId: string; number: number; name: string; phone: string; photos: FaceOriginalDto[] }[]
+}
+
+/** "1 · Ravi" */
+export const faceGuestLabel = (g: { number: number; name: string }) => `${g.number} · ${g.name}`
+
+/** The guest's folder of originals: "1 - Ravi - 9840012345", safe for any computer. */
+export const faceGuestFolderName = (g: { number: number; name: string; phone: string }) =>
+  `${g.number} - ${g.name.replace(/[\\/:*?"<>|.]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Guest'} - ${g.phone.replace(/^\+91/, '').replace(/\D/g, '')}`.slice(0, 120)

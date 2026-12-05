@@ -10,7 +10,7 @@ export function useFaceLive() {
 
 /** The People page (FACE_PEOPLE_ENABLED on the server). Off: the Scan photos and Review & Send tabs, as before. */
 export function useFacePeople() {
-  return useMeQuery({ cached: true }).data?.features.facePeople === true
+  return useMeQuery({ cached: true }).data?.features?.facePeople === true
 }
 
 export const faceKeys = {

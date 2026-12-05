@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ONLINE_BYTES_PER_PHOTO,
+  type FacePeopleDto,
   type SelectionFolderDto,
   type StudioSelectionPhotoDto,
   type UploadCompleteDto,
@@ -13,6 +14,8 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
+import { useFacePeople } from '../face/faceApi'
+import { createUploadReader, peopleBase, type UploadReading } from '../face/reading'
 import { Modal } from '../Modal'
 import { Spinner } from '../ui'
 import { newPhotosFor, rejectReason, relativePathOf, scanInputFiles, splitUploaded, targetsOf, toRow, type FolderRow, type PickedFolder, type SkippedFile } from './folderUpload'
@@ -105,6 +108,13 @@ export function UploadFoldersModal({
   const queue = useRef<UploadQueue | null>(null)
   const keySeq = useRef(0)
   const limitsQ = useQuery({ queryKey: UPLOAD_LIMITS_KEY, queryFn: () => api.get<UploadLimitsDto>('/me/upload-limits') })
+  // Face Recognition's People page: when this event has registered guests, they can be found as it uploads.
+  const facePeople = useFacePeople()
+  const faceQ = useQuery({ queryKey: ['face', 'people', selectionId], queryFn: () => api.get<FacePeopleDto>(peopleBase(selectionId)), enabled: open && facePeople, retry: false })
+  const guestCount = faceQ.data?.guests.length ?? 0
+  const [findGuests, setFindGuests] = useState(true)
+  const [reading, setReading] = useState<UploadReading | null>(null)
+  const faceReader = useRef<ReturnType<typeof createUploadReader> | null>(null)
 
   // An unfinished upload of this event? Offer to resume it.
   useEffect(() => {
@@ -135,6 +145,7 @@ export function UploadFoldersModal({
   }, [busy])
 
   useEffect(() => () => stopCopyPool(), [])
+  useEffect(() => () => faceReader.current?.stop(), [])
 
   /**
    * Adds picked folders to the list. A folder the event already has (an earlier upload, maybe one
@@ -235,6 +246,7 @@ export function UploadFoldersModal({
     setFinished(null)
     setStopped(null)
     setResuming(null)
+    setReading(null)
   }
 
   const close = () => {
@@ -270,6 +282,9 @@ export function UploadFoldersModal({
       uploadingFolderIds.clear()
       setBusy(false)
       queue.current = null
+      faceReader.current?.stop()
+      faceReader.current = null
+      void qc.invalidateQueries({ queryKey: ['face'] })
       refreshSelection(qc, selectionId)
       void qc.invalidateQueries({ queryKey: UPLOAD_LIMITS_KEY })
     }
@@ -295,6 +310,20 @@ export function UploadFoldersModal({
         items.push({ key, file: f, relativePath, folderId: ids[r.key] ?? null, photoId: resume?.inflight[key] })
       }
     }
+    // Registered guests are looked for in each original once it has uploaded, without holding the upload up.
+    setReading(null)
+    const photoFolders = Object.values(ids)
+    if (findGuests && guestCount > 0 && photoFolders.length) {
+      try {
+        await api.post(`${peopleBase(selectionId)}/folders`, { folderIds: photoFolders })
+        faceReader.current = createUploadReader(selectionId, setReading)
+        setReading({ ...faceReader.current.state })
+      } catch {
+        toast.error('Guests won’t be looked for during this upload. Use “Find guests” on the People page afterwards.')
+      }
+    }
+    const fileOf = new Map(items.map((i) => [i.key, i.file]))
+
     const total = items.length + alreadyDone
     const writer = progressWriter({ selectionId, total, done: [...doneKeys], inflight: { ...(resume?.inflight ?? {}) }, folders: list.map((r) => r.name) })
     writer.flush()
@@ -307,8 +336,10 @@ export function UploadFoldersModal({
       const p = perRow[rk]
       const name = r.key.split('|')[0]
       p.done++
-      if (r.outcome === 'uploaded') p.uploaded++
-      else if (r.outcome === 'skipped') {
+      if (r.outcome === 'uploaded') {
+        p.uploaded++
+        faceReader.current?.push(fileOf.get(r.key)!, r.photoId)
+      } else if (r.outcome === 'skipped') {
         p.skipped.push({ name, reason: r.reason })
         skippedAll.push({ name, reason: r.reason })
       } else p.failed.push({ name, error: r.error })
@@ -337,6 +368,17 @@ export function UploadFoldersModal({
     const outcome = await q.run()
     writer.flush()
     const s = q.state
+
+    if (faceReader.current) {
+      if (outcome.cancelled) faceReader.current.stop()
+      const r = await faceReader.current.done()
+      if (!outcome.cancelled && r.queued) {
+        toast.success(`Looked for guests in ${r.read.toLocaleString('en-IN')} photo${r.read === 1 ? '' : 's'}`, {
+          description: r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.',
+          duration: 10_000,
+        })
+      }
+    }
 
     if (outcome.cancelled) {
       toast.info(`Upload cancelled — ${s.uploaded} of ${items.length} photos uploaded`, { description: 'Open Upload Folder again to resume.' })
@@ -468,6 +510,11 @@ export function UploadFoldersModal({
             <div className="uf-track big" role="progressbar" aria-valuenow={progress.done} aria-valuemin={0} aria-valuemax={progress.total} aria-label="Upload progress">
               <span style={{ width: `${pct}%` }} />
             </div>
+            {reading && (
+              <p className="uf-hint" role="status" data-testid="upload-faces">
+                <i className="bi bi-person-bounding-box" aria-hidden="true" /> Looking for registered guests: {(reading.read + reading.failed).toLocaleString('en-IN')} of {reading.queued.toLocaleString('en-IN')} uploaded photos
+              </p>
+            )}
             {progress.offline && (
               <p className="uf-offline" role="alert">
                 <i className="bi bi-wifi-off" aria-hidden="true" /> You’re offline. The upload is paused and continues when you’re back online.
@@ -483,7 +530,7 @@ export function UploadFoldersModal({
                   <i className="bi bi-pause-fill" /> Pause
                 </button>
               )}
-              <button type="button" className="uf-pill ghost danger" onClick={() => queue.current?.cancel()}>
+              <button type="button" className="uf-pill ghost danger" onClick={() => (queue.current?.cancel(), faceReader.current?.stop())}>
                 <i className="bi bi-x-lg" /> Cancel
               </button>
             </div>
@@ -622,6 +669,14 @@ export function UploadFoldersModal({
             <i className="bi bi-cloud-arrow-up" aria-hidden="true" /> {photoCount.toLocaleString('en-IN')} photos · about {formatBytes(photoCount * ONLINE_BYTES_PER_PHOTO)} online (originals{' '}
             {formatBytes(originalBytes)} stay on this computer)
           </p>
+        )}
+        {!busy && !finished && faceQ.data && guestCount > 0 && (
+          <label className="uf-hint rm-check" data-testid="find-guests">
+            <input type="checkbox" checked={findGuests} onChange={(e) => setFindGuests(e.target.checked)} />
+            <span>
+              Find registered guests while uploading ({guestCount.toLocaleString('en-IN')} registered). Faces are read from your original photos on this computer; keep this page open.
+            </span>
+          </label>
         )}
         <p className="uf-hint">
           <i className="bi bi-info-circle" /> Each subfolder becomes an album. Picking a folder that’s already in this event adds only the photos not uploaded yet, so nothing is uploaded twice.

@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
-import { FileInterceptor } from '@nestjs/platform-express'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UploadedFile, UploadedFiles, UseInterceptors } from '@nestjs/common'
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express'
 import { ApiConsumes, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
 import {
@@ -121,6 +121,12 @@ export class FaceController {
     return this.faces.guests(studioId, projectId, q)
   }
 
+  /** The guest's second photo, when they gave one (People page). */
+  @Get(':projectId/guests/:guestId/selfie2')
+  async selfie2(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('guestId', ParseUUIDPipe) guestId: string, @Res() res: Response) {
+    sendImage(res, await this.faces.selfie(studioId, projectId, guestId, true))
+  }
+
   @Get(':projectId/guests/:guestId/selfie')
   async selfie(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('guestId', ParseUUIDPipe) guestId: string, @Res() res: Response) {
     sendImage(res, await this.faces.selfie(studioId, projectId, guestId))
@@ -212,9 +218,17 @@ export class PublicFaceController {
   @HttpCode(201)
   @GuestThrottle()
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('selfie', uploadOptions(10)))
-  register(@Param('code') code: string, @Body(zod(faceRegisterSchema)) body: FaceRegister, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: Request) {
-    return this.guests.register(code, body, file, req.ip ?? 'unknown')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'selfie', maxCount: 1 },
+        { name: 'selfie2', maxCount: 1 },
+      ],
+      { ...uploadOptions(10), limits: { ...uploadOptions(10).limits, files: 2 } },
+    ),
+  )
+  register(@Param('code') code: string, @Body(zod(faceRegisterSchema)) body: FaceRegister, @UploadedFiles() files: { selfie?: Express.Multer.File[]; selfie2?: Express.Multer.File[] } | undefined, @Req() req: Request) {
+    return this.guests.register(code, body, files?.selfie?.[0], req.ip ?? 'unknown', files?.selfie2?.[0])
   }
 
   @Post('delete')

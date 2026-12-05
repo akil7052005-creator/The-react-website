@@ -440,7 +440,7 @@ export function ReviewTab({ event, guestId, onPick }: { event: FaceEventDto; gue
             </aside>
             <section aria-label={`Photos found for ${r.guest.name}`}>
               {r.matches.length === 0 ? (
-                <EmptyState icon="images" title="No photos yet" text={people ? 'Press Find people on the People tab, or add photos by hand.' : 'Scan more folders, use Find photos, or add photos by hand.'} />
+                <EmptyState icon="images" title="No photos yet" text={people ? 'Press Find guests on the People tab, or add photos by hand.' : 'Scan more folders, use Find photos, or add photos by hand.'} />
               ) : (
                 <div className="fr-photo-grid">
                   {r.matches.map((m) => (

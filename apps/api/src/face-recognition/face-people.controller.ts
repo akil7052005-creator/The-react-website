@@ -1,8 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { facePeopleScanSchema, facePeopleSelfieSchema, facePersonMergeSchema, facePersonUpdateSchema, type FacePeopleScan, type FacePeopleSelfie, type FacePersonUpdate } from '@weddyzone/shared'
+import { faceConfirmSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
 import type { Response } from 'express'
-import type { z } from 'zod'
 import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
 import { FacePeopleService } from './face-people.service'
@@ -33,52 +32,47 @@ export class FacePeopleController {
     return this.people.selfie(studioId, projectId, body)
   }
 
-  @Post('link')
+  @Post('folders')
   @HttpCode(200)
-  link(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string) {
-    return this.people.linkGuests(studioId, projectId)
+  @ApiZodBody(facePeopleFoldersSchema)
+  folders(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(zod(facePeopleFoldersSchema)) body: FacePeopleFolders) {
+    return this.people.addFolders(studioId, projectId, body)
   }
 
-  @Get(':personId')
-  detail(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('personId', ParseUUIDPipe) personId: string) {
-    return this.people.detail(studioId, projectId, personId)
+  @Get('originals')
+  originals(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string) {
+    return this.people.originals(studioId, projectId)
   }
 
-  @Put(':personId')
-  @ApiZodBody(facePersonUpdateSchema)
-  update(
+  @Get(':guestId')
+  detail(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('guestId', ParseUUIDPipe) guestId: string) {
+    return this.people.detail(studioId, projectId, guestId)
+  }
+
+  @Post(':guestId/confirm')
+  @HttpCode(200)
+  @ApiZodBody(faceConfirmSchema)
+  confirm(
     @StudioId() studioId: string,
     @Param('projectId', ParseUUIDPipe) projectId: string,
-    @Param('personId', ParseUUIDPipe) personId: string,
-    @Body(zod(facePersonUpdateSchema)) body: FacePersonUpdate,
+    @Param('guestId', ParseUUIDPipe) guestId: string,
+    @Body(zod(faceConfirmSchema)) body: FaceConfirm,
   ) {
-    return this.people.update(studioId, projectId, personId, body)
+    return this.people.confirm(studioId, projectId, guestId, body)
   }
 
-  @Delete(':personId/photos/:photoId')
+  @Delete(':guestId/photos/:photoId')
   removePhoto(
     @StudioId() studioId: string,
     @Param('projectId', ParseUUIDPipe) projectId: string,
-    @Param('personId', ParseUUIDPipe) personId: string,
+    @Param('guestId', ParseUUIDPipe) guestId: string,
     @Param('photoId', ParseUUIDPipe) photoId: string,
   ) {
-    return this.people.removePhoto(studioId, projectId, personId, photoId)
+    return this.people.removePhoto(studioId, projectId, guestId, photoId)
   }
 
-  @Post(':personId/merge')
-  @HttpCode(200)
-  @ApiZodBody(facePersonMergeSchema)
-  merge(
-    @StudioId() studioId: string,
-    @Param('projectId', ParseUUIDPipe) projectId: string,
-    @Param('personId', ParseUUIDPipe) personId: string,
-    @Body(zod(facePersonMergeSchema)) body: z.output<typeof facePersonMergeSchema>,
-  ) {
-    return this.people.merge(studioId, projectId, personId, body.fromId)
-  }
-
-  @Get(':personId/zip')
-  zip(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('personId', ParseUUIDPipe) personId: string, @Res() res: Response) {
-    return this.people.zip(studioId, projectId, personId, res)
+  @Get(':guestId/zip')
+  zip(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('guestId', ParseUUIDPipe) guestId: string, @Res() res: Response) {
+    return this.people.zip(studioId, projectId, guestId, res)
   }
 }
