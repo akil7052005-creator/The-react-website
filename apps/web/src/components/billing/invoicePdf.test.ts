@@ -81,7 +81,8 @@ describe('the invoice PDF says what the printed invoice says', () => {
 
   it('the image page says what the invoice says, with text kept as text', () => {
     const html = invoiceImageHtml(invoiceSheet({ ...inv, client: { ...inv.client, name: 'Divya <b>' } }), '', null)
-    for (const part of ['Moon Studio', 'TAX INVOICE', 'Divya &lt;b&gt;', 'Invoice total', 'Amount paid', 'Balance due', 'Rupees', 'Location: Mahal Hall, Madurai']) expect(html).toContain(part)
+    for (const part of ['Moon Studio', '<h2>INVOICE</h2>', 'Divya &lt;b&gt;', 'Invoice total', 'Amount paid', 'Balance due', 'Rupees', 'Location: Mahal Hall, Madurai']) expect(html).toContain(part)
+    expect(html).not.toMatch(/tax invoice/i)
     expect(html).not.toMatch(/<table|998383|Taxable value/)
     expect(invoiceImageName(inv.number)).toBe('INV-26-27-0001.png')
   })

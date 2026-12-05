@@ -120,7 +120,7 @@ test('computer: the invoice image is copied and downloaded once and the chat ope
   if (shots) await page.screenshot({ path: `${shots}/invoice-pasted.png` })
 
   await page.goto(`/invoices/${inv.id}/print`)
-  await expect(page.getByRole('heading', { name: 'Tax Invoice' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Invoice', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /Print \/ Save as PDF/ })).toBeVisible()
   // No items table and no tax lines; just the three amounts.
   const sheet = page.locator('.invoice-sheet')

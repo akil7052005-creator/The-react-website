@@ -51,7 +51,7 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   const popup = context.waitForEvent('page')
   await detail.getByRole('button', { name: 'Print / PDF' }).click()
   const print = await popup
-  await expect(print.getByRole('heading', { name: 'Tax Invoice' })).toBeVisible()
+  await expect(print.getByRole('heading', { name: 'Invoice', exact: true })).toBeVisible()
   await expect(print.getByText('Inter-state (IGST)')).toBeVisible()
   await expect(print.getByText('Rupees One Lakh Eighteen Thousand Only')).toBeVisible()
 })

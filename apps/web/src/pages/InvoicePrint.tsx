@@ -8,7 +8,7 @@ import { api, isApiError } from '../lib/api'
 import { fileUrl } from '../lib/env'
 import { formatDate, formatMoney } from '../utils/format'
 
-/** Print-friendly GST tax invoice. "Print / Save as PDF" uses the browser's print dialog. */
+/** Print-friendly invoice. "Print / Save as PDF" uses the browser's print dialog. */
 export default function InvoicePrint() {
   const { id = '' } = useParams()
   const q = useQuery({ queryKey: ['invoice', id], queryFn: () => api.get<InvoiceDetailDto>(`/invoices/${id}`) })
@@ -53,7 +53,7 @@ export default function InvoicePrint() {
         </button>
       </div>
 
-      <article className="invoice-sheet" aria-label={`Tax invoice ${inv.number}`}>
+      <article className="invoice-sheet" aria-label={`Invoice ${inv.number}`}>
         {inv.status === 'CANCELLED' && <div className="invoice-watermark">CANCELLED</div>}
         {inv.status === 'PAID' && <div className="invoice-watermark paid">PAID</div>}
 
@@ -74,7 +74,7 @@ export default function InvoicePrint() {
             </div>
           </div>
           <div className="inv-title">
-            <h2>Tax Invoice</h2>
+            <h2>Invoice</h2>
             <dl>
               <dt>Invoice no.</dt>
               <dd className="mono">{inv.number}</dd>

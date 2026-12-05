@@ -50,7 +50,7 @@ h3:first-child{margin-top:0}
 </style></head><body><div class="page">
 ${d.watermark ? `<div class="mark${d.watermark === 'PAID' ? ' paid' : ''}">${d.watermark}</div>` : ''}
 <div class="head"><div class="studio">${logo ? `<img src="${logo}" alt=""/>` : ''}<div><h1>${esc(d.studioName)}</h1><div class="muted">${lines(d.studioLines)}</div></div></div>
-<div class="title"><h2>TAX INVOICE</h2><div class="meta">${d.meta.map(([k, v]) => `<span class="muted">${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div></div></div>
+<div class="title"><h2>INVOICE</h2><div class="meta">${d.meta.map(([k, v]) => `<span class="muted">${esc(k)}</span><b>${esc(v)}</b>`).join('')}</div></div></div>
 <div class="two"><div><h3>Bill to</h3><p class="strong">${esc(d.billTo[0] ?? '')}</p>${lines(d.billTo.slice(1))}</div><div><h3>Supply details</h3>${lines(d.supply)}</div></div>
 <div class="two bottom"><div class="words">${block('Amount in words', [d.words])}${block('Payment schedule', d.schedule)}${block('Payments received', d.payments)}${block('Notes', d.notes ? d.notes.split(/\r?\n/) : [])}</div>
 <div class="totals">${d.totals.map(([k, v, grand]) => `<div class="row${grand ? ' grand' : ''}"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div></div>

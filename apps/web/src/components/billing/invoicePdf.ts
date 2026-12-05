@@ -1,5 +1,5 @@
 // The invoice as a PDF file, to attach on WhatsApp. "Print / Save as PDF" is the browser's own print
-// window and can't give the app a file, so this draws the same tax invoice (the same fields, in the same
+// window and can't give the app a file, so this draws the same invoice (the same fields, in the same
 // order as pages/InvoicePrint.tsx) on A4 pages and wraps them in a PDF. No libraries. When InvoicePrint
 // changes what it shows, change invoiceSheet() too.
 
@@ -210,7 +210,7 @@ export async function renderInvoicePdf(inv: InvoiceDetailDto): Promise<Blob> {
   newPage()
   const right = PAGE_W - M
 
-  // Header: studio on the left, "Tax Invoice" on the right.
+  // Header: studio on the left, "Invoice" on the right.
   let left = M
   if (logo) {
     const scale = Math.min(110 / logo.width, 110 / logo.height)
@@ -228,7 +228,7 @@ export async function renderInvoicePdf(inv: InvoiceDetailDto): Promise<Blob> {
       ly += 29
     }
   }
-  write('TAX INVOICE', right, M, 36, 700, WINE, 'right')
+  write('INVOICE', right, M, 36, 700, WINE, 'right')
   let ry = M + 56
   for (const [label, value] of d.meta) {
     write(label, right - 250, ry, 20, 400, MUTED, 'right')
