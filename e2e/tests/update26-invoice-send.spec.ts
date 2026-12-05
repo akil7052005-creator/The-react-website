@@ -2,8 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { login, uniqueTag } from './helpers'
 
-// Invoice "Send on WhatsApp" sends an image of the invoice (phone: share sheet; computer: copy + download + chat), and
-// the Billing page no longer has the Key Capabilities row. WA_SHOTS=<folder> keeps screenshots and the PDF.
+// Invoice "Send on WhatsApp" sends an image of the invoice and no text (share box where the browser has one, else
+// copy + download + chat), and the Billing page no longer has the Key Capabilities row. WA_SHOTS=<folder> keeps
+// screenshots and the PDF.
 
 test.beforeEach(() => test.skip(test.info().project.name !== (test.info().title.includes('[phone]') ? 'mobile' : 'desktop'), 'Runs on one screen size'))
 
@@ -21,6 +22,29 @@ async function invoiceFor(page: Page, customerName: string, phone: string, recei
   return (await res.json()) as { id: string; number: string }
 }
 
+/** A browser with no share box: the copy and paste way. */
+const noShareBox = (page: Page) => page.addInitScript(() => Object.assign(navigator, { canShare: () => false }))
+
+/** The share box is stubbed: it records what it was given. `closedFirst`: the first time it is closed unused. */
+const stubShareBox = (page: Page, closedFirst = false) =>
+  page.addInitScript((closedFirst) => {
+    const w = window as unknown as { shared: unknown; shares: number }
+    w.shares = 0
+    Object.assign(navigator, {
+      canShare: (d: ShareData) => Boolean(d.files?.length),
+      share: async (d: ShareData) => {
+        if (++w.shares === 1 && closedFirst) throw new DOMException('Share canceled', 'AbortError')
+        const f = d.files![0]
+        const head = [...new Uint8Array(await f.slice(1, 4).arrayBuffer())].map((c) => String.fromCharCode(c)).join('')
+        w.shared = { count: d.files!.length, isFile: f instanceof File, name: f.name, type: f.type, size: f.size, head, given: Object.keys(d) }
+      },
+    })
+  }, closedFirst)
+
+type Shared = { name: string; type: string; size: number; head: string; given: string[] }
+const sharedOf = (page: Page) => page.evaluate(() => (window as unknown as { shared: Shared }).shared)
+const balanceOf = async (page: Page) => (await (await page.request.get('/api/v1/auth/me')).json()).studio.creditBalance as number
+
 /** The pictures inside the PDF (one per page). */
 function jpegs(pdf: Buffer) {
   const out: Buffer[] = []
@@ -36,6 +60,7 @@ function jpegs(pdf: Buffer) {
 
 test('computer: the invoice image is copied and downloaded once and the chat opens with nothing typed; the printed invoice is the short layout', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await noShareBox(page)
   await login(page)
   const inv = await invoiceFor(page, `Meera ${tag}`, '98403 56565')
   await page.goto('/billing')
@@ -119,6 +144,7 @@ test('computer: a refused copy says so, and WhatsApp opens only if chosen', asyn
   await page.addInitScript(() => {
     navigator.clipboard.write = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
   })
+  await noShareBox(page)
   await login(page)
   const inv = await invoiceFor(page, `Latha ${tag}`, '98403 12121')
   await page.goto('/billing')
@@ -136,42 +162,73 @@ test('computer: a refused copy says so, and WhatsApp opens only if chosen', asyn
   await wa.close()
 })
 
+test('computer with a share box: the invoice picture goes to it, and pasting stays a choice', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await stubShareBox(page, true)
+  await login(page)
+  const inv = await invoiceFor(page, `Divya ${tag}`, '98403 23232')
+  const before = await balanceOf(page)
+  let downloads = 0
+  page.on('download', () => downloads++)
+  await page.goto('/billing')
+  await page.getByRole('button', { name: `Send ${inv.number} on WhatsApp` }).click()
+  const dialog = page.getByRole('dialog', { name: `Send ${inv.number} on WhatsApp?` })
+  await expect(dialog).toContainText('A share box opens with the invoice image attached')
+  await expect(dialog.getByRole('button', { name: /Open the chat and paste instead/ })).toBeVisible()
+  const send = dialog.getByRole('button', { name: 'Send on WhatsApp' })
+  await expect(send).toBeEnabled({ timeout: 30_000 })
+  if (shots) await page.screenshot({ path: `${shots}/invoice-share-box.png` })
+  const tabs = context.pages().length
+
+  // Closed without choosing: nothing is charged and it can be tried again.
+  await send.click()
+  await expect(send).toBeEnabled()
+  expect(await balanceOf(page)).toBe(before)
+
+  await send.click()
+  await expect(page.getByText(`Invoice ${inv.number} sent to Divya ${tag}`)).toBeVisible()
+  const shared = await sharedOf(page)
+  expect(shared).toMatchObject({ count: 1, isFile: true, type: 'image/png', head: 'PNG' })
+  expect(shared.given).toEqual(['files']) // the invoice alone
+  expect(shared.size).toBeGreaterThan(20_000)
+  expect(await balanceOf(page)).toBe(before - 1)
+  expect(context.pages()).toHaveLength(tabs)
+  expect(downloads).toBe(0)
+
+  // For a computer whose share box has no WhatsApp.
+  await page.getByRole('button', { name: `Send ${inv.number} on WhatsApp` }).click()
+  const instead = dialog.getByRole('button', { name: /Open the chat and paste instead/ })
+  await expect(instead).toBeEnabled({ timeout: 30_000 })
+  const [wa] = await Promise.all([context.waitForEvent('page'), instead.click()])
+  await expect(page.getByText('Image copied ✓')).toBeVisible()
+  await wa.close()
+})
+
 test.describe('on a phone', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36' })
 
   test('[phone] Send on WhatsApp shares the invoice image file itself, then charges 1 credit', async ({ page, context }) => {
-    // The share sheet is stubbed: it records what it was given.
-    await page.addInitScript(() => {
-      const w = window as unknown as { shared: unknown }
-      Object.assign(navigator, {
-        canShare: (d: ShareData) => Boolean(d.files?.length),
-        share: async (d: ShareData) => {
-          const f = d.files![0]
-          const head = [...new Uint8Array(await f.slice(1, 4).arrayBuffer())].map((c) => String.fromCharCode(c)).join('')
-          w.shared = { count: d.files!.length, isFile: f instanceof File, name: f.name, type: f.type, size: f.size, head, given: Object.keys(d) }
-        },
-      })
-    })
+    await stubShareBox(page)
     await login(page)
     const inv = await invoiceFor(page, `Nila ${tag}`, '98403 78787')
-    const balance = async () => (await (await page.request.get('/api/v1/auth/me')).json()).studio.creditBalance as number
-    const before = await balance()
+    const before = await balanceOf(page)
     await page.goto(`/billing?invoice=${inv.id}`)
     await page.getByRole('dialog', { name: `Invoice ${inv.number}` }).getByRole('button', { name: /WhatsApp/ }).click()
     const dialog = page.getByRole('dialog', { name: `Send ${inv.number} on WhatsApp?` })
     const send = dialog.getByRole('button', { name: 'Send on WhatsApp' })
     await expect(send).toBeEnabled({ timeout: 30_000 })
+    await expect(dialog.getByRole('button', { name: /paste instead/ })).toHaveCount(0)
     if (shots) await page.screenshot({ path: `${shots}/phone-invoice-send.png` })
-    expect(await balance()).toBe(before) // nothing charged until it is shared
+    expect(await balanceOf(page)).toBe(before) // nothing charged until it is shared
     const pages = context.pages().length
     await send.click()
     await expect(page.getByText(`Invoice ${inv.number} sent to Nila ${tag}`)).toBeVisible()
-    const shared = await page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number; head: string; given: string[] } }).shared)
+    const shared = await sharedOf(page)
     expect(shared).toMatchObject({ count: 1, isFile: true, type: 'image/png', head: 'PNG' })
     expect(shared.name).toMatch(/\.png$/)
     expect(shared.size).toBeGreaterThan(20_000)
     expect(shared.given).toEqual(['files']) // the invoice alone: no caption, title or link
-    expect(await balance()).toBe(before - 1)
+    expect(await balanceOf(page)).toBe(before - 1)
     expect(context.pages().length).toBe(pages) // no wa.me tab on a phone
   })
 })

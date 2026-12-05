@@ -14,10 +14,13 @@ import { Spinner } from '../ui'
 import { invoiceImageName, renderInvoicePng } from './invoiceImage'
 import { invoiceFileName, renderInvoicePdf } from './invoicePdf'
 
-/** A phone or tablet: its share sheet can hand a file to WhatsApp. */
+/** A phone or tablet: its share sheet always lists WhatsApp, so it needs no other way. */
 export function isPhoneOrTablet(ua = navigator.userAgent, touchPoints = navigator.maxTouchPoints) {
   return /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)
 }
+
+/** The browser can hand a picture to a share box (phones, and Chrome or Edge on Windows). */
+const hasShareBox = () => canShareFile(new File([new Uint8Array(1)], 'invoice.png', { type: 'image/png' }))
 
 /**
  * Puts the PNG (and nothing else) on the clipboard. Resolves to null when the browser took it, else why it
@@ -43,14 +46,16 @@ async function copyAndReport(png: Blob, id: string) {
 }
 
 /**
- * "Send on WhatsApp" for an invoice: an image of it goes, with no text. On a phone the share sheet opens with the
- * image attached. A computer's WhatsApp link can't carry a file, so the image is copied and downloaded, and the
- * chat opens for the studio to paste it. 1 credit (on a phone, once the share sheet took the file).
+ * "Send on WhatsApp" for an invoice: an image of it goes, with no text, the same way as a customer quotation. The
+ * share box opens with the image attached and the studio chooses WhatsApp and the customer. A WhatsApp link can't
+ * carry a file, so without a share box (or by choice, on a computer) the image is copied and downloaded and the
+ * chat opens for pasting. 1 credit (when sharing, once the share box took the file).
  */
 export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; onClose: () => void }) {
   const qc = useQueryClient()
   const credits = useMeQuery({ cached: true }).data?.studio?.creditBalance
   const [busy, setBusy] = useState(false)
+  const [shareBox] = useState(hasShareBox)
   // One click, one send: also guards the moment before the button is shown as disabled.
   const sending = useRef(false)
   const makingPdf = useRef(false)
@@ -94,7 +99,7 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
     toast.info('WhatsApp was not opened', { id: `invoice-chat-${invoice.id}`, className: 'wz-toast-action', duration: Infinity, action: { label: 'Open WhatsApp', onClick: () => void openChat('download') } })
   }
 
-  const onPhone = (files: File[]) => {
+  const onShare = (files: File[]) => {
     setBusy(true)
     navigator
       .share({ files }) // no title or caption: the customer gets the invoice alone
@@ -107,22 +112,24 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
           onClose()
         },
         (e: Error) => {
-          sending.current = false
-          if (e.name === 'AbortError') return
+          if (e.name === 'AbortError') return // the box was closed: nothing is sent or charged
           downloadBlob(files[0], name)
           toast.error('Could not open sharing. The invoice image is downloaded: attach it in WhatsApp.')
         },
       )
       .catch(toastError)
-      .finally(() => setBusy(false))
+      .finally(() => {
+        setBusy(false)
+        sending.current = false
+      })
   }
 
-  const onSend = () => {
+  const onSend = (way: 'share' | 'paste') => {
     const png = image.data
     if (!png?.size || sending.current) return
     sending.current = true
     const file = new File([png], name, { type: 'image/png' })
-    if (isPhoneOrTablet() && canShareFile(file)) onPhone([file])
+    if (way === 'share' && canShareFile(file)) onShare([file])
     else void onComputer(png)
   }
 
@@ -151,7 +158,7 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" onClick={onSend} disabled={!ready || busy}>
+          <button type="button" className="btn btn-primary" onClick={() => onSend('share')} disabled={!ready || busy}>
             {busy || (!ready && !short && !image.isError && !preview.isError) ? <Spinner size={14} /> : <i className="bi bi-whatsapp" />} Send on WhatsApp
           </button>
         </>
@@ -161,13 +168,20 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
         An image of the invoice ({formatMoney(invoice.totalPaise)}) goes to <strong>{invoice.client.name}</strong>. This uses <strong>1 credit</strong>.
       </p>
       <p className="muted">
-        {isPhoneOrTablet()
-          ? `Your phone’s share sheet opens with the image attached: choose WhatsApp, then ${invoice.client.name}.`
+        {shareBox
+          ? `A share box opens with the invoice image attached: choose WhatsApp, then ${invoice.client.name}, and send.`
           : 'The image is copied and downloaded, and the chat opens. Paste the image (Ctrl+V) and send.'}
       </p>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => void downloadPdf()}>
-        <i className="bi bi-file-earmark-pdf" /> Download the PDF only
-      </button>
+      <div className="inv-send-more">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void downloadPdf()}>
+          <i className="bi bi-file-earmark-pdf" /> Download the PDF only
+        </button>
+        {shareBox && !isPhoneOrTablet() && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onSend('paste')} disabled={!ready || busy}>
+            <i className="bi bi-clipboard" /> Open the chat and paste instead
+          </button>
+        )}
+      </div>
       {short && (
         <p className="field-error" role="alert">
           Not enough WhatsApp credit. <Link to="/whatsapp-credit">Buy credit</Link>

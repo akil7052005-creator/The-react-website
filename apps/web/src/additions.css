@@ -73,6 +73,13 @@
   pointer-events: auto;
 }
 
+/* The smaller choices under "Send invoice on WhatsApp". */
+.inv-send-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* ---------- Modal ---------- */
 .wz-modal-overlay {
   position: fixed;

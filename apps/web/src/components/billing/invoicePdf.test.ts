@@ -86,7 +86,7 @@ describe('the invoice PDF says what the printed invoice says', () => {
     expect(invoiceImageName(inv.number)).toBe('INV-26-27-0001.png')
   })
 
-  it('shares from phones and tablets only', () => {
+  it('tells a phone or tablet from a computer', () => {
     expect(isPhoneOrTablet('Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari', 5)).toBe(true)
     expect(isPhoneOrTablet('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5)).toBe(true)
     expect(isPhoneOrTablet('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari', 5)).toBe(true) // iPad
