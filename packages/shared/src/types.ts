@@ -566,6 +566,8 @@ export interface InvoiceDetailDto extends InvoiceDto {
   milestones: MilestoneDto[]
   payments: InvoicePaymentDto[]
   studio: StudioDto
+  /** What the invoice is for: its booking, else its event; null for an invoice made by hand without one. */
+  occasion: { name: string; date: string; endDate: string | null; location: string | null } | null
 }
 
 export interface InvoiceSummaryDto {

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { amountInWords, INVOICE_STATUS_LABELS, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { eventDetails } from '../components/billing/invoicePdf'
 import { CardSkeleton, EmptyState, ErrorState } from '../components/ui'
 import { api, isApiError } from '../lib/api'
 import { fileUrl } from '../lib/env'
@@ -103,46 +104,15 @@ export default function InvoicePrint() {
             <p>
               <strong>Tax type:</strong> {intra ? 'Intra-state (CGST + SGST)' : 'Inter-state (IGST)'}
             </p>
-            {inv.event && (
-              <p>
-                <strong>Event:</strong> {inv.event.title} ({inv.event.code})
+            {eventDetails(inv).map(([label, value]) => (
+              <p key={label}>
+                <strong>{label}:</strong> {value}
               </p>
-            )}
+            ))}
           </div>
         </section>
 
-        <table className="inv-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Description</th>
-              <th>SAC</th>
-              <th className="num">Qty</th>
-              <th className="num">Rate</th>
-              <th className="num">Taxable value</th>
-              <th className="num">GST</th>
-              <th className="num">Tax</th>
-              <th className="num">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {inv.items.map((it, i) => (
-              <tr key={it.id}>
-                <td>{i + 1}</td>
-                <td>{it.description}</td>
-                <td className="mono">{it.sac}</td>
-                <td className="num">{it.qty}</td>
-                <td className="num">{formatMoney(it.ratePaise)}</td>
-                <td className="num">{formatMoney(it.taxablePaise)}</td>
-                <td className="num">{it.gstRate}%</td>
-                <td className="num">{formatMoney(it.taxPaise)}</td>
-                <td className="num">{formatMoney(it.totalPaise)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <section className="inv-bottom">
+        <section className="inv-bottom simple">
           <div className="inv-words">
             <h3>Amount in words</h3>
             <p>{amountInWords(inv.totalPaise)}</p>
@@ -180,27 +150,16 @@ export default function InvoicePrint() {
             )}
           </div>
           <dl className="inv-totals">
-            <dt>Taxable value</dt>
-            <dd>{formatMoney(inv.subtotalPaise)}</dd>
-            {intra ? (
-              <>
-                <dt>CGST</dt>
-                <dd>{formatMoney(inv.cgstPaise)}</dd>
-                <dt>SGST</dt>
-                <dd>{formatMoney(inv.sgstPaise)}</dd>
-              </>
-            ) : (
-              <>
-                <dt>IGST</dt>
-                <dd>{formatMoney(inv.igstPaise)}</dd>
-              </>
-            )}
             <dt className="grand">Invoice total</dt>
             <dd className="grand">{formatMoney(inv.totalPaise)}</dd>
             <dt>Amount paid</dt>
             <dd>{formatMoney(inv.amountPaidPaise)}</dd>
-            <dt className="grand">Balance due</dt>
-            <dd className="grand">{formatMoney(inv.balancePaise)}</dd>
+            {inv.balancePaise > 0 && (
+              <>
+                <dt className="grand">Balance due</dt>
+                <dd className="grand">{formatMoney(inv.balancePaise)}</dd>
+              </>
+            )}
           </dl>
         </section>
 

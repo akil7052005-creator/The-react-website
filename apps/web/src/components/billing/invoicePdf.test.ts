@@ -21,6 +21,7 @@ const inv = {
   notes: 'UPI: studio@upi',
   client: { name: 'Divya Menon', phone: '+919840012345', email: null, city: 'Chennai', stateCode: '33' },
   event: { title: 'Wedding', code: 'EV-1' },
+  occasion: { name: 'Wedding', date: '2027-01-04', endDate: '2027-01-05', location: 'Mahal Hall, Madurai' },
   studio: { name: 'Moon Studio', addressLine1: '1 Main Road', addressLine2: null, city: 'Chennai', stateCode: '33', pincode: '600001', phone: '+919840099999', email: 'hi@moon.test', logoUrl: null },
   items: [{ id: 'l1', description: 'Wedding photography', sac: '998383', qty: 1, ratePaise: 8474576, taxablePaise: 8474576, gstRate: 18, taxPaise: 1525424, totalPaise: 10000000 }],
   milestones: [],
@@ -28,27 +29,33 @@ const inv = {
 } as unknown as InvoiceDetailDto
 
 describe('the invoice PDF says what the printed invoice says', () => {
-  it('studio, bill to, supply details, lines with SAC and GST, words, payments, totals and balance due', () => {
+  it('studio, bill to, supply details, words, payments, totals and balance due; no items table or tax lines', () => {
     const d = invoiceSheet(inv)
     expect(d.studioName).toBe('Moon Studio')
     expect(d.studioLines).toEqual(['1 Main Road', 'Chennai, Tamil Nadu, 600001', '+919840099999 · hi@moon.test'])
     expect(d.meta.map((m) => m[0])).toEqual(['Invoice no.', 'Invoice date', 'Due date', 'Status'])
     expect(d.billTo).toEqual(['Divya Menon', '+919840012345', 'Chennai, Tamil Nadu'])
-    expect(d.supply).toEqual(['Place of supply: Tamil Nadu (33)', 'Tax type: Intra-state (CGST + SGST)', 'Event: Wedding (EV-1)'])
-    expect(d.columns).toEqual(['#', 'Description', 'SAC', 'Qty', 'Rate', 'Taxable value', 'GST', 'Tax', 'Amount'])
-    expect(d.rows[0].slice(0, 4)).toEqual(['1', 'Wedding photography', '998383', '1'])
+    expect(d.supply).toEqual(['Place of supply: Tamil Nadu (33)', 'Tax type: Intra-state (CGST + SGST)', 'Event: Wedding (EV-1)', 'Event date: 4 Jan 2027 – 5 Jan 2027', 'Location: Mahal Hall, Madurai'])
+    // A booking's invoice has no event record: the booking's own name, date and place.
+    const booked = invoiceSheet({ ...inv, event: null, occasion: { name: 'Reception', date: '2027-01-04', endDate: null, location: null } })
+    expect(booked.supply.slice(2)).toEqual(['Event: Reception', 'Event date: 4 Jan 2027'])
+    expect(d).not.toHaveProperty('columns')
+    expect(d).not.toHaveProperty('rows')
+    expect(JSON.stringify(d)).not.toMatch(/998383|Taxable value/)
     expect(d.words).toMatch(/Rupees/)
     expect(d.payments[0]).toContain('UPI (abc)')
     expect(d.notes).toBe('UPI: studio@upi')
-    expect(d.totals.map((t) => t[0])).toEqual(['Taxable value', 'CGST', 'SGST', 'Invoice total', 'Amount paid', 'Balance due'])
+    expect(d.totals.map((t) => t[0])).toEqual(['Invoice total', 'Amount paid', 'Balance due'])
+    expect(d.totals[0][1]).toContain('1,00,000')
+    expect(d.totals[1][1]).toContain('20,000')
     expect(d.totals.at(-1)![1]).toContain('80,000')
     expect(d.watermark).toBeNull()
     expect(d.footer).toEqual({ note: 'This is a computer-generated invoice.', for: 'For Moon Studio', sign: 'Authorised signatory' })
   })
 
-  it('inter-state shows IGST; paid and cancelled invoices are stamped', () => {
-    const d = invoiceSheet({ ...inv, supplyType: 'INTER', status: 'PAID', event: null })
-    expect(d.totals.map((t) => t[0])).toEqual(['Taxable value', 'IGST', 'Invoice total', 'Amount paid', 'Balance due'])
+  it('a fully paid invoice has no balance due row; paid and cancelled invoices are stamped', () => {
+    const d = invoiceSheet({ ...inv, supplyType: 'INTER', status: 'PAID', event: null, occasion: null, amountPaidPaise: 10000000, balancePaise: 0 })
+    expect(d.totals.map((t) => t[0])).toEqual(['Invoice total', 'Amount paid'])
     expect(d.supply).toHaveLength(2)
     expect(d.watermark).toBe('PAID')
     expect(invoiceSheet({ ...inv, status: 'CANCELLED' }).watermark).toBe('CANCELLED')

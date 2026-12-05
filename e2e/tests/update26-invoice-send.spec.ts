@@ -12,10 +12,10 @@ const tag = uniqueTag()
 const iso = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + days * 86_400_000))
 
 /** One customer per phone number: each test uses its own. */
-async function invoiceFor(page: Page, customerName: string, phone: string) {
-  const booking = await (await page.request.post('/api/v1/bookings', { data: { customerName, phone, eventName: 'Wedding', eventDate: iso(30), orderPrice: 100000, advance: 10000 } })).json()
+async function invoiceFor(page: Page, customerName: string, phone: string, received = 10000) {
+  const booking = await (await page.request.post('/api/v1/bookings', { data: { customerName, phone, eventName: 'Wedding', eventDate: iso(30), location: 'Mahal Hall, Madurai', orderPrice: 100000, advance: 10000 } })).json()
   const res = await page.request.post('/api/v1/booking-invoices', {
-    data: { bookingId: booking.id, issueDate: iso(0), dueDate: iso(15), placeOfSupply: '33', description: 'Photography services – Wedding, two days, with candid and drone coverage', amount: 100000, gstRate: 18, priceIncludesGst: true, received: 10000 },
+    data: { bookingId: booking.id, issueDate: iso(0), dueDate: iso(15), placeOfSupply: '33', description: 'Photography services – Wedding, two days, with candid and drone coverage', amount: 100000, gstRate: 18, priceIncludesGst: true, received },
   })
   expect(res.status()).toBe(201)
   return (await res.json()) as { id: string; number: string }
@@ -34,7 +34,7 @@ function jpegs(pdf: Buffer) {
   }
 }
 
-test('computer: the PDF downloads and the customer’s chat opens with a short note; printing is unchanged', async ({ page, context }) => {
+test('computer: the PDF downloads and the customer’s chat opens with a short note; the printed invoice is the short layout', async ({ page, context }) => {
   await login(page)
   const inv = await invoiceFor(page, `Meera ${tag}`, '98403 56565')
   await page.goto('/billing')
@@ -69,7 +69,22 @@ test('computer: the PDF downloads and the customer’s chat opens with a short n
   await page.goto(`/invoices/${inv.id}/print`)
   await expect(page.getByRole('heading', { name: 'Tax Invoice' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Print \/ Save as PDF/ })).toBeVisible()
+  // No items table and no tax lines; just the three amounts.
+  const sheet = page.locator('.invoice-sheet')
+  await expect(sheet.locator('table')).toHaveCount(0)
+  await expect(sheet.getByText('Event: Wedding')).toBeVisible()
+  await expect(sheet.getByText(/Event date: \d/)).toBeVisible()
+  await expect(sheet.getByText('Location: Mahal Hall, Madurai')).toBeVisible()
+  await expect(sheet.getByText('Taxable value')).toHaveCount(0)
+  await expect(sheet.locator('.inv-totals dt')).toHaveText(['Invoice total', 'Amount paid', 'Balance due'])
+  await expect(sheet.getByText(/Rupees .* Only/)).toBeVisible()
   if (shots) await page.screenshot({ path: `${shots}/invoice-print.png`, fullPage: true })
+
+  // Fully paid: no balance due row at all.
+  const paid = await invoiceFor(page, `Priya ${tag}`, '98403 91919', 100000)
+  await page.goto(`/invoices/${paid.id}/print`)
+  await expect(sheet.locator('.inv-totals dt')).toHaveText(['Invoice total', 'Amount paid'])
+  if (shots) await page.screenshot({ path: `${shots}/invoice-print-paid.png`, fullPage: true })
 })
 
 test.describe('on a phone', () => {

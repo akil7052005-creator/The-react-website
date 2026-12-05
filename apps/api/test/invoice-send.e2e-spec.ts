@@ -21,11 +21,16 @@ describe('Invoice send with the PDF attached', () => {
     B = await signup(app)
     await prisma.studio.updateMany({ data: { creditBalance: 5 } })
     await setStudioState(prisma, A.studioId, '33')
-    const booking = (await A.agent.post('/api/v1/bookings').send({ customerName: 'Divya', phone: '98400 12345', eventName: 'Wedding', eventDate: isoDaysFromToday(30), orderPrice: 100000, advance: 20000 }).expect(201)).body
+    const booking = (await A.agent.post('/api/v1/bookings').send({ customerName: 'Divya', phone: '98400 12345', eventName: 'Wedding', eventDate: isoDaysFromToday(30), location: 'Mahal Hall, Madurai', orderPrice: 100000, advance: 20000 }).expect(201)).body
     id = (await A.agent.post('/api/v1/booking-invoices').send({ bookingId: booking.id, description: 'Wedding photography', issueDate: isoDaysFromToday(0), amount: 100000, gstRate: 18, priceIncludesGst: true, placeOfSupply: '33', dueDate: isoDaysFromToday(15) }).expect(201)).body.id
   })
   afterAll(async () => {
     await app?.close()
+  })
+
+  it('a booking’s invoice says which event, when and where', async () => {
+    const d = (await A.agent.get(`/api/v1/invoices/${id}`).expect(200)).body
+    expect(d.occasion).toEqual({ name: 'Wedding', date: isoDaysFromToday(30), endDate: null, location: 'Mahal Hall, Madurai' })
   })
 
   it('the preview has the message with the attachment line and costs nothing', async () => {

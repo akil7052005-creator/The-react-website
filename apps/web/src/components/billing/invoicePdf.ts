@@ -8,6 +8,16 @@ import { fileUrl } from '../../lib/env'
 import { formatDate, formatMoney } from '../../utils/format'
 import { QUOTE_FACES } from '../customerQuotations/quoteFonts'
 
+/** "Event", "Event date" and "Location" under Supply details (shared with the printed invoice). */
+export function eventDetails(inv: InvoiceDetailDto): [string, string][] {
+  const o = inv.occasion
+  const name = inv.event ? `${inv.event.title} (${inv.event.code})` : o?.name
+  const lines: [string, string][] = name ? [['Event', name]] : []
+  if (o) lines.push(['Event date', o.endDate && o.endDate !== o.date ? `${formatDate(o.date)} – ${formatDate(o.endDate)}` : formatDate(o.date)])
+  if (o?.location) lines.push(['Location', o.location])
+  return lines
+}
+
 /** Everything the invoice says, as text. */
 export function invoiceSheet(inv: InvoiceDetailDto) {
   const s = inv.studio
@@ -27,25 +37,17 @@ export function invoiceSheet(inv: InvoiceDetailDto) {
     supply: [
       `Place of supply: ${stateName(inv.placeOfSupply)} (${inv.placeOfSupply})`,
       `Tax type: ${intra ? 'Intra-state (CGST + SGST)' : 'Inter-state (IGST)'}`,
-      ...(inv.event ? [`Event: ${inv.event.title} (${inv.event.code})`] : []),
+      ...eventDetails(inv).map(([label, value]) => `${label}: ${value}`),
     ],
-    columns: ['#', 'Description', 'SAC', 'Qty', 'Rate', 'Taxable value', 'GST', 'Tax', 'Amount'],
-    rows: inv.items.map((it, i) => [String(i + 1), it.description, it.sac, String(it.qty), formatMoney(it.ratePaise), formatMoney(it.taxablePaise), `${it.gstRate}%`, formatMoney(it.taxPaise), formatMoney(it.totalPaise)]),
     words: amountInWords(inv.totalPaise),
     schedule: inv.milestones.map((m) => `${m.label} — ${formatMoney(m.amountPaise)} by ${formatDate(m.dueDate)}${m.paidAt ? ' (paid)' : ''}`),
     payments: inv.payments.map((p) => `${formatDate(p.paidOn)} · ${PAYMENT_METHOD_LABELS[p.method]}${p.reference ? ` (${p.reference})` : ''} — ${formatMoney(p.amountPaise)}`),
     notes: inv.notes ?? '',
+    // Balance due only while something is still owed.
     totals: [
-      ['Taxable value', formatMoney(inv.subtotalPaise)],
-      ...(intra
-        ? [
-            ['CGST', formatMoney(inv.cgstPaise)],
-            ['SGST', formatMoney(inv.sgstPaise)],
-          ]
-        : [['IGST', formatMoney(inv.igstPaise)]]),
       ['Invoice total', formatMoney(inv.totalPaise), 'grand'],
       ['Amount paid', formatMoney(inv.amountPaidPaise)],
-      ['Balance due', formatMoney(inv.balancePaise), 'grand'],
+      ...(inv.balancePaise > 0 ? [['Balance due', formatMoney(inv.balancePaise), 'grand']] : []),
     ] as [string, string, 'grand'?][],
     footer: { note: 'This is a computer-generated invoice.', for: `For ${s.name}`, sign: 'Authorised signatory' },
   }
@@ -157,10 +159,6 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
   return out
 }
 
-/** Column widths (the description takes what is left) and which are right-aligned. */
-const COLS = [38, 0, 78, 52, 126, 138, 60, 108, 132]
-const RIGHT = new Set([3, 4, 5, 6, 7, 8])
-
 export async function renderInvoicePdf(inv: InvoiceDetailDto): Promise<Blob> {
   const d = invoiceSheet(inv)
   await loadFonts(JSON.stringify(d))
@@ -258,34 +256,7 @@ export async function renderInvoicePdf(inv: InvoiceDetailDto): Promise<Blob> {
   }
   y = Math.max(column('Bill to', d.billTo, M, true), column('Supply details', d.supply, M + half + 40, false)) + 24
 
-  // Items.
-  const widths = COLS.map((w) => w || PAGE_W - 2 * M - COLS.reduce((a, b) => a + b, 0))
-  const xs = widths.map((_, i) => M + widths.slice(0, i).reduce((a, b) => a + b, 0))
-  const cell = (t: string, i: number, atY: number, size: number, weight: number, colour: string) =>
-    RIGHT.has(i) ? write(t, xs[i] + widths[i] - 6, atY, size, weight, colour, 'right') : write(t, xs[i] + 6, atY, size, weight, colour)
-  const tableHead = () => {
-    ctx.fillStyle = '#f6efe6'
-    ctx.fillRect(M, y, PAGE_W - 2 * M, 40)
-    d.columns.forEach((c, i) => cell(c, i, y + 12, 15, 700, MUTED))
-    y += 40
-  }
-  tableHead()
-  for (const row of d.rows) {
-    const desc = lines(row[1], widths[1] - 12, 18)
-    const height = Math.max(1, desc.length) * 26 + 20
-    if (need(height)) tableHead()
-    row.forEach((value, i) => {
-      if (i === 1) desc.forEach((l, k) => write(l, xs[1] + 6, y + 12 + k * 26, 18))
-      else {
-        // A long amount is drawn smaller rather than running into the next column.
-        ctx.font = font(18)
-        const size = Math.min(18, Math.floor((18 * (widths[i] - 8)) / Math.max(1, ctx.measureText(value).width)))
-        cell(value, i, y + 12, size, 400, INK)
-      }
-    })
-    y += height
-    rule(y - 1)
-  }
+  rule(y)
   y += 28
 
   // Amount in words, schedule, payments and notes on the left; totals on the right.
@@ -294,9 +265,11 @@ export async function renderInvoicePdf(inv: InvoiceDetailDto): Promise<Blob> {
   need(d.totals.length * 38 + 40)
   const topPage = canvases.length - 1
   let ty = y
-  for (const [label, value, grand] of d.totals) {
+  for (const [i, [label, value, grand]] of d.totals.entries()) {
     const size = grand ? 24 : 20
-    if (grand) {
+    // The first row sits right under the divider, so it needs no line of its own.
+    if (grand && i > 0) {
+      ty += 10 // room above the line
       ctx.fillStyle = LINE
       ctx.fillRect(totalsX, ty - 6, right - totalsX, 1.5)
     }

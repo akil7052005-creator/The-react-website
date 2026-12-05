@@ -140,14 +140,22 @@ export class InvoicesService {
 
   async detail(studioId: string, id: string): Promise<InvoiceDetailDto> {
     const i = await this.find(studioId, id)
-    const [items, milestones, payments, studio] = await Promise.all([
+    const [items, milestones, payments, studio, link] = await Promise.all([
       this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { position: 'asc' } }),
       this.prisma.milestone.findMany({ where: { invoiceId: id }, orderBy: { position: 'asc' } }),
       this.prisma.invoicePayment.findMany({ where: { invoiceId: id }, orderBy: { paidOn: 'asc' } }),
       this.studios.dto(studioId),
+      this.prisma.bookingInvoice.findFirst({ where: { invoiceId: id, studioId }, select: { booking: { select: { eventName: true, eventDate: true, endDate: true, location: true } } } }),
     ])
+    const b = link?.booking
+    const e = i.event
     return {
       ...this.toDto(i),
+      occasion: b
+        ? { name: b.eventName, date: toIso(b.eventDate), endDate: b.endDate ? toIso(b.endDate) : null, location: b.location }
+        : e
+          ? { name: e.title, date: toIso(e.date), endDate: null, location: [e.venue, e.city].filter(Boolean).join(', ') || null }
+          : null,
       items: items.map((it) => ({
         id: it.id,
         description: it.description,

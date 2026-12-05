@@ -276,6 +276,24 @@
 .inv-words ul {
   padding-left: 16px;
 }
+/* The studio's invoice has no items table: a line separates the parties from the totals, and both columns start level. */
+.inv-bottom.simple {
+  border-top: 1px solid #ece3d5;
+}
+.inv-bottom.simple .inv-words h3:first-child {
+  margin-top: 0;
+}
+/* No column gap, so the line above Balance due is unbroken. */
+.inv-bottom.simple .inv-totals {
+  column-gap: 0;
+}
+.inv-bottom.simple .inv-totals dd {
+  padding-left: 16px;
+}
+.inv-bottom.simple .inv-totals > .grand:nth-child(-n + 2) {
+  padding-top: 0;
+  border-top: 0;
+}
 .inv-totals {
   display: grid;
   grid-template-columns: 1fr auto;
