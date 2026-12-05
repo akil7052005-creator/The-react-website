@@ -58,6 +58,31 @@ export function bookingInvoiceRatePaise(amountPaise: number, gstRate: number, in
   return best
 }
 
+/** The reference on the invoice payment that stands for what the booking says was received. */
+export const BOOKING_PAYMENT_REF = 'Received with the booking'
+
+/**
+ * Whether a booking's invoice was priced with GST inside the order price (the default). Only an invoice whose
+ * total is the old order price plus GST counts as "GST added on top".
+ */
+export function invoiceIncludedGst(previousTotalPaise: number, oldOrderPaise: number, gstRate: number, supplyType: SupplyType): boolean {
+  if (gstRate === 0 || Math.abs(previousTotalPaise - oldOrderPaise) <= 100) return true
+  return Math.abs(computeLine({ qty: 1, ratePaise: oldOrderPaise, gstRate }, supplyType).totalPaise - previousTotalPaise) > 100
+}
+
+/**
+ * Amount paid on a booking invoice's new version: what the booking says is received, plus any money recorded
+ * only on the invoice (in Billing), never more than the new total.
+ */
+export function revisedPaidPaise(previousPaidPaise: number, oldBookingPaidPaise: number, newBookingPaidPaise: number, newTotalPaise: number): number {
+  return Math.min(newTotalPaise, newBookingPaidPaise + Math.max(0, previousPaidPaise - oldBookingPaidPaise))
+}
+
+/** The text that goes with an invoice image: never claims a file is attached unless it is. */
+export const INVOICE_SHARE_TEXT = (customer: string, number: string, studio: string) => `Hi ${customer}, here is your invoice ${number} from ${studio}.`
+export const INVOICE_COPIED_TEXT = 'Invoice image copied — paste it here (Ctrl+V), or send the downloaded file.'
+export const INVOICE_DOWNLOADED_TEXT = 'Invoice image downloaded — attach it here and send.'
+
 /** "Photography services – Wedding (2 – 4 Jan 2027)". */
 export function bookingInvoiceDescription(b: { eventName: string; eventDate: string; endDate?: string | null }): string {
   return `Photography services – ${b.eventName} (${cqDateRange(b.eventDate, b.endDate)})`.slice(0, 200)

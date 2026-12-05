@@ -63,7 +63,7 @@ describe('Assign team', () => {
     await A.agent.post(url).send({ members: [] }).expect(400)
     await A.agent.post(url).send(team({ captain: { name: '', phone: '98400 22222' } })).expect(400)
     await A.agent.post(url).send(team({ captain: { name: 'K', phone: '12345' } })).expect(400)
-    const dup = await A.agent.post(url).send(team({ captain, members: [{ ...suresh(), phone: '+91 98400 22222' }] })).expect(400)
+    const dup = await A.agent.post(url).send(team({ captain, members: [suresh(), { ...suresh(), name: 'Someone else' }] })).expect(400)
     expect(JSON.stringify(dup.body)).toContain('This phone is already in the team')
     const bCats = (await B.agent.get('/api/v1/team-categories').expect(200)).body
     await A.agent.post(url).send(team({ captain, members: [{ ...suresh(), categoryId: bCats[0].id }] })).expect(400)

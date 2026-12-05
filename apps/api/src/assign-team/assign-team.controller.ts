@@ -37,6 +37,13 @@ export class BookingTeamController {
     return this.teams.team(studioId, bookingId)
   }
 
+  /** Starting member rows from the booking's linked quotation (empty without one). */
+  @Get('suggestion')
+  suggestion(@StudioId() studioId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string) {
+    assertAssignTeamOn()
+    return this.teams.suggestion(studioId, bookingId)
+  }
+
   @Post()
   @ApiZodBody(teamSchema)
   create(@StudioId() studioId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string, @Body(zod(teamSchema)) body: z.output<typeof teamSchema>) {

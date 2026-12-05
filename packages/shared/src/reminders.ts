@@ -284,6 +284,8 @@ export interface BookingPaymentDto {
 
 export interface BookingDetailDto extends BookingDto {
   payments: BookingPaymentDto[]
+  /** Set when saving the booking made a new version of its invoice (the price or advance changed). */
+  newInvoice?: { id: string; number: string } | null
 }
 
 export interface StaffDto {

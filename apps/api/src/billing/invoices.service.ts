@@ -4,6 +4,9 @@ import {
   computeInvoiceTotals,
   financialYearStart,
   formatInvoiceNumber,
+  INVOICE_COPIED_TEXT,
+  INVOICE_DOWNLOADED_TEXT,
+  INVOICE_SHARE_TEXT,
   makeInvoiceSchema,
   toPaise,
   todayIST,
@@ -23,6 +26,7 @@ import { MessagingService, type OutgoingMessage } from '../core/messaging.servic
 import { NotificationsService } from '../core/notifications.service'
 import { StudioMapper } from '../core/studio.mapper'
 import { PrismaService, type Tx } from '../prisma/prisma.service'
+import { replacedInvoices } from './booking-invoice-versions'
 
 const include = { client: true, event: true } satisfies Prisma.InvoiceInclude
 type InvoiceRow = Prisma.InvoiceGetPayload<{ include: typeof include }>
@@ -33,7 +37,8 @@ export function invoiceStatus(i: { status: InvoiceRow['status']; dueDate: Date }
   return i.status
 }
 
-export const INVOICE_ATTACHED_NOTE = 'Please check the attached invoice PDF.'
+/** How the invoice image travels: shared as a file (phone), copied or downloaded (computer). */
+export type InvoiceDelivery = 'share' | 'copy' | 'download'
 
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
@@ -99,18 +104,21 @@ export class InvoicesService {
     const field = q.sort?.replace('-', '')
     const orderBy: Prisma.InvoiceOrderByWithRelationInput[] =
       field === 'dueDate' ? [{ dueDate: dir }] : field === 'total' ? [{ total: dir }] : [{ issueDate: 'desc' }, { number: 'desc' }]
-    const [rows, total] = await Promise.all([
+    const [rows, total, replaced] = await Promise.all([
       this.prisma.invoice.findMany({ where, include, orderBy, ...skipTake(q) }),
       this.prisma.invoice.count({ where }),
+      replacedInvoices(this.prisma, studioId),
     ])
-    return paginate(rows.map((r) => this.toDto(r)), total, q)
+    return paginate(rows.map((r) => ({ ...this.toDto(r), replacedBy: replaced.get(r.id) ?? null })), total, q)
   }
 
   async summary(studioId: string): Promise<InvoiceSummaryDto> {
-    const rows = await this.prisma.invoice.findMany({
-      where: { studioId, deletedAt: null },
-      select: { status: true, dueDate: true, total: true, amountPaid: true },
-    })
+    const [all, replaced] = await Promise.all([
+      this.prisma.invoice.findMany({ where: { studioId, deletedAt: null }, select: { id: true, status: true, dueDate: true, total: true, amountPaid: true } }),
+      replacedInvoices(this.prisma, studioId),
+    ])
+    // An older version of a booking's invoice is the same sale as the newer one: counted once.
+    const rows = all.filter((r) => !replaced.has(r.id))
     const s: InvoiceSummaryDto = {
       outstandingPaise: 0,
       overduePaise: 0,
@@ -149,8 +157,11 @@ export class InvoicesService {
     ])
     const b = link?.booking
     const e = i.event
+    const [replaced, versions] = await Promise.all([replacedInvoices(this.prisma, studioId), this.versions(studioId, id)])
     return {
       ...this.toDto(i),
+      replacedBy: replaced.get(id) ?? null,
+      versions,
       occasion: b
         ? { name: b.eventName, date: toIso(b.eventDate), endDate: b.endDate ? toIso(b.endDate) : null, location: b.location }
         : e
@@ -178,6 +189,25 @@ export class InvoicesService {
       })),
       studio,
     }
+  }
+
+  /** Every invoice made for the same booking as this one, newest first; empty when this is the only one. */
+  private async versions(studioId: string, id: string) {
+    const link = await this.prisma.bookingInvoice.findFirst({ where: { invoiceId: id, studioId }, select: { bookingId: true } })
+    if (!link) return []
+    const rows = await this.prisma.bookingInvoice.findMany({
+      where: { studioId, bookingId: link.bookingId, invoice: { deletedAt: null } },
+      include: { invoice: true },
+      orderBy: [{ createdAt: 'desc' }, { invoice: { number: 'desc' } }],
+    })
+    if (rows.length < 2) return []
+    return rows.map(({ invoice: v }) => ({ id: v.id, number: v.number, issueDate: toIso(v.issueDate), totalPaise: v.total, status: invoiceStatus(v) }))
+  }
+
+  /** An older version stays as it was: payments and cancelling belong to the newest one. */
+  private async assertCurrent(studioId: string, id: string) {
+    const newer = (await replacedInvoices(this.prisma, studioId)).get(id)
+    if (newer) throw conflict(`This invoice was replaced by ${newer.number}`)
   }
 
   /** Validates with the studio's own state (decides CGST+SGST vs IGST for the milestone check). */
@@ -252,6 +282,7 @@ export class InvoicesService {
   /** Records a (partial) payment. Milestones are marked paid in order as payments cover them. */
   async recordPayment(studioId: string, id: string, body: z.output<typeof recordPaymentSchema>) {
     const inv = await this.find(studioId, id)
+    await this.assertCurrent(studioId, id)
     if (inv.status === 'CANCELLED') throw conflict('This invoice is cancelled')
     if (inv.status === 'PAID') throw conflict('This invoice is already fully paid')
     const amount = toPaise(body.amount)
@@ -297,6 +328,7 @@ export class InvoicesService {
 
   async cancel(studioId: string, id: string) {
     const inv = await this.find(studioId, id)
+    await this.assertCurrent(studioId, id)
     if (inv.status === 'CANCELLED') throw conflict('This invoice is already cancelled')
     if (inv.amountPaid > 0) {
       throw conflict('Payments were recorded on this invoice, so it cannot be cancelled. Issue a credit note outside the app instead.')
@@ -305,14 +337,16 @@ export class InvoicesService {
     return this.toDto(updated)
   }
 
-  /** The WhatsApp text an invoice goes with; `attached` adds that the PDF is with it. */
-  private async outgoing(studioId: string, id: string, attached: boolean): Promise<OutgoingMessage> {
+  /** The WhatsApp text an invoice goes with; with its image, one short line that fits how it travels. */
+  private async outgoing(studioId: string, id: string, delivery?: InvoiceDelivery): Promise<OutgoingMessage> {
     const inv = await this.find(studioId, id)
     if (inv.status === 'CANCELLED') throw conflict('This invoice is cancelled')
     const dto = this.toDto(inv)
+    const studio = delivery === 'share' ? await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }) : null
+    const text = delivery === 'share' ? INVOICE_SHARE_TEXT(inv.client.name, inv.number, studio!.name) : delivery === 'copy' ? INVOICE_COPIED_TEXT : delivery === 'download' ? INVOICE_DOWNLOADED_TEXT : undefined
     return {
       templateKey: 'INVOICE_SEND',
-      ...(attached ? { note: INVOICE_ATTACHED_NOTE } : {}),
+      ...(text ? { text } : {}),
       toName: inv.client.name,
       toPhone: inv.client.phone,
       vars: {
@@ -328,10 +362,10 @@ export class InvoicesService {
 
   /** The text before sending (a phone's share sheet needs it at once). Nothing is charged. */
   async sendPreview(studioId: string, id: string) {
-    return this.messaging.preview(studioId, await this.outgoing(studioId, id, true))
+    return this.messaging.preview(studioId, await this.outgoing(studioId, id, 'share'))
   }
 
-  async send(studioId: string, id: string, attached = false) {
-    return this.messaging.send(studioId, await this.outgoing(studioId, id, attached))
+  async send(studioId: string, id: string, delivery?: InvoiceDelivery) {
+    return this.messaging.send(studioId, await this.outgoing(studioId, id, delivery))
   }
 }

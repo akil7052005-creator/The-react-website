@@ -559,9 +559,22 @@ export interface InvoiceDto {
   status: InvoiceEffectiveStatus
   notes: string | null
   createdAt: string
+  /** A booking's invoice that has a newer version: that version. It is kept as it was. */
+  replacedBy?: { id: string; number: string } | null
+}
+
+/** One version of a booking's invoice (newest first in the list). */
+export interface InvoiceVersionDto {
+  id: string
+  number: string
+  issueDate: string
+  totalPaise: number
+  status: InvoiceEffectiveStatus
 }
 
 export interface InvoiceDetailDto extends InvoiceDto {
+  /** Every invoice made for the same booking, newest first; empty when there is only this one. */
+  versions?: InvoiceVersionDto[]
   items: InvoiceItemDto[]
   milestones: MilestoneDto[]
   payments: InvoicePaymentDto[]

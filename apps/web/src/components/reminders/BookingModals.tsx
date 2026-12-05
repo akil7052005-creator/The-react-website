@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BOOKING_PAY_STATUS_LABELS, bookingSchema, todayIST, type BookingDetailDto, type BookingDto, type BookingInput, type ReminderDto, type ReminderListDto } from '@weddyzone/shared'
 import { quotationPrefill, type CqSuggestionDto, type QuotationPrefill, type QuotationSuggestionDto } from '@weddyzone/shared'
 import { useState, type FormEvent } from 'react'
@@ -107,6 +107,7 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
   // Customer quotations on: the Customer name suggests the studio's customer quotations instead (and Create booking fills from one).
   const cqLive = useCqLive() && !booking
   const refreshCq = useRefreshCq()
+  const qc = useQueryClient()
   const [linked, setLinked] = useState<{ id: string; name: string } | null>(prefill && !booking ? { id: prefill.responseId, name: prefill.customerName } : null)
   const [linkedCq, setLinkedCq] = useState<{ id: string; number: string; name: string } | null>(customerQuotation && !booking ? { id: customerQuotation.id, number: customerQuotation.number, name: customerQuotation.customerName } : null)
   const form = useZodForm(bookingSchema, {
@@ -181,7 +182,9 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
         await refreshCq()
       }
       await refresh()
-      toast.success(booking ? 'Booking saved' : `Booking added for ${b.customerName}`)
+      // The price or advance changed: the booking's invoice has a new version.
+      if (b.newInvoice) await Promise.all(['invoices', 'invoices-summary', 'invoice'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
+      toast.success(booking ? (b.newInvoice ? `Booking saved · new invoice ${b.newInvoice.number} made` : 'Booking saved') : `Booking added for ${b.customerName}`)
       onClose()
     },
     onError: (e) => applyApiErrors(form, e),

@@ -31,6 +31,7 @@ import {
   type StaffReminderOutput,
 } from '@weddyzone/shared'
 import { randomUUID } from 'crypto'
+import { reviseBookingInvoice } from '../billing/booking-invoice-versions'
 import { badRequest, conflict, notFound } from '../common/errors'
 import { toDate, toIso } from '../common/util'
 import { UsageService } from '../core/usage.service'
@@ -278,7 +279,10 @@ export class RemindersService {
     const b = await this.booking(studioId, id)
     const order = toPaise(input.orderPrice)
     const advance = toPaise(input.advance)
-    await this.prisma.$transaction(async (tx) => {
+    const newInvoice = await this.prisma.$transaction(async (tx) => {
+      // Locked, so two saves at once can't make two new invoice versions.
+      await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${id}::uuid FOR UPDATE`
+      const old = await tx.booking.findUniqueOrThrow({ where: { id }, select: { orderPricePaise: true, paidPaise: true } })
       const payments = await tx.bookingPayment.findMany({ where: { bookingId: id } })
       const adv = payments.find((p) => p.isAdvance)
       const others = payments.filter((p) => !p.isAdvance).reduce((s, p) => s + p.amountPaise, 0)
@@ -307,8 +311,11 @@ export class RemindersService {
       })
       // Scheduled reminders go to the booking's number.
       await tx.reminder.updateMany({ where: { bookingId: id, status: { in: OPEN }, deletedAt: null }, data: { phone: input.phone, toName: input.customerName } })
+      // A new invoice version only when the price or the advance changed; the earlier invoice is not touched.
+      if (order === old.orderPricePaise && advance === (adv?.amountPaise ?? 0)) return null
+      return reviseBookingInvoice(tx, studioId, id, { orderPaise: old.orderPricePaise, paidPaise: old.paidPaise }, { orderPaise: order, paidPaise: paid })
     })
-    return this.bookingDetail(studioId, id)
+    return { ...(await this.bookingDetail(studioId, id)), newInvoice }
   }
 
   async recordPayment(studioId: string, userId: string, id: string, input: { amount: number; paidOn: string }) {

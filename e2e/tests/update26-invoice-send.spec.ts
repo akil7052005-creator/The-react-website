@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { login, uniqueTag } from './helpers'
 
-// Invoice "Send on WhatsApp" attaches the invoice PDF (phone: share sheet; computer: download + chat), and
+// Invoice "Send on WhatsApp" sends an image of the invoice (phone: share sheet; computer: copy + download + chat), and
 // the Billing page no longer has the Key Capabilities row. WA_SHOTS=<folder> keeps screenshots and the PDF.
 
 test.beforeEach(() => test.skip(test.info().project.name !== (test.info().title.includes('[phone]') ? 'mobile' : 'desktop'), 'Runs on one screen size'))
@@ -34,7 +34,8 @@ function jpegs(pdf: Buffer) {
   }
 }
 
-test('computer: the PDF downloads and the customer’s chat opens with a short note; the printed invoice is the short layout', async ({ page, context }) => {
+test('computer: the invoice image is copied and downloaded and the chat opens with the paste hint; the printed invoice is the short layout', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await login(page)
   const inv = await invoiceFor(page, `Meera ${tag}`, '98403 56565')
   await page.goto('/billing')
@@ -50,21 +51,40 @@ test('computer: the PDF downloads and the customer’s chat opens with a short n
   const download = page.waitForEvent('download')
   const [wa] = await Promise.all([context.waitForEvent('page'), send.click()])
   const file = await download
-  expect(file.suggestedFilename()).toMatch(/\.pdf$/)
-  const pdf = readFileSync(await file.path())
-  expect(pdf.subarray(0, 8).toString()).toBe('%PDF-1.4')
-  const pages = jpegs(pdf)
-  expect(pages.length).toBeGreaterThanOrEqual(1)
-  expect(pages[0].length).toBeGreaterThan(20_000)
-  if (shots) {
-    writeFileSync(`${shots}/invoice.pdf`, pdf)
-    writeFileSync(`${shots}/invoice-page1.jpg`, pages[0])
-  }
+  expect(file.suggestedFilename()).toMatch(/\.png$/)
+  const png = readFileSync(await file.path())
+  expect(png.subarray(1, 4).toString()).toBe('PNG')
+  expect(png.readUInt32BE(16)).toBe(1600) // pixels wide
+  expect(png.length).toBeGreaterThan(20_000)
+  if (shots) writeFileSync(`${shots}/invoice-image.png`, png)
   await wa.waitForURL(/wa\.me|whatsapp/, { waitUntil: 'commit' }).catch(() => undefined)
-  const sent = decodeURIComponent(wa.url()).replace(/\+/g, ' ')
+  // Query strings write a space as +; a real + arrives as %2B.
+  const sent = decodeURIComponent(wa.url().replace(/\+/g, ' '))
   expect(sent).toMatch(/wa\.me\/919840356565|phone=919840356565/)
-  expect(sent).toContain('Please check the attached invoice PDF.')
+  expect(sent).toContain('Invoice image copied — paste it here (Ctrl+V), or send the downloaded file.')
+  expect(sent).not.toMatch(/attached/i)
   await wa.close()
+
+  // The clipboard holds the image itself: paste it into an empty box and see it.
+  await page.bringToFront()
+  await page.evaluate(() => {
+    const box = document.createElement('div')
+    box.id = 'paste-box'
+    box.contentEditable = 'true'
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;overflow:auto'
+    box.addEventListener('paste', (e) => {
+      e.preventDefault()
+      const f = e.clipboardData!.files[0]
+      box.dataset.pasted = f ? `${f.type}:${f.size}` : 'none'
+      if (f) box.append(Object.assign(new Image(), { src: URL.createObjectURL(f), style: 'width:520px' }))
+    })
+    document.body.append(box)
+    box.focus()
+  })
+  await page.keyboard.press('Control+V')
+  await expect(page.locator('#paste-box')).toHaveAttribute('data-pasted', /^image\/png:\d{5,}$/)
+  await expect(page.locator('#paste-box img')).toBeVisible()
+  if (shots) await page.screenshot({ path: `${shots}/invoice-pasted.png` })
 
   await page.goto(`/invoices/${inv.id}/print`)
   await expect(page.getByRole('heading', { name: 'Tax Invoice' })).toBeVisible()
@@ -90,7 +110,7 @@ test('computer: the PDF downloads and the customer’s chat opens with a short n
 test.describe('on a phone', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36' })
 
-  test('[phone] Send on WhatsApp shares the PDF file itself, then charges 1 credit', async ({ page, context }) => {
+  test('[phone] Send on WhatsApp shares the invoice image file itself, then charges 1 credit', async ({ page, context }) => {
     // The share sheet is stubbed: it records what it was given.
     await page.addInitScript(() => {
       const w = window as unknown as { shared: unknown }
@@ -98,7 +118,8 @@ test.describe('on a phone', () => {
         canShare: (d: ShareData) => Boolean(d.files?.length),
         share: async (d: ShareData) => {
           const f = d.files![0]
-          w.shared = { name: f.name, type: f.type, size: f.size, head: await f.slice(0, 8).text(), text: d.text }
+          const head = [...new Uint8Array(await f.slice(1, 4).arrayBuffer())].map((c) => String.fromCharCode(c)).join('')
+          w.shared = { count: d.files!.length, isFile: f instanceof File, name: f.name, type: f.type, size: f.size, head, text: d.text }
         },
       })
     })
@@ -117,10 +138,10 @@ test.describe('on a phone', () => {
     await send.click()
     await expect(page.getByText(`Invoice ${inv.number} sent to Nila ${tag}`)).toBeVisible()
     const shared = await page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number; head: string; text: string } }).shared)
-    expect(shared).toMatchObject({ type: 'application/pdf', head: '%PDF-1.4' })
-    expect(shared.name).toMatch(/\.pdf$/)
+    expect(shared).toMatchObject({ count: 1, isFile: true, type: 'image/png', head: 'PNG' })
+    expect(shared.name).toMatch(/\.png$/)
     expect(shared.size).toBeGreaterThan(20_000)
-    expect(shared.text).toContain('Please check the attached invoice PDF.')
+    expect(shared.text).toContain(`here is your invoice ${inv.number}`)
     expect(await balance()).toBe(before - 1)
     expect(context.pages().length).toBe(pages) // no wa.me tab on a phone
   })

@@ -146,10 +146,12 @@ export function planTeamMessages(
   /** The captain's list shows phone numbers (numbered list), so a changed number also needs a new message. */
   listHasPhones = false,
 ): { customer: boolean; captain: boolean; memberPhones: string[] } {
-  if (!prev) return { customer: true, captain: true, memberPhones: next.members.map((m) => m.phone) }
+  // A member who is also the Captain gets the Captain's message only.
+  const others = next.members.filter((m) => m.phone !== next.captain.phone)
+  if (!prev) return { customer: true, captain: true, memberPhones: others.map((m) => m.phone) }
   const captainChanged = prev.captain.phone !== next.captain.phone || prev.captain.name !== next.captain.name
   const before = new Map(prev.members.map((m) => [m.phone, m]))
-  const memberPhones = next.members.filter((m) => before.get(m.phone)?.category !== m.category).map((m) => m.phone)
+  const memberPhones = others.filter((m) => before.get(m.phone)?.category !== m.category).map((m) => m.phone)
   return {
     customer: captainChanged,
     captain: captainChanged || teamListText(prev.members) !== teamListText(next.members) || (listHasPhones && prev.members.map((m) => m.phone).join() !== next.members.map((m) => m.phone).join()),
@@ -177,10 +179,11 @@ export const teamSchema = z
     notify: z.boolean().default(true),
   })
   .superRefine((v, ctx) => {
-    const seen = new Map<string, string>([[v.captain.phone, 'captain.phone']])
+    // The Captain may also be listed as a member (same number); two members may not share one.
+    const seen = new Set<string>()
     v.members.forEach((m, i) => {
       if (seen.has(m.phone)) ctx.addIssue({ code: 'custom', path: ['members', i, 'phone'], message: 'This phone is already in the team' })
-      else seen.set(m.phone, `members.${i}.phone`)
+      else seen.add(m.phone)
     })
   })
 export type TeamInput = z.input<typeof teamSchema>

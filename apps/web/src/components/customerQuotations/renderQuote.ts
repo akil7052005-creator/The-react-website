@@ -46,6 +46,11 @@ async function fontCss(d: CqRenderData) {
   const all = `${JSON.stringify({ ...d, logoDataUri: null })} Quotation Prepared for — S T U D I O — Items to be delivered Price includes GST`
   const textFor = (f: QuoteFace) => (f.family === 'Noto Serif' ? (d.tagline ?? '') : f.family === 'Dancing Script' ? THANKS : all)
   const faces = QUOTE_FACES.filter((f) => (f.tamil ? /[஀-௿]/.test(all) : usesRange(f.range, textFor(f))))
+  return fontFaceCss(faces)
+}
+
+/** @font-face rules with the font files inlined (also used by the invoice image). */
+export async function fontFaceCss(faces: readonly QuoteFace[]) {
   const rules = await Promise.all(
     faces.map(async (f) => `@font-face{font-family:'${f.family}';font-style:${f.style};font-weight:${f.weight};font-display:block;src:url(${await fontDataUri(f.url)}) format('woff2');unicode-range:${f.range}}`),
   )
@@ -56,12 +61,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** The quotation image (JPEG, 2160px wide) for the data the API gave. */
 export async function renderQuoteJpeg(d: CqRenderData): Promise<Blob> {
-  const html = quoteHtml(d, await fontCss(d))
+  return htmlToImage(quoteHtml(d, await fontCss(d)), QUOTE_WIDTH, 'image/jpeg')
+}
+
+/** Draws an HTML page (its `.page` element, `width` CSS px wide) as one picture at up to 2×. */
+export async function htmlToImage(html: string, width: number, type: 'image/jpeg' | 'image/png'): Promise<Blob> {
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
   frame.setAttribute('sandbox', 'allow-same-origin')
   frame.tabIndex = -1
-  Object.assign(frame.style, { position: 'fixed', left: '-20000px', top: '0', width: `${QUOTE_WIDTH}px`, height: '1200px', border: '0', visibility: 'hidden' })
+  Object.assign(frame.style, { position: 'fixed', left: '-20000px', top: '0', width: `${width}px`, height: '1200px', border: '0', visibility: 'hidden' })
   const loaded = new Promise<void>((resolve) => frame.addEventListener('load', () => resolve(), { once: true }))
   frame.srcdoc = html
   document.body.appendChild(frame)
@@ -70,17 +79,17 @@ export async function renderQuoteJpeg(d: CqRenderData): Promise<Blob> {
     await loaded
     const doc = frame.contentDocument
     const page = doc?.querySelector<HTMLElement>('.page')
-    if (!doc || !page) throw new Error('The quotation image could not be made.')
+    if (!doc || !page) throw new Error('The image could not be made.')
     page.getBoundingClientRect() // lays it out, so the fonts it uses load
     await doc.fonts.ready
     await Promise.all([...doc.images].map((i) => i.decode().catch(() => undefined)))
     const height = Math.ceil(page.getBoundingClientRect().height)
 
-    const scale = Math.min(SCALE, Math.sqrt(MAX_PIXELS / (QUOTE_WIDTH * height)))
-    const w = Math.round(QUOTE_WIDTH * scale)
+    const scale = Math.min(SCALE, Math.sqrt(MAX_PIXELS / (width * height)))
+    const w = Math.round(width * scale)
     const h = Math.round(height * scale)
     const xhtml = new XMLSerializer().serializeToString(doc.documentElement)
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${QUOTE_WIDTH} ${height}"><foreignObject x="0" y="0" width="${QUOTE_WIDTH}" height="${height}">${xhtml}</foreignObject></svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}">${xhtml}</foreignObject></svg>`
     const img = new Image()
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
     await img.decode()
@@ -100,7 +109,7 @@ export async function renderQuoteJpeg(d: CqRenderData): Promise<Blob> {
     paint()
     return await new Promise<Blob>((resolve, reject) => {
       try {
-        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('This browser could not make the image.'))), 'image/jpeg', 0.9)
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('This browser could not make the image.'))), type, 0.9)
       } catch {
         reject(new Error('This browser could not make the image. Please try in Chrome.'))
       }

@@ -55,8 +55,16 @@ test('Assign team: no category box; any role in the dropdown; repeated roles are
   const rows = form.getByRole('group', { name: /^Team member \d+$/ })
   const category = (i: number) => rows.nth(i).getByRole('combobox', { name: /^Category/ })
   const chosen = (i: number) => category(i).locator('option:checked')
+  // No linked quotation: no member rows until the studio adds them.
+  await expect(rows).toHaveCount(0)
   const defaults = ['Traditional photographer', 'Traditional videographer', 'Candid photographer', 'Candid videographer']
-  for (let i = 0; i < defaults.length; i++) await expect(chosen(i)).toHaveText(defaults[i])
+  for (let i = 0; i < defaults.length; i++) {
+    await form.getByRole('button', { name: 'Add member' }).click()
+    await category(i).selectOption({ label: defaults[i] })
+    await expect(chosen(i)).toHaveText(defaults[i])
+  }
+  // The three blank ones are not needed: leave only the first.
+  for (let i = defaults.length; i > 1; i--) await form.getByRole('button', { name: new RegExp(`^Remove member ${i}`) }).click()
   const options = await category(0).locator('option').allTextContents()
   expect(options).toContain('Captain')
   expect(options.at(-1)).toBe('+ Add new category…')
@@ -71,7 +79,7 @@ test('Assign team: no category box; any role in the dropdown; repeated roles are
   await rows.nth(0).getByLabel('Member name').fill('Suresh')
   await rows.nth(0).getByLabel('Phone').fill(phone(2))
   await form.getByRole('button', { name: 'Add member' }).click()
-  const extra = defaults.length
+  const extra = 1
   await category(extra).selectOption({ label: 'Traditional photographer' })
   await expect(chosen(0)).toHaveText('Traditional photographer 1')
   await expect(chosen(extra)).toHaveText('Traditional photographer 2')
@@ -182,6 +190,7 @@ test('[phone] the category dropdown, its panels and Assign team rows fit the scr
   await page.request.post('/api/v1/bookings', { data: { customerName: name, phone: '98402 66666', eventName: 'Wedding', eventDate: iso(25), orderPrice: 50000, advance: 0 } })
   await page.goto(`/reminders/customers?search=${encodeURIComponent(name)}`)
   await page.getByRole('button', { name: `Assign team for ${name}` }).click()
+  await page.getByTestId('team-form').getByRole('button', { name: 'Add member' }).click()
   await expect(page.getByTestId('team-form').getByRole('group', { name: /^Team member \d+$/ }).first()).toBeVisible()
   await fits()
   await shot(page, 'phone-assign-team')

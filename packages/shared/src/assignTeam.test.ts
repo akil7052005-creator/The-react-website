@@ -70,10 +70,23 @@ describe('validation', () => {
     expect(teamSchema.safeParse({ captain: { name: 'K', phone: '12345' }, members: [] }).success).toBe(false)
     expect(teamSchema.parse({ captain: { name: 'K', phone: '98400 22222' }, members: [] }).captain.phone).toBe('+919840022222')
   })
-  it('the same phone can’t be in a team twice', () => {
-    const r = teamSchema.safeParse({ captain: { name: 'K', phone: '98400 22222' }, members: [{ categoryId: cat, name: 'S', phone: '+91 98400 22222' }] })
+  it('the Captain can also be a member; two members can’t share a phone', () => {
+    const captain = { name: 'K', phone: '98400 22222' }
+    expect(teamSchema.safeParse({ captain, members: [{ categoryId: cat, name: 'K', phone: '+91 98400 22222' }] }).success).toBe(true)
+    const r = teamSchema.safeParse({ captain, members: [{ categoryId: cat, name: 'S', phone: '98400 33333' }, { categoryId: cat, name: 'T', phone: '+91 98400 33333' }] })
     expect(r.success).toBe(false)
-    expect(r.error!.issues[0]).toMatchObject({ path: ['members', 0, 'phone'], message: 'This phone is already in the team' })
+    expect(r.error!.issues[0]).toMatchObject({ path: ['members', 1, 'phone'], message: 'This phone is already in the team' })
+  })
+  it('a member with the Captain’s number gets no member message', () => {
+    const next = {
+      captain: { name: 'K', phone: '+919840022222' },
+      members: [
+        { name: 'K', phone: '+919840022222', category: 'Candid photographer' },
+        { name: 'S', phone: '+919840033333', category: 'Candid photographer' },
+      ],
+    }
+    expect(planTeamMessages(null, next)).toEqual({ customer: true, captain: true, memberPhones: ['+919840033333'] })
+    expect(planTeamMessages({ captain: next.captain, members: [] }, next).memberPhones).toEqual(['+919840033333'])
   })
   it('names can’t carry placeholders', () => {
     expect(teamSchema.safeParse({ captain: { name: '{customer_phone}', phone: '98400 22222' }, members: [] }).success).toBe(false)

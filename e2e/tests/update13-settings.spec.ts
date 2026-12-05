@@ -19,7 +19,7 @@ test('sidebar order, Reminders collapsed by default, Settings below Support Tick
   expect(await sidebar.locator('.nav-label').allInnerTexts()).toEqual(['SERVICES', 'BUSINESS', 'PLANS & WALLET', 'ACCOUNT'].map((s) => expect.stringMatching(new RegExp(`^${s}$`, 'i'))))
   const items = (label: string) => sidebar.locator('.nav-section').filter({ has: page.locator('.nav-label', { hasText: new RegExp(`^${label}$`, 'i') }) }).locator('.nav-link:visible > span:first-of-type')
   expect(await items('Services').allInnerTexts()).toEqual(['Dashboard', 'Photo Selection'])
-  expect((await items('Business').allInnerTexts()).filter((l) => l !== 'Quotations')).toEqual(['Billing', 'Expenses', 'Bookings & Reminders', 'My Website', 'Gallery Banner'])
+  expect((await items('Business').allInnerTexts()).filter((l) => l !== 'Quotations')).toEqual(['Billing', 'Expenses', 'Bookings & Reminders', 'My Website'])
   expect(await items('Plans & Wallet').allInnerTexts()).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
   expect(await items('Account').allInnerTexts()).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings'])
   await expect(sidebar.locator('.nav-badge', { hasText: 'New' })).toBeVisible()

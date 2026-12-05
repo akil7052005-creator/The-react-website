@@ -2,10 +2,10 @@ import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { createTestApp, isoDaysFromToday, resetDb, setStudioState, signup, type SignedUp } from './helpers'
 
-// Sending an invoice with its PDF attached: the preview text, the added line, and that sending without
-// the attachment is exactly as before.
+// Sending an invoice as an image: the short line for each way it travels, and that sending without one is
+// exactly as before.
 
-describe('Invoice send with the PDF attached', () => {
+describe('Invoice send with the invoice image', () => {
   let app: INestApplication
   let prisma: PrismaClient
   let A: SignedUp
@@ -33,24 +33,24 @@ describe('Invoice send with the PDF attached', () => {
     expect(d.occasion).toEqual({ name: 'Wedding', date: isoDaysFromToday(30), endDate: null, location: 'Mahal Hall, Madurai' })
   })
 
-  it('the preview has the message with the attachment line and costs nothing', async () => {
+  it('the preview is the short line that goes with the shared image, and costs nothing', async () => {
     const p = (await A.agent.get(url('send-preview')).expect(200)).body
-    expect(p.body).toContain('Balance due')
-    expect(p.body.endsWith('Please check the attached invoice PDF.')).toBe(true)
+    expect(p.body).toMatch(/^Hi Divya, here is your invoice INV-[\w-]+ from .+\.$/)
     expect(p.creditCost).toBe(1)
     expect(await credits()).toBe(5)
     expect(await prisma.whatsAppMessage.count()).toBe(0)
     await B.agent.get(url('send-preview')).expect(404)
   })
 
-  it('sending with the PDF logs that text and charges 1 credit; without it the message is as before', async () => {
-    const r = (await A.agent.post(url('send')).send({ attached: true }).expect(200)).body
-    expect(r.message.body.endsWith('Please check the attached invoice PDF.')).toBe(true)
-    expect(decodeURIComponent(r.waLink)).toContain('Please check the attached invoice PDF.')
+  it('a computer’s chat gets the paste hint and never claims an attachment; without delivery it is as before', async () => {
+    const r = (await A.agent.post(url('send')).send({ delivery: 'copy' }).expect(200)).body
+    expect(r.message.body).toBe('Invoice image copied — paste it here (Ctrl+V), or send the downloaded file.')
+    expect(decodeURIComponent(r.waLink)).not.toMatch(/attached/i)
     expect(r.creditBalance).toBe(4)
     const plain = (await A.agent.post(url('send')).expect(200)).body
+    expect(plain.message.body).toContain('Balance due')
     expect(plain.message.body).not.toContain('attached')
     expect(plain.creditBalance).toBe(3)
-    await B.agent.post(url('send')).send({ attached: true }).expect(404)
+    await B.agent.post(url('send')).send({ delivery: 'share' }).expect(404)
   })
 })

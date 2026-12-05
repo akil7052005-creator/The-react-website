@@ -174,13 +174,14 @@ function Billing() {
               </thead>
               <tbody>
                 {rows.map((inv) => {
-                  const open = inv.status === 'PENDING' || inv.status === 'OVERDUE'
+                  const open = !inv.replacedBy && (inv.status === 'PENDING' || inv.status === 'OVERDUE')
                   return (
                     <tr key={inv.id}>
                       <td className="mono">
                         <button className="table-th-interactive link-plain" onClick={() => setUrl({ invoice: inv.id })} title="Open invoice">
                           {inv.number}
                         </button>
+                        {inv.replacedBy && <div className="muted">Replaced by {inv.replacedBy.number}</div>}
                       </td>
                       <td>
                         <div className="person">

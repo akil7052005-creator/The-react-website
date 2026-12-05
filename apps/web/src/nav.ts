@@ -48,7 +48,6 @@ const allSections: { label: string; items: NavItem[] }[] = [
       },
       { to: '/reviews', label: 'Reviews', icon: 'star', featureKey: 'reviews', serverFlag: 'reviews' },
       { to: '/my-website', label: 'My Website', icon: 'globe2', featureKey: 'myWebsite' },
-      { to: '/gallery-banner', label: 'Gallery Banner', icon: 'image', featureKey: 'galleryBanner' },
     ],
   },
   {

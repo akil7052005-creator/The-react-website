@@ -11,8 +11,10 @@ import {
   TEAM_DEFAULT_CATEGORIES,
   TEAM_DEFAULT_MESSAGES,
   TEAM_MESSAGE_KINDS,
+  TEAM_MEMBERS_MAX,
   teamCategoryKey,
   teamMessageValues,
+  teamRowsFromQuotation,
   todayIST,
   type BookingTeamDto,
   type TeamCategoryDto,
@@ -197,6 +199,22 @@ export class AssignTeamService {
   }
 
   /**
+   * The member rows a new team starts with: one per unit of each service in the booking's linked quotation.
+   * Shared categories only; no linked quotation = no rows.
+   */
+  async suggestion(studioId: string, bookingId: string): Promise<{ categoryId: string }[]> {
+    await this.booking(studioId, bookingId)
+    if (!config().SHARED_CATEGORIES_ENABLED) return []
+    const quotation = await this.prisma.customerQuotation.findFirst({
+      where: { studioId, bookingId, deletedAt: null },
+      orderBy: { updatedAt: 'desc' },
+      select: { items: { where: { kind: 'description' }, orderBy: { position: 'asc' }, select: { label: true, quantity: true } } },
+    })
+    if (!quotation) return []
+    return teamRowsFromQuotation(quotation.items, await this.shared.list(studioId), TEAM_MEMBERS_MAX)
+  }
+
+  /**
    * Assign (create) or Update a booking's team. People typed in can be added to the Staff list (existing
    * staff are never changed). With Notify on, the messages for whoever needs one are made Ready to send.
    */
@@ -264,6 +282,8 @@ export class AssignTeamService {
       // Unsent messages to people no longer in the team are cancelled.
       const phones = people.map((p) => p.phone)
       await tx.bookingTeamMessage.updateMany({ where: { bookingTeamId: t.id, status: 'READY', kind: { in: ['CAPTAIN', 'MEMBER'] }, phone: { notIn: phones } }, data: { status: 'CANCELLED', error: 'No longer in the team' } })
+      // The Captain gets the Captain's message only, so an unsent member message to that number goes.
+      await tx.bookingTeamMessage.updateMany({ where: { bookingTeamId: t.id, status: 'READY', kind: 'MEMBER', phone: input.captain.phone }, data: { status: 'CANCELLED', error: 'Now the Captain' } })
       return t
     })
 

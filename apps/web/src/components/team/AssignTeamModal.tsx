@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { isBlankTeamRow, numberedCategories, TEAM_CATEGORY_NAME_MAX, TEAM_MEMBERS_MAX, TEAM_NAME_MAX, teamCategoryRows, type BookingDto, type BookingTeamDto, type StudioCategoryDto, type TeamCategoryDto, type TeamSaveResultDto } from '@weddyzone/shared'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { isBlankTeamRow, numberedCategories, TEAM_CATEGORY_NAME_MAX, TEAM_MEMBERS_MAX, TEAM_NAME_MAX, type BookingDto, type BookingTeamDto, type StudioCategoryDto, type TeamCategoryDto, type TeamSaveResultDto } from '@weddyzone/shared'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
@@ -20,7 +20,7 @@ interface Person {
   phone: string
   staffId: string | null
   saveToStaff: boolean
-  /** Shared categories: a row made from a category. Skipped when nothing is typed in it. */
+  /** A row made from the booking's quotation. Skipped when no name or phone is typed in it. */
   prefilled?: boolean
   /** A member of the saved team: the category (and its name) the team was saved with. */
   saved?: { categoryId: string; category: string | null; phone: string }
@@ -47,8 +47,17 @@ export function AssignTeamModal({ booking, assigned: assignedAtOpen, onClose }: 
   const cats = shared ? sharedCats : ownCats
   const list: StudioCategoryDto[] = shared ? (sharedCats.data ?? []) : (ownCats.data ?? []).map((c) => ({ ...c, roleName: c.name, serviceName: null, isRoleOnly: true, isCaptain: false }))
   const title = `Assign team · ${booking.customerName} – ${booking.eventName}, ${formatDate(booking.eventDate)}`
+  // A new team starts with the rows of the booking's linked quotation (none without one).
+  const suggestion = useQuery({
+    queryKey: ['team-suggestion', booking.id],
+    queryFn: () => api.get<{ categoryId: string }[]>(`/bookings/${booking.id}/team/suggestion`),
+    enabled: shared && !assigned,
+    staleTime: 0,
+    gcTime: 0,
+    retry: 1,
+  })
   const [ready, setReady] = useState(false)
-  const loading = (assigned && team.isPending) || cats.isPending
+  const loading = (assigned && team.isPending) || cats.isPending || suggestion.isLoading
   if (!ready && !loading && !team.isError && !cats.isError) setReady(true)
   if (!ready) {
     return (
@@ -57,13 +66,14 @@ export function AssignTeamModal({ booking, assigned: assignedAtOpen, onClose }: 
       </Modal>
     )
   }
-  return <TeamForm booking={booking} title={title} existing={assigned ? (team.data ?? null) : null} categories={list} shared={shared} onClose={onClose} />
+  return <TeamForm booking={booking} title={title} existing={assigned ? (team.data ?? null) : null} suggested={suggestion.data ?? []} categories={list} shared={shared} onClose={onClose} />
 }
 
 function TeamForm({
   booking,
   title,
   existing,
+  suggested,
   categories,
   shared,
   onClose,
@@ -71,7 +81,8 @@ function TeamForm({
   booking: BookingDto
   title: string
   existing: BookingTeamDto | null
-  /** Captain (shared list only) is flagged: it has its own row, so no member row is made for it up front. */
+  /** Starting rows of a new team, from the booking's linked quotation. */
+  suggested: { categoryId: string }[]
   categories: StudioCategoryDto[]
   shared: boolean
   onClose: () => void
@@ -82,15 +93,11 @@ function TeamForm({
   const [captain, setCaptain] = useState<Person>(() =>
     existing ? { key: 'cap', categoryId: '', name: existing.captain.name, phone: display(existing.captain.phone), staffId: existing.captain.staffId, saveToStaff: false } : { ...blank(), key: 'cap' },
   )
-  const [members, setMembers] = useState<Person[]>(() => {
-    const saved: Person[] = existing
+  const [members, setMembers] = useState<Person[]>(() =>
+    existing
       ? existing.members.map((m) => ({ key: m.id, categoryId: m.categoryId ?? '', name: m.name, phone: display(m.phone), staffId: m.staffId, saveToStaff: false, saved: { categoryId: m.categoryId ?? '', category: m.category, phone: m.phone } }))
-      : []
-    if (!shared) return saved
-    // Shared categories: a blank row for each category nobody in the team has yet (Name and Phone empty).
-    const used = new Set(saved.map((m) => m.categoryId))
-    return [...saved, ...teamCategoryRows(categories, used).map((c) => ({ ...blank(c.id), prefilled: true }))]
-  })
+      : suggested.map((r) => ({ ...blank(r.categoryId), prefilled: true })),
+  )
   /** The categories a member can have (shared list: all of them, Captain too, for a second captain). */
   const memberCats = categories
   const categoryActions = useCategoryActions()
@@ -117,10 +124,10 @@ function TeamForm({
   const setMember = (key: string, f: (p: Person) => Person) => setMembers((cur) => cur.map((m) => (m.key === key ? f(m) : m)))
 
   // Shared categories: repeated categories are numbered in row order (display only; the saved name has no
-  // number). Rows that will be left out of the team aren't counted.
+  // number).
   const categoryName = (m: Person) =>
     m.saved?.category && m.categoryId === m.saved.categoryId && digits(m.phone) === digits(m.saved.phone) ? m.saved.category : (memberCats.find((c) => c.id === m.categoryId)?.name ?? null)
-  const numbered = shared ? numberedCategories(members.map((m) => (isBlankRow(m) ? null : categoryName(m)))) : []
+  const numbered = shared ? numberedCategories(members.map(categoryName)) : []
 
   const addCategory = async () => {
     if (!newCat) return
@@ -148,6 +155,8 @@ function TeamForm({
       else seen.add(d)
     }
     person(captain, 'captain', false)
+    // The Captain may also be listed as a member; two members may not share a number.
+    seen.clear()
     members.forEach((m, i) => {
       if (isBlankRow(m)) return
       person(m, `members.${i}`, true)

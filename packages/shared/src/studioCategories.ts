@@ -94,6 +94,20 @@ export function quotationServices<T extends { serviceName: string | null; isRole
   return categories.filter((c): c is T & { serviceName: string } => !c.isRoleOnly && Boolean(c.serviceName))
 }
 
+/**
+ * Assign team's starting member rows from a linked quotation: one row per unit of each description's
+ * quantity, with the role paired to that service ('' when the service has no pair).
+ */
+export function teamRowsFromQuotation(
+  items: readonly { label: string; quantity: number | null }[],
+  categories: readonly { id: string; serviceName: string | null; isRoleOnly: boolean }[],
+  max: number,
+): { categoryId: string }[] {
+  const byService = new Map(quotationServices(categories).map((c) => [studioCategoryKey(c.serviceName), c.id]))
+  const rows = items.flatMap((item) => Array.from({ length: Math.max(1, item.quantity ?? 1) }, () => ({ categoryId: byService.get(studioCategoryKey(item.label)) ?? '' })))
+  return rows.slice(0, max)
+}
+
 /** Assign team's pre-filled member rows: every category except Captain (that has its own row). */
 export function teamCategoryRows<T extends { id: string; isCaptain: boolean }>(categories: readonly T[], usedIds: ReadonlySet<string> = new Set()): T[] {
   return categories.filter((c) => !c.isCaptain && !usedIds.has(c.id))

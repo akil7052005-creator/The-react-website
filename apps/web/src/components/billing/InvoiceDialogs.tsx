@@ -83,9 +83,13 @@ export function useInvoiceActions(onPay: (inv: InvoiceDto) => void) {
 
   const print = (inv: InvoiceDto) => window.open(`/invoices/${inv.id}/print`, '_blank', 'noopener')
 
-  // "Send on WhatsApp" attaches the invoice PDF; the caller renders `sendDialog`.
+  // "Send on WhatsApp" sends an image of the invoice; the caller renders `sendDialog`.
+  // A booking's older invoice version always sends the latest one.
   const [sending, setSending] = useState<InvoiceDto | null>(null)
-  const whatsapp = (inv: InvoiceDto) => setSending(inv)
+  const whatsapp = (inv: InvoiceDto) => {
+    if (!inv.replacedBy) return setSending(inv)
+    void api.get<InvoiceDetailDto>(`/invoices/${inv.replacedBy.id}`).then(setSending, toastError)
+  }
   const sendDialog = sending && <InvoiceSendModal invoice={sending} onClose={() => setSending(null)} />
 
   const markPaid = (inv: InvoiceDto) =>
@@ -138,11 +142,15 @@ export function useInvoiceActions(onPay: (inv: InvoiceDto) => void) {
 }
 
 export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; onClose: () => void; onPay: (inv: InvoiceDto) => void }) {
-  const q = useQuery({ queryKey: ['invoice', id], queryFn: () => api.get<InvoiceDetailDto>(`/invoices/${id}`), enabled: Boolean(id) })
+  // Another version picked in this dialog (forgotten when a different invoice is opened).
+  const [picked, setPicked] = useState<{ from: string; id: string } | null>(null)
+  const shown = id && picked?.from === id ? picked.id : id
+  const q = useQuery({ queryKey: ['invoice', shown], queryFn: () => api.get<InvoiceDetailDto>(`/invoices/${shown}`), enabled: Boolean(shown) })
   const actions = useInvoiceActions(onPay)
   if (!id) return null
   const inv = q.data
-  const open = inv && (inv.status === 'PENDING' || inv.status === 'OVERDUE')
+  const open = inv && !inv.replacedBy && (inv.status === 'PENDING' || inv.status === 'OVERDUE')
+  const latest = inv?.versions?.find((v) => v.status !== 'CANCELLED')?.id
 
   return (
     <Modal
@@ -155,7 +163,7 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
       footer={
         inv && (
           <>
-            {inv.status !== 'CANCELLED' && inv.status !== 'PAID' && inv.amountPaidPaise === 0 && (
+            {!inv.replacedBy && inv.status !== 'CANCELLED' && inv.status !== 'PAID' && inv.amountPaidPaise === 0 && (
               <button className="btn btn-ghost" style={{ marginRight: 'auto', color: 'var(--danger)' }} onClick={() => actions.cancel(inv)}>
                 Cancel invoice
               </button>
@@ -189,6 +197,20 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
       ) : (
         inv && (
           <div className="stack" style={{ gap: 18 }}>
+            {inv.versions && inv.versions.length > 0 && (
+              <div className="field">
+                <label htmlFor="invoice-version">Invoice versions for this booking</label>
+                <select id="invoice-version" value={inv.id} onChange={(e) => setPicked({ from: id, id: e.target.value })}>
+                  {inv.versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.number} · {formatDate(v.issueDate)} · {formatMoney(v.totalPaise)}
+                      {v.id === latest ? ' (latest)' : v.status === 'CANCELLED' ? ' (cancelled)' : ''}
+                    </option>
+                  ))}
+                </select>
+                {inv.replacedBy && <p className="field-hint">An earlier version, kept as it was. WhatsApp sends the latest: {inv.replacedBy.number}.</p>}
+              </div>
+            )}
             <div className="invoice-meta-grid">
               <div>
                 <span className="muted">Status</span>
