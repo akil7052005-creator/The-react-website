@@ -137,6 +137,8 @@ test('Customer quotation: a service dropdown per row, with add (role suggested) 
 
   await select(4).selectOption({ label: '+ Add new category' })
   const add = form.getByRole('group', { name: 'New category' })
+  await add.getByLabel('Service name').fill('Lighting')
+  await expect(add.getByTestId('role-preview')).toHaveText('Will appear in Assign Team as: Lighting operator')
   await add.getByLabel('Service name').fill(preService)
   await expect(add.getByTestId('role-preview')).toHaveText(`Will appear in Assign Team as: ${preRole}`)
   await shot(page, 'quotation-new-category')

@@ -25,7 +25,8 @@ export function Modal({ open, onClose, title, subtitle, icon, children, footer, 
         <Dialog.Overlay className="wz-modal-overlay">
           <Dialog.Content
           className={`wz-modal wz-modal-${size}${className ? ` ${className}` : ''}`}
-          onPointerDownOutside={(e) => busy && e.preventDefault()}
+          // Pressing a button on a notification (see .wz-toast-action) is not a press "outside": the dialog stays.
+          onPointerDownOutside={(e) => (busy || (e.detail.originalEvent.target as Element | null)?.closest?.('[data-sonner-toast]')) && e.preventDefault()}
           onEscapeKeyDown={(e) => busy && e.preventDefault()}
           aria-describedby={subtitle ? undefined : undefined}
         >

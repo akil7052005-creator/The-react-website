@@ -17,6 +17,9 @@ test('Assign team opens with the quotation’s rows, numbered; the Captain can b
   test.skip(!(features.sharedCategories && features.assignTeam && features.customerQuotations), 'The switches for this are off')
   const customer = `Anu ${tag}`
   const booking = await (await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: '98404 11111', eventName: 'Wedding', eventDate: iso(30), orderPrice: 100000, advance: 0 } })).json()
+  // A service that is neither photography nor videography gets "<name> operator".
+  const drone = await page.request.post('/api/v1/categories', { data: { serviceName: 'Drone' } })
+  expect([201, 409]).toContain(drone.status())
   const quotation = await page.request.post('/api/v1/customer-quotations', {
     data: {
       customerName: customer,
@@ -30,6 +33,7 @@ test('Assign team opens with the quotation’s rows, numbered; the Captain can b
         { label: 'Traditional photography', quantity: 2 },
         { label: 'Traditional videography', quantity: 1 },
         { label: 'Candid photography', quantity: 2 },
+        { label: 'Drone', quantity: 1 },
       ],
       items: [{ label: 'Album' }],
     },
@@ -43,8 +47,8 @@ test('Assign team opens with the quotation’s rows, numbered; the Captain can b
   const dialog = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer}`) })
   const form = dialog.getByTestId('team-form')
   const rows = form.getByRole('group', { name: /^Team member \d+$/ })
-  await expect(rows).toHaveCount(5)
-  await expect(rows.locator('select option:checked')).toHaveText(['Traditional photographer 1', 'Traditional photographer 2', 'Traditional videographer', 'Candid photographer 1', 'Candid photographer 2'])
+  await expect(rows).toHaveCount(6)
+  await expect(rows.locator('select option:checked')).toHaveText(['Traditional photographer 1', 'Traditional photographer 2', 'Traditional videographer', 'Candid photographer 1', 'Candid photographer 2', 'Drone operator'])
   await expect(rows.nth(0).getByLabel('Member name')).toHaveValue('')
   await expect(rows.nth(0).getByLabel('Phone')).toHaveValue('')
   if (shots) await page.screenshot({ path: `${shots}/team-autofill.png`, fullPage: true })

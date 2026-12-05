@@ -19,6 +19,8 @@ export interface OutgoingMessage {
   ref?: { type: string; id: string }
   /** Sent instead of the template's text (the invoice image's short line). */
   text?: string
+  /** Open the chat with nothing typed (the studio pastes an image there); `text` is only logged. */
+  chatOnly?: boolean
 }
 
 /**
@@ -94,7 +96,7 @@ export class WaMeMessagingService extends MessagingService {
     return this.prisma.$transaction(async (tx) => {
       const studio = await tx.studio.findUniqueOrThrow({ where: { id: studioId } })
       const body = msg.text ?? render(t.body, { studioName: studio.name, clientName: msg.toName, ...msg.vars })
-      const link = waLink(msg.toPhone, body)
+      const link = msg.chatOnly ? `https://wa.me/${msg.toPhone.replace(/\D/g, '')}` : waLink(msg.toPhone, body)
       const message = await tx.whatsAppMessage.create({
         data: {
           studioId,

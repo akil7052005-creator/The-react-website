@@ -34,7 +34,7 @@ function jpegs(pdf: Buffer) {
   }
 }
 
-test('computer: the invoice image is copied and downloaded and the chat opens with the paste hint; the printed invoice is the short layout', async ({ page, context }) => {
+test('computer: the invoice image is copied and downloaded once and the chat opens with nothing typed; the printed invoice is the short layout', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await login(page)
   const inv = await invoiceFor(page, `Meera ${tag}`, '98403 56565')
@@ -48,8 +48,13 @@ test('computer: the invoice image is copied and downloaded and the chat opens wi
   const send = dialog.getByRole('button', { name: 'Send on WhatsApp' })
   await expect(send).toBeEnabled({ timeout: 30_000 })
   if (shots) await page.screenshot({ path: `${shots}/invoice-send.png` })
+  const downloads: string[] = []
+  page.on('download', (d) => downloads.push(d.suggestedFilename()))
+  let sends = 0
+  page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith(`/invoices/${inv.id}/send`) && sends++))
+  // A double click is still one send.
   const download = page.waitForEvent('download')
-  const [wa] = await Promise.all([context.waitForEvent('page'), send.click()])
+  const [wa] = await Promise.all([context.waitForEvent('page'), send.dblclick()])
   const file = await download
   expect(file.suggestedFilename()).toMatch(/\.png$/)
   const png = readFileSync(await file.path())
@@ -58,11 +63,13 @@ test('computer: the invoice image is copied and downloaded and the chat opens wi
   expect(png.length).toBeGreaterThan(20_000)
   if (shots) writeFileSync(`${shots}/invoice-image.png`, png)
   await wa.waitForURL(/wa\.me|whatsapp/, { waitUntil: 'commit' }).catch(() => undefined)
-  // Query strings write a space as +; a real + arrives as %2B.
-  const sent = decodeURIComponent(wa.url().replace(/\+/g, ' '))
+  const sent = decodeURIComponent(wa.url())
   expect(sent).toMatch(/wa\.me\/919840356565|phone=919840356565/)
-  expect(sent).toContain('Invoice image copied — paste it here (Ctrl+V), or send the downloaded file.')
-  expect(sent).not.toMatch(/attached/i)
+  expect(sent).not.toMatch(/[?&]text=[^&]/) // nothing typed in the chat
+  await expect(page.getByText('Image copied ✓')).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(downloads).toHaveLength(1)
+  expect(sends).toBe(1)
   await wa.close()
 
   // The clipboard holds the image itself: paste it into an empty box and see it.
@@ -105,6 +112,27 @@ test('computer: the invoice image is copied and downloaded and the chat opens wi
   await page.goto(`/invoices/${paid.id}/print`)
   await expect(sheet.locator('.inv-totals dt')).toHaveText(['Invoice total', 'Amount paid'])
   if (shots) await page.screenshot({ path: `${shots}/invoice-print-paid.png`, fullPage: true })
+})
+
+test('computer: a refused copy says so, and WhatsApp opens only if chosen', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.write = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))
+  })
+  await login(page)
+  const inv = await invoiceFor(page, `Latha ${tag}`, '98403 12121')
+  await page.goto('/billing')
+  await page.getByRole('button', { name: `Send ${inv.number} on WhatsApp` }).click()
+  const send = page.getByRole('dialog', { name: `Send ${inv.number} on WhatsApp?` }).getByRole('button', { name: 'Send on WhatsApp' })
+  await expect(send).toBeEnabled({ timeout: 30_000 })
+  const tabs = context.pages().length
+  const download = page.waitForEvent('download')
+  await send.click()
+  await download
+  await expect(page.getByText('Could not copy the image')).toBeVisible()
+  await expect(page.getByText('Image copied ✓')).toHaveCount(0)
+  expect(context.pages()).toHaveLength(tabs) // nothing carried on by itself
+  const [wa] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Open WhatsApp' }).click()])
+  await wa.close()
 })
 
 test.describe('on a phone', () => {

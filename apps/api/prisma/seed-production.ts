@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
+import { backfillRoleNames } from '../src/shared-categories/backfill-role-names'
 import { seedReference } from './seed/reference'
 
 // Production seed: only the reference data the app needs (plans, WhatsApp templates, FAQs).
@@ -9,6 +10,16 @@ async function main() {
   const prisma = new PrismaClient()
   try {
     await seedReference(prisma)
+    // One-time category fix. A problem here is logged and never stops the app from starting.
+    try {
+      const changes = await backfillRoleNames(prisma)
+      if (changes) {
+        console.log(`Role-name backfill: ${changes.length} category row(s) changed.`)
+        for (const c of changes) console.log(`Role-name backfill: ${c.action} ${c.from ?? '(none)'} -> ${c.to} (category ${c.categoryId})`)
+      }
+    } catch (e) {
+      console.error('Role-name backfill failed:', e)
+    }
     const [plans, templates, faqs, users] = await Promise.all([
       prisma.plan.count(),
       prisma.whatsAppTemplate.count(),

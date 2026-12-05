@@ -4,8 +4,6 @@ import {
   computeInvoiceTotals,
   financialYearStart,
   formatInvoiceNumber,
-  INVOICE_COPIED_TEXT,
-  INVOICE_DOWNLOADED_TEXT,
   INVOICE_SHARE_TEXT,
   makeInvoiceSchema,
   toPaise,
@@ -337,16 +335,21 @@ export class InvoicesService {
     return this.toDto(updated)
   }
 
-  /** The WhatsApp text an invoice goes with; with its image, one short line that fits how it travels. */
+  /**
+   * The WhatsApp message for an invoice. With its image: shared from a phone it has a one-line caption; on a
+   * computer the chat opens with nothing typed, so that pasting gives the image and nothing else.
+   */
   private async outgoing(studioId: string, id: string, delivery?: InvoiceDelivery): Promise<OutgoingMessage> {
     const inv = await this.find(studioId, id)
     if (inv.status === 'CANCELLED') throw conflict('This invoice is cancelled')
     const dto = this.toDto(inv)
     const studio = delivery === 'share' ? await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }) : null
-    const text = delivery === 'share' ? INVOICE_SHARE_TEXT(inv.client.name, inv.number, studio!.name) : delivery === 'copy' ? INVOICE_COPIED_TEXT : delivery === 'download' ? INVOICE_DOWNLOADED_TEXT : undefined
+    const chatOnly = delivery === 'copy' || delivery === 'download'
+    const text = delivery === 'share' ? INVOICE_SHARE_TEXT(inv.client.name, inv.number, studio!.name) : chatOnly ? `Invoice ${inv.number} sent as an image` : undefined
     return {
       templateKey: 'INVOICE_SEND',
       ...(text ? { text } : {}),
+      ...(chatOnly ? { chatOnly } : {}),
       toName: inv.client.name,
       toPhone: inv.client.phone,
       vars: {

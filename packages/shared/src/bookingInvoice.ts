@@ -80,8 +80,6 @@ export function revisedPaidPaise(previousPaidPaise: number, oldBookingPaidPaise:
 
 /** The text that goes with an invoice image: never claims a file is attached unless it is. */
 export const INVOICE_SHARE_TEXT = (customer: string, number: string, studio: string) => `Hi ${customer}, here is your invoice ${number} from ${studio}.`
-export const INVOICE_COPIED_TEXT = 'Invoice image copied — paste it here (Ctrl+V), or send the downloaded file.'
-export const INVOICE_DOWNLOADED_TEXT = 'Invoice image downloaded — attach it here and send.'
 
 /** "Photography services – Wedding (2 – 4 Jan 2027)". */
 export function bookingInvoiceDescription(b: { eventName: string; eventDate: string; endDate?: string | null }): string {

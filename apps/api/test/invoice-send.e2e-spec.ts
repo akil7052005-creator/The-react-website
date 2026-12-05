@@ -42,10 +42,10 @@ describe('Invoice send with the invoice image', () => {
     await B.agent.get(url('send-preview')).expect(404)
   })
 
-  it('a computer’s chat gets the paste hint and never claims an attachment; without delivery it is as before', async () => {
+  it('a computer’s chat opens with nothing typed; without delivery it is as before', async () => {
     const r = (await A.agent.post(url('send')).send({ delivery: 'copy' }).expect(200)).body
-    expect(r.message.body).toBe('Invoice image copied — paste it here (Ctrl+V), or send the downloaded file.')
-    expect(decodeURIComponent(r.waLink)).not.toMatch(/attached/i)
+    expect(r.message.body).toMatch(/^Invoice INV-[\w-]+ sent as an image$/)
+    expect(r.waLink).toBe('https://wa.me/919840012345')
     expect(r.creditBalance).toBe(4)
     const plain = (await A.agent.post(url('send')).expect(200)).body
     expect(plain.message.body).toContain('Balance due')

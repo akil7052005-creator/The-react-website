@@ -23,12 +23,14 @@ export const studioCategoryKey = teamCategoryKey
 
 const matchCase = (from: string, to: string) => (from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to)
 
-/** The role suggested for a new service: photography → photographer, videography → videographer, else "…er". */
+/** The role suggested for a new service: photography → photographer, videography → videographer, else "… operator". */
 export function suggestRoleName(serviceName: string): string {
   const s = serviceName.trim().replace(/\s+/g, ' ')
   if (!s) return ''
   const swapped = s.replace(/photography|videography/gi, (m) => matchCase(m, `${m.slice(0, -1).toLowerCase()}er`))
-  return (swapped === s ? `${s}er` : swapped).slice(0, STUDIO_CATEGORY_NAME_MAX)
+  if (swapped !== s || /\boperator$/i.test(s)) return swapped.slice(0, STUDIO_CATEGORY_NAME_MAX)
+  const suffix = ' operator'
+  return `${s.slice(0, STUDIO_CATEGORY_NAME_MAX - suffix.length).trim()}${suffix}`
 }
 
 /** The service a role made earlier belongs to ("… photographer" → "… photography"), or null. */

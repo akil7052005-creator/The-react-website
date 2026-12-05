@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { INVOICE_COPIED_TEXT, INVOICE_DOWNLOADED_TEXT, type InvoiceDetailDto, type InvoiceDto, type MessagePreviewDto, type SendResultDto } from '@weddyzone/shared'
-import { useState } from 'react'
+import { type InvoiceDetailDto, type InvoiceDto, type MessagePreviewDto, type SendResultDto } from '@weddyzone/shared'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useMeQuery } from '../../auth/AuthProvider'
@@ -19,14 +19,27 @@ export function isPhoneOrTablet(ua = navigator.userAgent, touchPoints = navigato
   return /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)
 }
 
-/** The image put on the clipboard; false when the browser refuses or can't. */
-async function copyPng(png: Blob) {
+/**
+ * Puts the PNG (and nothing else) on the clipboard. Resolves to null when the browser took it, else why it
+ * didn't. Must be called straight from a click.
+ */
+async function copyPng(png: Blob): Promise<string | null> {
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-    return true
-  } catch {
-    return false
+    return null
+  } catch (e) {
+    return e instanceof Error && e.message ? e.message : 'the browser did not allow it'
   }
+}
+
+/** Says what really happened. The toast stays while the studio is in WhatsApp, with a way to copy again. */
+async function copyAndReport(png: Blob, id: string) {
+  const problem = await copyPng(png)
+  const again = { label: 'Copy again', onClick: (e: { preventDefault(): void }) => (e.preventDefault(), void copyAndReport(png, id)) }
+  const stays = { id, action: again, className: 'wz-toast-action' }
+  if (problem) toast.error('Could not copy the image', { ...stays, description: `${problem}. The image is downloaded: attach that file in WhatsApp.`, duration: Infinity })
+  else toast.success('Image copied ✓', { ...stays, description: 'In WhatsApp press Ctrl+V (⌘V on Mac). If something else pastes, press “Copy again” first.', duration: 120_000 })
+  return !problem
 }
 
 /**
@@ -38,6 +51,9 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
   const qc = useQueryClient()
   const credits = useMeQuery({ cached: true }).data?.studio?.creditBalance
   const [busy, setBusy] = useState(false)
+  // One click, one send: also guards the moment before the button is shown as disabled.
+  const sending = useRef(false)
+  const makingPdf = useRef(false)
   // Both are ready before the click: sharing and copying must happen inside it.
   const preview = useQuery({ queryKey: ['invoice-send-preview', invoice.id], queryFn: () => api.get<MessagePreviewDto>(`/invoices/${invoice.id}/send-preview`), staleTime: 0, gcTime: 0 })
   const image = useQuery({
@@ -53,20 +69,29 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
   const send = (delivery: 'share' | 'copy' | 'download') => api.post<SendResultDto>(`/invoices/${invoice.id}/send`, { delivery })
   const done = `Invoice ${invoice.number} sent to ${invoice.client.name}`
 
-  const onComputer = async (png: Blob) => {
+  const openChat = async (delivery: 'copy' | 'download') => {
     setBusy(true)
-    // Copied first, while this window still has the focus.
-    const copied = await copyPng(png)
-    downloadBlob(png, name)
     try {
-      await sendViaWhatsApp(() => send(copied ? 'copy' : 'download'), qc, done)
-      toast.info(copied ? INVOICE_COPIED_TEXT : INVOICE_DOWNLOADED_TEXT, { duration: 12_000 })
+      await sendViaWhatsApp(() => send(delivery), qc, done)
       onClose()
     } catch (e) {
       toastError(e)
     } finally {
       setBusy(false)
+      sending.current = false
     }
+  }
+
+  const onComputer = async (png: Blob) => {
+    setBusy(true)
+    // The image is the last thing put on the clipboard before the chat opens, while this window has the focus.
+    const copied = await copyAndReport(png, `invoice-copy-${invoice.id}`)
+    downloadBlob(png, name)
+    if (copied) return openChat('copy')
+    // Not copied: nothing carries on by itself. The studio chooses to attach the downloaded file.
+    setBusy(false)
+    sending.current = false
+    toast.info('WhatsApp was not opened', { id: `invoice-chat-${invoice.id}`, className: 'wz-toast-action', duration: Infinity, action: { label: 'Open WhatsApp', onClick: () => void openChat('download') } })
   }
 
   const onPhone = (files: File[]) => {
@@ -82,6 +107,7 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
           onClose()
         },
         (e: Error) => {
+          sending.current = false
           if (e.name === 'AbortError') return
           downloadBlob(files[0], name)
           toast.error('Could not open sharing. The invoice image is downloaded: attach it in WhatsApp.')
@@ -93,17 +119,22 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
 
   const onSend = () => {
     const png = image.data
-    if (!png?.size) return
+    if (!png?.size || sending.current) return
+    sending.current = true
     const file = new File([png], name, { type: 'image/png' })
     if (isPhoneOrTablet() && canShareFile(file)) onPhone([file])
     else void onComputer(png)
   }
 
   const downloadPdf = async () => {
+    if (makingPdf.current) return
+    makingPdf.current = true
     try {
       downloadBlob(await renderInvoicePdf(await api.get<InvoiceDetailDto>(`/invoices/${invoice.id}`)), invoiceFileName(invoice.number))
     } catch (e) {
       toastError(e)
+    } finally {
+      makingPdf.current = false
     }
   }
 
