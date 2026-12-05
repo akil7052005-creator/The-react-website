@@ -43,8 +43,8 @@ async function copyAndReport(png: Blob, id: string) {
 }
 
 /**
- * "Send on WhatsApp" for an invoice: an image of it goes. On a phone the share sheet opens with the image
- * attached. A computer's WhatsApp link can't carry a file, so the image is copied and downloaded, and the
+ * "Send on WhatsApp" for an invoice: an image of it goes, with no text. On a phone the share sheet opens with the
+ * image attached. A computer's WhatsApp link can't carry a file, so the image is copied and downloaded, and the
  * chat opens for the studio to paste it. 1 credit (on a phone, once the share sheet took the file).
  */
 export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; onClose: () => void }) {
@@ -97,7 +97,7 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
   const onPhone = (files: File[]) => {
     setBusy(true)
     navigator
-      .share({ files, title: `Invoice ${invoice.number}`, text: preview.data!.body })
+      .share({ files }) // no title or caption: the customer gets the invoice alone
       .then(
         async () => {
           const r = await send('share')
@@ -163,7 +163,7 @@ export function InvoiceSendModal({ invoice, onClose }: { invoice: InvoiceDto; on
       <p className="muted">
         {isPhoneOrTablet()
           ? `Your phone’s share sheet opens with the image attached: choose WhatsApp, then ${invoice.client.name}.`
-          : 'The image is copied and downloaded, and the chat opens. Delete the typed line, paste the image (Ctrl+V) and send.'}
+          : 'The image is copied and downloaded, and the chat opens. Paste the image (Ctrl+V) and send.'}
       </p>
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => void downloadPdf()}>
         <i className="bi bi-file-earmark-pdf" /> Download the PDF only

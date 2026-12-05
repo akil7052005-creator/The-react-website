@@ -47,6 +47,7 @@ test('computer: the invoice image is copied and downloaded once and the chat ope
   const dialog = page.getByRole('dialog', { name: `Send ${inv.number} on WhatsApp?` })
   const send = dialog.getByRole('button', { name: 'Send on WhatsApp' })
   await expect(send).toBeEnabled({ timeout: 30_000 })
+  await expect(dialog).toContainText('Paste the image (Ctrl+V) and send.')
   if (shots) await page.screenshot({ path: `${shots}/invoice-send.png` })
   const downloads: string[] = []
   page.on('download', (d) => downloads.push(d.suggestedFilename()))
@@ -147,7 +148,7 @@ test.describe('on a phone', () => {
         share: async (d: ShareData) => {
           const f = d.files![0]
           const head = [...new Uint8Array(await f.slice(1, 4).arrayBuffer())].map((c) => String.fromCharCode(c)).join('')
-          w.shared = { count: d.files!.length, isFile: f instanceof File, name: f.name, type: f.type, size: f.size, head, text: d.text }
+          w.shared = { count: d.files!.length, isFile: f instanceof File, name: f.name, type: f.type, size: f.size, head, given: Object.keys(d) }
         },
       })
     })
@@ -165,11 +166,11 @@ test.describe('on a phone', () => {
     const pages = context.pages().length
     await send.click()
     await expect(page.getByText(`Invoice ${inv.number} sent to Nila ${tag}`)).toBeVisible()
-    const shared = await page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number; head: string; text: string } }).shared)
+    const shared = await page.evaluate(() => (window as unknown as { shared: { name: string; type: string; size: number; head: string; given: string[] } }).shared)
     expect(shared).toMatchObject({ count: 1, isFile: true, type: 'image/png', head: 'PNG' })
     expect(shared.name).toMatch(/\.png$/)
     expect(shared.size).toBeGreaterThan(20_000)
-    expect(shared.text).toContain(`here is your invoice ${inv.number}`)
+    expect(shared.given).toEqual(['files']) // the invoice alone: no caption, title or link
     expect(await balance()).toBe(before - 1)
     expect(context.pages().length).toBe(pages) // no wa.me tab on a phone
   })

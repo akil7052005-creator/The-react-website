@@ -2,8 +2,8 @@ import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { createTestApp, isoDaysFromToday, resetDb, setStudioState, signup, type SignedUp } from './helpers'
 
-// Sending an invoice as an image: the short line for each way it travels, and that sending without one is
-// exactly as before.
+// Sending an invoice as an image: no text goes with it however it travels, and sending without one is exactly as
+// before.
 
 describe('Invoice send with the invoice image', () => {
   let app: INestApplication
@@ -33,24 +33,26 @@ describe('Invoice send with the invoice image', () => {
     expect(d.occasion).toEqual({ name: 'Wedding', date: isoDaysFromToday(30), endDate: null, location: 'Mahal Hall, Madurai' })
   })
 
-  it('the preview is the short line that goes with the shared image, and costs nothing', async () => {
+  it('the preview says what a send costs, and charges nothing', async () => {
     const p = (await A.agent.get(url('send-preview')).expect(200)).body
-    expect(p.body).toMatch(/^Hi Divya, here is your invoice INV-[\w-]+ from .+\.$/)
+    expect(p.body).toMatch(/^Invoice INV-[\w-]+ sent as an image$/)
     expect(p.creditCost).toBe(1)
     expect(await credits()).toBe(5)
     expect(await prisma.whatsAppMessage.count()).toBe(0)
     await B.agent.get(url('send-preview')).expect(404)
   })
 
-  it('a computer’s chat opens with nothing typed; without delivery it is as before', async () => {
-    const r = (await A.agent.post(url('send')).send({ delivery: 'copy' }).expect(200)).body
-    expect(r.message.body).toMatch(/^Invoice INV-[\w-]+ sent as an image$/)
-    expect(r.waLink).toBe('https://wa.me/919840012345')
-    expect(r.creditBalance).toBe(4)
+  it('with an image no text goes, from a computer or a phone; without delivery it is as before', async () => {
+    for (const [delivery, left] of [['copy', 4], ['download', 3], ['share', 2]] as const) {
+      const r = (await A.agent.post(url('send')).send({ delivery }).expect(200)).body
+      expect(r.message.body).toMatch(/^Invoice INV-[\w-]+ sent as an image$/)
+      expect(r.waLink).toBe('https://wa.me/919840012345')
+      expect(r.creditBalance).toBe(left)
+    }
     const plain = (await A.agent.post(url('send')).expect(200)).body
     expect(plain.message.body).toContain('Balance due')
     expect(plain.message.body).not.toContain('attached')
-    expect(plain.creditBalance).toBe(3)
+    expect(plain.creditBalance).toBe(1)
     await B.agent.post(url('send')).send({ delivery: 'share' }).expect(404)
   })
 })

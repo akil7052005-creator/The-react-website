@@ -78,9 +78,6 @@ export function revisedPaidPaise(previousPaidPaise: number, oldBookingPaidPaise:
   return Math.min(newTotalPaise, newBookingPaidPaise + Math.max(0, previousPaidPaise - oldBookingPaidPaise))
 }
 
-/** The text that goes with an invoice image: never claims a file is attached unless it is. */
-export const INVOICE_SHARE_TEXT = (customer: string, number: string, studio: string) => `Hi ${customer}, here is your invoice ${number} from ${studio}.`
-
 /** "Photography services – Wedding (2 – 4 Jan 2027)". */
 export function bookingInvoiceDescription(b: { eventName: string; eventDate: string; endDate?: string | null }): string {
   return `Photography services – ${b.eventName} (${cqDateRange(b.eventDate, b.endDate)})`.slice(0, 200)

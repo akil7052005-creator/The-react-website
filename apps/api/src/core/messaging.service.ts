@@ -17,9 +17,9 @@ export interface OutgoingMessage {
   toPhone: string
   vars: Record<string, string | number>
   ref?: { type: string; id: string }
-  /** Sent instead of the template's text (the invoice image's short line). */
+  /** Used instead of the template's text. */
   text?: string
-  /** Open the chat with nothing typed (the studio pastes an image there); `text` is only logged. */
+  /** Open the chat with nothing typed (an image goes by itself); `text` is only logged. */
   chatOnly?: boolean
 }
 
