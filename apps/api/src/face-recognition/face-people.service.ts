@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common'
 import type { FaceEvent, FaceMatch, Prisma } from '@prisma/client'
 import {
   allocateFaces,
+  FACE_MORE_MAX,
+  FACE_SURE_DISTANCE,
+  faceDistance,
+  pickMoreFaces,
   type FaceConfirm,
   type FaceCoverDto,
   type FaceGuestOriginalsDto,
@@ -12,6 +16,7 @@ import {
   type FacePeopleFolders,
   type FacePeopleGuestDto,
   type FacePeopleScan,
+  type FacePeopleScanResult,
   type FacePeopleSelfie,
 } from '@weddyzone/shared'
 import archiver from 'archiver'
@@ -71,27 +76,42 @@ export class FacePeopleService {
     return e
   }
 
-  /** The guests who can be looked for: those with a face read from the photo they registered with. */
-  private async samples(db: Tx, faceEventId: string) {
+  /**
+   * The guests who can be looked for: those with a face read from the photo they registered with. With
+   * `more`, also some of their faces already found in this event's photos (sure ones, or ones the studio
+   * confirmed): what they look like here is a better guide than their registration photo alone.
+   */
+  private async samples(db: Tx, faceEventId: string, more = false) {
     const rows = await db.faceGuest.findMany({ where: { faceEventId }, select: { id: true, selfieKey: true, face: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+    const found = more
+      ? await db.faceMatch.findMany({
+          where: { guest: { faceEventId }, removed: false, doubtful: false, descriptor: { not: null }, OR: [{ confirmed: true }, { distance: { lte: FACE_SURE_DISTANCE } }] },
+          select: { faceGuestId: true, descriptor: true, distance: true, confirmed: true },
+          orderBy: { distance: 'asc' },
+          take: 4000,
+        })
+      : []
     return rows.flatMap((g) => {
       if (!g.face || g.face.selfieKey !== g.selfieKey) return []
       const descriptors = [g.face.descriptor, g.face.descriptor2].flatMap((d) => (d ? [toNumbers(d)] : []))
-      return descriptors.length ? [{ id: g.id, key: g.selfieKey, descriptors }] : []
+      if (!descriptors.length) return []
+      const mine = pickMoreFaces(found.filter((m) => m.faceGuestId === g.id), FACE_MORE_MAX).map((m) => toNumbers(m.descriptor!))
+      return [{ id: g.id, key: g.selfieKey, descriptors, more: mine }]
     })
   }
 
   /** The chosen folders' photos, split into those searched for every guest and those still to search. */
-  private async progress(e: Pick<FaceEvent, 'id' | 'projectId' | 'scanFolderIds'>) {
+  private async progress(e: Pick<FaceEvent, 'id' | 'projectId' | 'scanFolderIds'>, all = false) {
     const [photos, read, guests] = await Promise.all([
       this.prisma.photo.findMany({ where: this.faces.scanWhere(e), select: photoSelect, orderBy: { position: 'asc' } }),
       this.prisma.facePeoplePhoto.findMany({ where: { faceEventId: e.id }, select: { photoId: true, seen: true } }),
       this.samples(this.prisma, e.id),
     ])
     const seen = new Map(read.map((r) => [r.photoId, new Set(r.seen)]))
+    // "All": every photo, to be looked at again (once there is someone to look for).
     const pending = photos.filter((p) => {
       const s = seen.get(p.id)
-      return !s || guests.some((g) => !s.has(g.key))
+      return all ? guests.length > 0 : !s || guests.some((g) => !s.has(g.key))
     })
     return { scanned: photos.length - pending.length, pending }
   }
@@ -100,12 +120,12 @@ export class FacePeopleService {
   private async guestRows(e: Pick<FaceEvent, 'id' | 'projectId'>) {
     const [guests, matches, photos] = await Promise.all([
       this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, include: { face: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
-      this.prisma.faceMatch.findMany({ where: { removed: false, guest: { faceEventId: e.id } } }),
+      this.prisma.faceMatch.findMany({ where: { removed: false, guest: { faceEventId: e.id } }, omit: { descriptor: true } }),
       this.prisma.photo.findMany({ where: { selectionId: e.projectId, deletedAt: null }, select: photoSelect, orderBy: { position: 'asc' } }),
     ])
     const byId = new Map(photos.map((p, i) => [p.id, { p, i }]))
     const size = (box: number[]) => box[2] * box[3]
-    const cover = (list: FaceMatch[]): FaceCoverDto | null => {
+    const cover = (list: Omit<FaceMatch, 'descriptor'>[]): FaceCoverDto | null => {
       const boxed = list.filter((m) => (m.box?.length ?? 0) === 5)
       if (!boxed.length) return null
       const biggest = boxed.reduce((a, b) => (size(b.box) > size(a.box) ? b : a))
@@ -138,11 +158,11 @@ export class FacePeopleService {
     return row
   }
 
-  async list(studioId: string, projectId: string): Promise<FacePeopleDto> {
+  async list(studioId: string, projectId: string, all = false): Promise<FacePeopleDto> {
     const e = await this.event(studioId, projectId)
     const [rows, progress, guests] = await Promise.all([
       this.guestRows(e),
-      this.progress(e),
+      this.progress(e, all),
       this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { id: true, selfieKey: true, selfie2Key: true, face: { select: { selfieKey: true } } }, orderBy: { createdAt: 'asc' } }),
     ])
     const base = `/api/v1/face-recognition/${e.projectId}/guests`
@@ -174,39 +194,79 @@ export class FacePeopleService {
     await tx.faceGuest.update({ where: { id: guestId }, data: { status: n ? 'MATCHED' : 'WAITING', searchedAt: new Date() } })
   }
 
-  /** One photo's faces, compared with the registered guests. Nothing is kept for faces that are none of them. */
-  async addPhoto(studioId: string, projectId: string, b: FacePeopleScan) {
+  /**
+   * One photo's faces, compared with the registered guests. Nothing is kept for faces that are none of
+   * them. The same photo can be sent again (after more of the guests' photos are known): a guest already
+   * sure in it, or told "not this person", is left alone; one who was only "doubtful" can become sure;
+   * a guest not found in it before is looked for again.
+   */
+  async addPhoto(studioId: string, projectId: string, b: FacePeopleScan): Promise<FacePeopleScanResult> {
     const e = await this.event(studioId, projectId)
     if (!(await this.prisma.photo.findFirst({ where: { ...this.faces.scanWhere(e), id: b.photoId }, select: { id: true } }))) throw notFound('Photo')
     const found = b.faces.map((f) => ({ box: [...f.box, b.aspect], low: f.low, descriptor: fromBase64(f.descriptor) }))
     if (found.some((f) => f.descriptor.some((n) => !Number.isFinite(n)))) throw badRequest('Invalid face data')
+    const result: FacePeopleScanResult = { ok: true, taken: [], learned: 0, added: 0 }
     await this.change(e.id, async (tx) => {
-      const guests = await this.samples(tx, e.id)
+      const guests = await this.samples(tx, e.id, true)
       // Nobody to look for yet: not recorded, so it is read once someone registers.
       if (!guests.length) return
       const key = { faceEventId: e.id, photoId: b.photoId }
-      const row = await tx.facePeoplePhoto.findUnique({ where: { faceEventId_photoId: key } })
-      const seen = new Set(row?.seen ?? [])
-      const fresh = new Set(guests.filter((g) => !seen.has(g.key)).map((g) => g.id))
-      if (!fresh.size) return
-      // Everyone is allocated, so a newcomer can't take an earlier guest's face; only newcomers are added.
-      const all = allocateFaces(found, guests)
-      const add = all.filter((a) => fresh.has(a.guest))
-      if (add.length) {
-        await tx.faceMatch.createMany({ data: add.map((a) => ({ faceGuestId: a.guest, photoId: b.photoId, source: 'ai', doubtful: a.doubtful, box: found[a.face].box })), skipDuplicates: true })
+      const [row, rows] = await Promise.all([
+        tx.facePeoplePhoto.findUnique({ where: { faceEventId_photoId: key } }),
+        tx.faceMatch.findMany({ where: { photoId: b.photoId, guest: { faceEventId: e.id } } }),
+      ])
+      const taken = new Set<number>()
+      const touched = new Set<string>()
+
+      // A guest already sure here keeps the photo. Their face is kept (once) to compare with later.
+      for (const r of rows.filter((m) => !m.removed && !m.doubtful && m.box.length === 5)) {
+        const i = found.findIndex((f) => sameFace(r.box, f.box))
+        if (i < 0) continue
+        taken.add(i)
+        const mine = guests.find((g) => g.id === r.faceGuestId)
+        if (r.descriptor || !mine) continue
+        const own = Math.min(...mine.descriptors.map((d) => faceDistance(found[i].descriptor, d)))
+        await tx.faceMatch.update({ where: { id: r.id }, data: { descriptor: toBytes(found[i].descriptor), distance: own } })
+        if (r.confirmed || own <= FACE_SURE_DISTANCE) result.learned++
       }
-      // A face that is clearly a newcomer's is no longer a "maybe" for an earlier guest.
-      const claimed = add.filter((a) => !a.doubtful).map((a) => found[a.face].box)
-      if (claimed.length) {
-        const maybes = await tx.faceMatch.findMany({ where: { photoId: b.photoId, source: 'ai', doubtful: true, removed: false, faceGuestId: { in: guests.filter((g) => !fresh.has(g.id)).map((g) => g.id) } }, select: { id: true, box: true } })
-        const drop = maybes.filter((m) => claimed.some((c) => sameFace(c, m.box))).map((m) => m.id)
-        if (drop.length) await tx.faceMatch.deleteMany({ where: { id: { in: drop } } })
+
+      // The rest of the faces go to the guests who are not yet sure here or turned down ("not this person").
+      const settled = new Set(rows.filter((m) => m.removed || !m.doubtful).map((m) => m.faceGuestId))
+      const pool = guests.filter((g) => !settled.has(g.id))
+      const candidates = found.map((f, i) => ({ f, i })).filter((c) => !taken.has(c.i))
+      const all = allocateFaces(candidates.map((c) => c.f), pool)
+      const maybe = new Map(rows.filter((m) => !m.removed && m.doubtful).map((m) => [m.faceGuestId, m]))
+      // A face that is clearly one guest's is no longer a "maybe" for another who got nothing else here.
+      const claims = all.filter((a) => !a.doubtful).map((a) => ({ guest: a.guest, box: found[candidates[a.face].i].box }))
+      const drop = [...maybe.values()].filter((m) => !all.some((a) => a.guest === m.faceGuestId) && claims.some((c) => c.guest !== m.faceGuestId && sameFace(c.box, m.box))).map((m) => m.id)
+      if (drop.length) await tx.faceMatch.deleteMany({ where: { id: { in: drop } } })
+      for (const a of all) {
+        const i = candidates[a.face].i
+        const data = { box: found[i].box, descriptor: toBytes(found[i].descriptor), distance: a.own }
+        const old = maybe.get(a.guest)
+        if (!old) {
+          await tx.faceMatch.create({ data: { faceGuestId: a.guest, photoId: b.photoId, source: 'ai', doubtful: a.doubtful, ...data } })
+          touched.add(a.guest)
+        } else if (old.doubtful && !a.doubtful) {
+          await tx.faceMatch.update({ where: { id: old.id }, data: { ...data, doubtful: false } })
+          touched.add(a.guest)
+        } else {
+          await tx.faceMatch.update({ where: { id: old.id }, data })
+        }
+        if (!a.doubtful) {
+          taken.add(i)
+          if (!old || old.doubtful) result.added++
+          if (a.own <= FACE_SURE_DISTANCE) result.learned++
+        }
       }
-      const data = { faceCount: all.length, seen: [...new Set([...seen, ...guests.map((g) => g.key)])], scannedAt: new Date() }
+
+      const faceCount = await tx.faceMatch.count({ where: { photoId: b.photoId, removed: false, guest: { faceEventId: e.id } } })
+      const data = { faceCount, seen: [...new Set([...(row?.seen ?? []), ...guests.map((g) => g.key)])], scannedAt: new Date() }
       await tx.facePeoplePhoto.upsert({ where: { faceEventId_photoId: key }, create: { ...key, ...data }, update: data })
-      for (const a of add) await this.settle(tx, a.guest)
+      for (const g of touched) await this.settle(tx, g)
+      result.taken = [...taken].sort((x, y) => x - y)
     })
-    return { ok: true }
+    return result
   }
 
   /** A guest's registration photos as read in the browser. */
@@ -240,7 +300,8 @@ export class FacePeopleService {
     const e = await this.event(studioId, projectId)
     await this.guestRow(e, guestId)
     await this.change(e.id, async (tx) => {
-      const done = await tx.faceMatch.updateMany({ where: { faceGuestId: guestId, photoId: { in: b.photoIds }, removed: false, doubtful: true }, data: { doubtful: false } })
+      // "Yes" is the studio's word: these faces are then trusted to find the guest's other photos.
+      const done = await tx.faceMatch.updateMany({ where: { faceGuestId: guestId, photoId: { in: b.photoIds }, removed: false, doubtful: true }, data: { doubtful: false, confirmed: true } })
       if (done.count) await this.settle(tx, guestId, true)
     })
     return this.detail(studioId, projectId, guestId)

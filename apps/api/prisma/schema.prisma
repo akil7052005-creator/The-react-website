@@ -1681,6 +1681,13 @@ model FaceMatch {
   doubtful    Boolean  @default(false)
   /// People page: where the face is, [x, y, width, height, photo width / height]; empty when added by hand.
   box         Float[]  @default([])
+  /// People page: the face as read (128 little-endian floats). Kept for a guest's own photos only, so that
+  /// the rest of their photos can be found by what they look like at this event.
+  descriptor  Bytes?
+  /// People page: how far the face was from the guest's registration photo (smaller = more alike).
+  distance    Float?
+  /// People page: the studio said "Yes, this is them".
+  confirmed   Boolean  @default(false)
   createdAt   DateTime @default(now()) @map("created_at")
 
   guest FaceGuest @relation(fields: [faceGuestId], references: [id], onDelete: Cascade)

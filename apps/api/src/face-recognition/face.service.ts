@@ -392,7 +392,7 @@ export class FaceService {
   async review(studioId: string, projectId: string, guestId: string): Promise<FaceReviewDto> {
     await assertFaceAllowed(this.prisma, studioId)
     const { e, g } = await this.guest(studioId, projectId, guestId)
-    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }] })
+    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }], omit: { descriptor: true } })
     const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: e.projectId, deletedAt: null }, select: { id: true, fileId: true, thumbFileId: true } })
     const byId = new Map(photos.map((p) => [p.id, p]))
     const live = matches.filter((m) => byId.has(m.photoId))

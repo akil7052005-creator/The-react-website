@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { faceConfirmSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
 import type { Response } from 'express'
@@ -14,8 +14,9 @@ export class FacePeopleController {
   constructor(private readonly people: FacePeopleService) {}
 
   @Get()
-  list(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string) {
-    return this.people.list(studioId, projectId)
+  list(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Query('all') all?: string) {
+    // ?all=1: every photo of the chosen folders, to look at them all again.
+    return this.people.list(studioId, projectId, all === '1')
   }
 
   @Post('photo')

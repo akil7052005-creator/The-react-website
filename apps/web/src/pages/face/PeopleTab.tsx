@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { loadFaceEngine, fetchPicture } from '../../components/face/engine'
 import { faceKeys, useFaceActions } from '../../components/face/faceApi'
 import { copyGuestOriginals, findOriginals } from '../../components/face/originals'
-import { peopleBase, readNewSelfies, readPhoto } from '../../components/face/reading'
+import { createRun, lookAgain, peopleBase, readNewSelfies, readPhoto } from '../../components/face/reading'
 import { allowSaving, canCopyLocally, PermissionNeeded, pickOriginalsFolder, type DirEntryHandle, type FileEntryHandle } from '../../components/selection/localCopy'
 import { Card, EmptyState, ErrorState, Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
@@ -114,9 +114,12 @@ function useScanner(projectId: string) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [progress])
 
-  /** `originals`: the folder on this computer to read from instead of the smaller stored copies. */
+  /**
+   * `originals`: the folder on this computer to read from instead of the smaller stored copies.
+   * `again`: read every photo again, not only the new ones (the guests' found photos now help find more).
+   */
   const run = useCallback(
-    async (photos: boolean, originals?: DirEntryHandle) => {
+    async (photos: boolean, originals?: DirEntryHandle, again = false) => {
       if (busy.current) return
       busy.current = true
       stop.current = false
@@ -126,9 +129,10 @@ function useScanner(projectId: string) {
         let data = await api.get<FacePeopleDto>(peopleBase(projectId))
         let failed = await readNewSelfies(projectId, data.selfies, (i, n) => setProgress({ text: `Reading guest photo ${i + 1} of ${n}`, done: i, total: n }))
         if (!photos) return
-        data = await api.get<FacePeopleDto>(peopleBase(projectId))
+        data = await api.get<FacePeopleDto>(again ? `${peopleBase(projectId)}?all=1` : peopleBase(projectId))
         if (data.guests.every((g) => g.selfieUnclear)) return void toast.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
         if (!data.pending.length) return void toast.success('No new photos to read')
+        const looked = createRun()
         let found = new Map<string, FileEntryHandle>()
         if (originals) {
           setProgress({ text: 'Finding the originals…', done: 0, total: 0 })
@@ -142,9 +146,9 @@ function useScanner(projectId: string) {
           setProgress({ text: `Reading photo ${nf.format(i + 1)} of ${nf.format(data.pending.length)}`, done: i, total: data.pending.length })
           try {
             const handle = found.get(p.photoId)
-            const stored = () => fetchPicture(p.url).then((b) => readPhoto(projectId, p.photoId, b))
+            const stored = () => fetchPicture(p.url).then((b) => readPhoto(projectId, p.photoId, b, looked))
             // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
-            if (handle) await handle.getFile().then((f) => readPhoto(projectId, p.photoId, f)).catch(stored)
+            if (handle) await handle.getFile().then((f) => readPhoto(projectId, p.photoId, f, looked)).catch(stored)
             else await stored()
             row = 0
           } catch (e) {
@@ -156,8 +160,12 @@ function useScanner(projectId: string) {
             refresh()
           }
         }
+        // Everything read is now known: the faces not taken yet are looked at once more.
+        if (!stop.current) await lookAgain(projectId, looked, (i, n) => setProgress({ text: `Checking the photos once more with the guests found: ${nf.format(i + 1)} of ${nf.format(n)}`, done: i, total: n }), () => stop.current)
         if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)
-        else toast.success(stop.current ? 'Stopped. What was read is saved.' : 'Done')
+        else if (stop.current) toast.success('Stopped. What was read is saved.')
+        else if (again) toast.success(looked.added ? `${count(looked.added)} more found for your guests` : 'No more photos found')
+        else toast.success('Done')
       } catch (e) {
         toast.error(message(e, 'Could not read the photos'))
       } finally {
@@ -347,7 +355,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
     void run(false)
   }, [newSelfies, run])
 
-  const findGuests = async () => {
+  const findGuests = async (again = false) => {
     // The folder picker must open straight from the click, before anything else.
     const dir = useOriginals ? await pickFolder() : undefined
     if (dir === null) return
@@ -357,7 +365,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
       toast.error(message(e, 'Could not save the folder choice'))
       return
     }
-    await run(true, dir)
+    await run(true, dir, again)
   }
 
   if (q.isPending) return <Spinner label="Loading" />
@@ -404,7 +412,15 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
             <button type="button" className="btn btn-primary" disabled={!folders.length || !guests.length || save.isPending} onClick={() => void findGuests()}>
               <i className="bi bi-person-bounding-box" aria-hidden="true" /> Find guests
             </button>
+            {data!.scanned > 0 && (
+              <button type="button" className="btn btn-ghost" disabled={!folders.length || !guests.length || save.isPending} onClick={() => void findGuests(true)}>
+                <i className="bi bi-arrow-repeat" aria-hidden="true" /> Look again for missed photos
+              </button>
+            )}
           </div>
+        )}
+        {!progress && data!.scanned > 0 && (
+          <p className="muted">Look again reads every photo once more. It uses each guest’s found photos to find the ones that were missed.</p>
         )}
       </Card>
       <Card title={`Registered guests (${nf.format(guests.length)})`}>

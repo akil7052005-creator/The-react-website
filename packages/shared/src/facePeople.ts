@@ -15,12 +15,31 @@ export const FACE_SURE_DISTANCE = 0.48
 export const FACE_DOUBT_DISTANCE = 0.58
 /** Another guest this nearly as close makes it doubtful. */
 export const FACE_TIE_MARGIN = 0.05
+/** A face found by comparing with a guest's other photos at this event counts this much less than one found by their registration photo. */
+export const FACE_MORE_PENALTY = 0.04
+/** At most this many of a guest's found faces are compared with (spread from the most to the least like their registration photo). */
+export const FACE_MORE_MAX = 16
 export const FACE_PEOPLE_MAX_FACES = 100
 
 export function faceDistance(a: ArrayLike<number>, b: ArrayLike<number>) {
   let sum = 0
   for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2
   return Math.sqrt(sum)
+}
+
+const nearest = (face: ArrayLike<number>, list: ArrayLike<number>[]) => Math.min(Infinity, ...list.map((d) => faceDistance(face, d)))
+
+/**
+ * Which of a guest's found faces to compare with: the ones the studio confirmed first, then the rest
+ * spread evenly from the closest to the furthest from their registration photo, so a few different looks
+ * of the guest are covered rather than the same one many times.
+ */
+export function pickMoreFaces<T extends { distance: number | null; confirmed: boolean }>(found: T[], max = FACE_MORE_MAX): T[] {
+  const confirmed = found.filter((f) => f.confirmed).slice(0, Math.floor(max / 2))
+  const rest = found.filter((f) => !f.confirmed).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
+  const room = max - confirmed.length
+  const spread = rest.length <= room ? rest : Array.from({ length: room }, (_, i) => rest[Math.round((i * (rest.length - 1)) / (room - 1))])
+  return [...confirmed, ...spread]
 }
 
 export interface FaceFound {
@@ -32,12 +51,16 @@ export interface FaceSample {
   id: string
   /** One per registration photo; each is compared separately. */
   descriptors: ArrayLike<number>[]
+  /** Faces of this guest already found in this event's photos (sure ones). Counted a little less than a registration photo. */
+  more?: ArrayLike<number>[]
 }
 export interface FaceAllocation {
   /** Index into the photo's faces. */
   face: number
   guest: string
   doubtful: boolean
+  /** How far the face is from the guest's registration photo(s), whatever it was matched with. */
+  own: number
 }
 
 /**
@@ -45,7 +68,9 @@ export interface FaceAllocation {
  * only, and a guest is in a photo once. Faces that are nobody registered are not returned.
  */
 export function allocateFaces(faces: FaceFound[], guests: FaceSample[]): FaceAllocation[] {
-  const near = faces.map((f) => guests.map((g) => Math.min(...g.descriptors.map((d) => faceDistance(f.descriptor, d)))))
+  const near = faces.map((f) =>
+    guests.map((g) => Math.min(nearest(f.descriptor, g.descriptors), g.more?.length ? nearest(f.descriptor, g.more) + FACE_MORE_PENALTY : Infinity)),
+  )
   const pairs: { face: number; guest: number; d: number }[] = []
   near.forEach((row, face) => row.forEach((d, guest) => d <= FACE_DOUBT_DISTANCE && pairs.push({ face, guest, d })))
   const faceDone = new Set<number>()
@@ -57,7 +82,7 @@ export function allocateFaces(faces: FaceFound[], guests: FaceSample[]): FaceAll
     guestDone.add(p.guest)
     const other = Math.min(Infinity, ...near[p.face].filter((_, g) => g !== p.guest))
     const doubtful = p.d > FACE_SURE_DISTANCE || Boolean(faces[p.face].low) || other - p.d < FACE_TIE_MARGIN
-    out.push({ face: p.face, guest: guests[p.guest].id, doubtful })
+    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: nearest(faces[p.face].descriptor, guests[p.guest].descriptors) })
   }
   return out
 }
@@ -91,6 +116,18 @@ export const facePeopleFoldersSchema = z.object({ folderIds: z.array(z.string().
 export type FacePeopleFolders = z.output<typeof facePeopleFoldersSchema>
 
 // ---------------------------------------------------------------- API shapes
+
+/**
+ * What the server made of one photo's faces. `taken`: the faces that are now surely a guest's (the rest
+ * can be looked at again once more of the guests' photos are known). `learned`: guest faces newly kept
+ * to compare with. `added`: photos newly given to a guest, or moved from "please check" to sure.
+ */
+export interface FacePeopleScanResult {
+  ok: true
+  taken: number[]
+  learned: number
+  added: number
+}
 
 /** A face circle's picture. box = [x, y, width, height, photo width / height]. */
 export interface FaceCoverDto {

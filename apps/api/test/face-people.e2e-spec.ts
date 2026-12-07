@@ -24,6 +24,8 @@ const ARUN = face(2)
 const MEENA = face(9)
 const STRANGER = face(20)
 const box = [0.2, 0.2, 0.3, 0.4]
+/** Each face of a photo is in its own place, like faces in a real photo. */
+const boxOf = (k: number) => [0.04 + k * 0.32, 0.2, 0.28, 0.4]
 
 describe('Face Recognition: People page', () => {
   let app: INestApplication
@@ -39,7 +41,7 @@ describe('Face Recognition: People page', () => {
   const people = async () => (await A.agent.get(fr('/people')).expect(200)).body
   const summary = async () => (await people()).guests.map((g: { number: number; name: string; photos: number; doubtful: number }) => [g.number, g.name, g.photos, g.doubtful])
   const add = (i: number, faces: (string | { descriptor: string; low: boolean })[]) =>
-    A.agent.post(fr('/people/photo')).send({ photoId: photos[i], aspect: 1.33, faces: faces.map((f) => ({ box, ...(typeof f === 'string' ? { descriptor: f } : f) })) })
+    A.agent.post(fr('/people/photo')).send({ photoId: photos[i], aspect: 1.33, faces: faces.map((f, k) => ({ box: boxOf(k), ...(typeof f === 'string' ? { descriptor: f } : f) })) })
   const detail = async (name: string) => (await A.agent.get(fr(`/people/${ids[name]}`)).expect(200)).body.photos.map((p: { photoId: string; doubtful: boolean }) => [photos.indexOf(p.photoId), p.doubtful])
   const reviewPhotos = async (name: string) => (await A.agent.get(fr(`/guests/${ids[name]}/review`)).expect(200)).body.matches.map((m: { photoId: string }) => photos.indexOf(m.photoId)).sort()
   const picture = (r: number) => sharp({ create: { width: 400, height: 400, channels: 3, background: { r, g: 150, b: 120 } } }).jpeg().toBuffer()

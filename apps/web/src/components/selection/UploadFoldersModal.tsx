@@ -512,7 +512,10 @@ export function UploadFoldersModal({
             </div>
             {reading && (
               <p className="uf-hint" role="status" data-testid="upload-faces">
-                <i className="bi bi-person-bounding-box" aria-hidden="true" /> Looking for registered guests: {(reading.read + reading.failed).toLocaleString('en-IN')} of {reading.queued.toLocaleString('en-IN')} uploaded photos
+                <i className="bi bi-person-bounding-box" aria-hidden="true" />{' '}
+                {reading.checking
+                  ? `Checking the photos once more with the guests found: ${reading.checking.done.toLocaleString('en-IN')} of ${reading.checking.total.toLocaleString('en-IN')}`
+                  : `Looking for registered guests: ${(reading.read + reading.failed).toLocaleString('en-IN')} of ${reading.queued.toLocaleString('en-IN')} uploaded photos`}
               </p>
             )}
             {progress.offline && (

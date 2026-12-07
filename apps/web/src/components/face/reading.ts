@@ -1,11 +1,67 @@
 // What the People page and the photo upload both do: read the guests' registration photos, read a photo's
 // faces and send them to be compared. Faces that belong to no registered guest are dropped by the server.
+//
+// While a run goes on, the faces the server did NOT take as a guest's are kept in this tab (only until the
+// run ends; they are never saved). The guests' sure photos teach the server what each guest looks like at
+// this event, so at the end those faces are sent once more: a photo missed early on can then be found.
 
-import type { FacePeopleDto } from '@weddyzone/shared'
+import type { FacePeopleDto, FacePeopleScanResult } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { loadFaceEngine, readFaces, readSelfie } from './engine'
 
 export const peopleBase = (projectId: string) => `/face-recognition/${projectId}/people`
+
+/** Faces held back for the second look: at most this many, so a huge event can't use up the browser's memory. */
+const MAX_KEPT_FACES = 20_000
+/** The second look is repeated while it keeps learning, up to this many times. */
+const MAX_LOOKS = 3
+
+type ReadFace = Awaited<ReturnType<typeof readFaces>>['faces'][number]
+type SentFace = Pick<ReadFace, 'box' | 'descriptor'> & { low?: true }
+
+/** One run of reading photos: what is held for the second look, and what the server made of the photos. */
+export function createRun() {
+  return { left: new Map<string, { aspect: number; faces: SentFace[] }>(), kept: 0, learned: 0, added: 0 }
+}
+export type Run = ReturnType<typeof createRun>
+
+/** Holds back the faces the server did not take as a guest's, and counts what it found. */
+function remember(run: Run, photoId: string, aspect: number, faces: SentFace[], result: FacePeopleScanResult) {
+  run.learned += result.learned
+  run.added += result.added
+  run.kept -= run.left.get(photoId)?.faces.length ?? 0
+  const rest = faces.filter((_, i) => !result.taken.includes(i))
+  if (rest.length && run.kept + rest.length <= MAX_KEPT_FACES) {
+    run.left.set(photoId, { aspect, faces: rest })
+    run.kept += rest.length
+  } else {
+    run.left.delete(photoId)
+  }
+}
+
+async function send(projectId: string, photoId: string, aspect: number, faces: SentFace[], run?: Run) {
+  const result = await api.post<FacePeopleScanResult>(`${peopleBase(projectId)}/photo`, { photoId, aspect, faces })
+  if (run) remember(run, photoId, aspect, faces, result)
+}
+
+/**
+ * The second look: the faces held back are sent again, as long as the guests' found photos have taught
+ * the server something new. A photo that fails is skipped (its guests are still found by the first look).
+ */
+export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean) {
+  let known = 0
+  for (let look = 0; look < MAX_LOOKS && run.learned !== known && run.left.size; look++) {
+    known = run.learned
+    const photos = [...run.left.entries()]
+    for (const [i, [photoId, p]] of photos.entries()) {
+      if (stopped?.()) return
+      onProgress?.(i, photos.length)
+      await send(projectId, photoId, p.aspect, p.faces, run).catch(() => undefined)
+    }
+  }
+  run.left.clear()
+  run.kept = 0
+}
 
 /** Reads the guest photos not read yet. Returns how many failed. */
 export async function readNewSelfies(projectId: string, selfies: FacePeopleDto['selfies'], onProgress?: (done: number, total: number) => void) {
@@ -24,15 +80,17 @@ export async function readNewSelfies(projectId: string, selfies: FacePeopleDto['
 }
 
 /** One photo's faces, read from `picture` (the original when we have it), sent to be compared. */
-export async function readPhoto(projectId: string, photoId: string, picture: Blob) {
+export async function readPhoto(projectId: string, photoId: string, picture: Blob, run?: Run) {
   const found = await readFaces(picture)
-  await api.post(`${peopleBase(projectId)}/photo`, { photoId, aspect: found.aspect, faces: found.faces.map(({ box, descriptor, low }) => ({ box, descriptor, ...(low ? { low } : {}) })) })
+  await send(projectId, photoId, found.aspect, found.faces.map(({ box, descriptor, low }) => ({ box, descriptor, ...(low ? { low: true as const } : {}) })), run)
 }
 
 export interface UploadReading {
   queued: number
   read: number
   failed: number
+  /** The second look at the photos, once the upload is over. */
+  checking?: { done: number; total: number }
 }
 
 /**
@@ -41,6 +99,7 @@ export interface UploadReading {
  */
 export function createUploadReader(projectId: string, onChange: (r: UploadReading) => void) {
   const state: UploadReading = { queued: 0, read: 0, failed: 0 }
+  const run = createRun()
   let stopped = false
   let chain: Promise<unknown> = (async () => {
     await loadFaceEngine()
@@ -55,7 +114,7 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
       chain = chain.then(async () => {
         if (stopped) return
         try {
-          await readPhoto(projectId, photoId, file)
+          await readPhoto(projectId, photoId, file, run)
           state.read++
         } catch {
           state.failed++
@@ -63,8 +122,20 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
         onChange({ ...state })
       })
     },
-    /** Resolves when everything pushed so far has been tried (or reading was stopped). */
-    done: () => chain.then(() => ({ ...state })),
+    /** Resolves when everything pushed so far has been tried and looked at once more (or reading was stopped). */
+    async done() {
+      await chain
+      if (!stopped) {
+        await lookAgain(
+          projectId,
+          run,
+          (done, total) => onChange({ ...state, checking: { done, total } }),
+          () => stopped,
+        )
+        onChange({ ...state })
+      }
+      return { ...state }
+    },
     stop() {
       stopped = true
     },

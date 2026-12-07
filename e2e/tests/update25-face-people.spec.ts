@@ -243,4 +243,24 @@ test('studio: guests are found in the originals while a folder uploads', async (
   expect(after[2]).toMatchObject({ name: 'Elena' })
   expect(after[2].photos).toBeGreaterThan(0)
   console.log(`  Elena (registered late): ${after[2].photos} sure, ${after[2].doubtful} to check`)
+
+  // "Look again": every photo is read once more, using each guest's found photos. Nobody loses a photo,
+  // nobody gets another person's solo picture, and nothing is listed twice.
+  await expect(page.getByText('Look again reads every photo once more.')).toBeVisible()
+  await page.getByRole('button', { name: 'Look again for missed photos' }).click()
+  await expect(page.getByText(/more found for your guests|No more photos found/)).toBeVisible({ timeout: 400_000 })
+  await shot(page, 'looked-again')
+  const again = await guestsOf(page, p.id)
+  expect(again.map((g) => g.number)).toEqual([1, 2, 3])
+  for (const [i, g] of again.entries()) {
+    expect(g.photos).toBeGreaterThanOrEqual(after[i].photos)
+    const d = await (await page.request.get(`${fr}/${p.id}/people/${g.guestId}`)).json()
+    const ids = d.photos.map((x: { photoId: string }) => x.photoId)
+    expect(new Set(ids).size).toBe(ids.length)
+    const sure = d.photos.filter((x: { doubtful: boolean }) => !x.doubtful).map((x: { photoId: string }) => String(nameOf.get(x.photoId)))
+    const others = ['david', 'priya', 'elena', 'marcus'].filter((o) => o !== g.name.toLowerCase())
+    expect(sure.filter((n: string) => others.some((o) => n.startsWith(`${o}_`)))).toEqual([])
+    console.log(`  after looking again, ${g.name}: ${g.photos} sure (was ${after[i].photos}), ${g.doubtful} to check`)
+  }
+  await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read')
 })
