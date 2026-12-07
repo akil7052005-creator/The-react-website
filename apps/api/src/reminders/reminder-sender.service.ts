@@ -236,7 +236,7 @@ export class ReminderSenderService implements OnApplicationBootstrap, OnModuleDe
       })
       if (r.selectionId) {
         await tx.selection.update({ where: { id: r.selectionId }, data: { lastRemindedAt: new Date() } })
-        await writeLog(tx, r.selectionId, opts.actor, 'Reminder sent', `To ${r.toName}${r.auto ? ' (automatic)' : ''}`)
+        await writeLog(tx, r.selectionId, opts.actor, 'Reminder sent', `To ${r.toName}${r.auto || r.source === 'auto' ? ' (automatic)' : ''}`)
       }
     })
     this.logger.log(`Reminder ${r.id} (${r.type}) sent to ${r.toName} by ${opts.sentById ?? 'the scheduler'}`)

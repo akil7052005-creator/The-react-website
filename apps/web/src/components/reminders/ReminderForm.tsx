@@ -46,6 +46,8 @@ interface Props {
   bookingDate?: string
   /** Staff (assign team): the booking this reminder is about, chosen at the start. */
   defaultBookingId?: string
+  /** Photo selection: the customer has submitted, so the templates offered are the editing updates. */
+  afterSubmit?: boolean
   onDone: () => void
   onCancel?: () => void
 }
@@ -77,7 +79,7 @@ interface Choice {
   timing?: StudioDefaultTemplateDto
 }
 
-export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, eventDate, bookingDate, defaultBookingId, onDone, onCancel }: Props) {
+export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise, otherStaff = [], askPhone, eventDate, bookingDate, defaultBookingId, afterSubmit, onDone, onCancel }: Props) {
   const templates = useReminderTemplates(type)
   const status = useRemindersStatus()
   const bookings = useBookingOptions()
@@ -89,10 +91,12 @@ export function ReminderForm({ type, createUrl, values, editing, bookingDuePaise
     // Default templates on: Wedmanage defaults first; an unedited seeded copy is shown as its default.
     const linked = new Set(dt.data?.linkedTemplateIds ?? [])
     return [
-      ...(dt.data?.templates ?? []).filter((t) => t.active && t.type === type).map((t) => ({ id: `default:${t.id}`, name: t.name, body: t.message, timing: t })),
+      ...(dt.data?.templates ?? [])
+        .filter((t) => t.active && t.type === type && (type !== 'PHOTO_SELECTION' || (t.timingType === 'AFTER_SUBMITTED') === Boolean(afterSubmit)))
+        .map((t) => ({ id: `default:${t.id}`, name: t.name, body: t.message, timing: t })),
       ...own.filter((t) => !linked.has(t.id)).map((t) => ({ id: t.id, name: t.name, body: t.body })),
     ]
-  }, [templates.data, dt.live, dt.data, type])
+  }, [templates.data, dt.live, dt.data, type, afterSubmit])
   const slot = editing ? toIstParts(new Date(editing.sendAt)) : nextSlot(status.data?.reminderDefaultTime)
 
   const [templateId, setTemplateId] = useState<string>(editing?.templateId ?? '')

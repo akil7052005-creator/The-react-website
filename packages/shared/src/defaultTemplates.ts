@@ -1,5 +1,5 @@
 // Admin-managed default reminder templates (DEFAULT_TEMPLATES_ENABLED, off by default): templates every
-// studio gets, with a timing (booking day / event day / days before or after the event) and a default time, and for
+// studio gets, with a timing (booking day / event day / days before or after the event; for Photo selection: when the photos are sent, before the gallery closes, after the customer submits) and a default time, and for
 // Customer templates an Auto / Manual sending mode. Studios can make their own copy, switch Auto/Manual,
 // turn one off for themselves, or reset to the admin's latest version. Times are India time ("HH:MM").
 
@@ -12,10 +12,16 @@ export const DT_TYPES = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', 'FACE_RECOGNITI
 export type DtType = (typeof DT_TYPES)[number]
 export const DT_TYPE_LABELS: Record<DtType, string> = { CUSTOMER: 'Customer', STAFF: 'Staff', PHOTO_SELECTION: 'Photo selection', FACE_RECOGNITION: 'Face recognition' }
 
-export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT'] as const
+export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT', 'AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED'] as const
 export type DtTiming = (typeof DT_TIMINGS)[number]
-/** Only "days before / after the event" take a number of days. */
-export const dtHasDays = (timing: DtTiming) => timing === 'BEFORE_EVENT' || timing === 'AFTER_EVENT'
+/**
+ * Photo selection timings: N days after the photos are sent to the customer (0 = right when they are
+ * sent), N days before the gallery closes, N days after the customer submits (0 = right when they submit).
+ */
+export const DT_SELECTION_TIMINGS = ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED'] as const
+export const dtIsSelectionTiming = (timing: DtTiming) => (DT_SELECTION_TIMINGS as readonly string[]).includes(timing)
+/** Whether the timing takes a number of days. */
+export const dtHasDays = (timing: DtTiming) => timing === 'BEFORE_EVENT' || timing === 'AFTER_EVENT' || dtIsSelectionTiming(timing)
 export const DT_SENDING = ['AUTO', 'MANUAL'] as const
 export type DtSending = (typeof DT_SENDING)[number]
 
@@ -29,14 +35,19 @@ export const DT_PLACEHOLDERS: Record<DtType, readonly string[]> = {
   FACE_RECOGNITION: ['name', 'event', 'gallery_link', 'studio'],
 }
 
-/** Auto works for Customer templates only (triggered by bookings); the others are always Manual. */
-export const dtCanAuto = (type: DtType) => type === 'CUSTOMER'
+/** Auto is for Customer templates (triggered by bookings) and Photo selection templates (triggered by the photos being sent or submitted); the others are always Manual. */
+export const dtCanAuto = (type: DtType) => type === 'CUSTOMER' || type === 'PHOTO_SELECTION'
+/** Whether this type with this timing can be sent automatically: Customer with a booking or event timing, Photo selection with a selection timing. */
+export const dtAutoOk = (type: DtType, timing: DtTiming) => (type === 'CUSTOMER' && !dtIsSelectionTiming(timing)) || (type === 'PHOTO_SELECTION' && dtIsSelectionTiming(timing))
 
-/** "On booking day" / "On event day" / "7 days before event" / "1 day after event". */
+/** "On booking day" / "On event day" / "7 days before event" / "1 day after event" / "When photos are sent" / "3 days before the gallery closes" / "2 days after the customer submits". */
 export function dtTimingLabel(timing: DtTiming, days: number): string {
   if (timing === 'BOOKING_DAY') return 'On booking day'
   if (timing === 'EVENT_DAY') return 'On event day'
   const d = `${days} day${days === 1 ? '' : 's'}`
+  if (timing === 'AFTER_SENT') return days === 0 ? 'When photos are sent' : `${d} after photos are sent`
+  if (timing === 'BEFORE_DEADLINE') return days === 0 ? 'When the gallery closes' : `${d} before the gallery closes`
+  if (timing === 'AFTER_SUBMITTED') return days === 0 ? 'When the customer submits' : `${d} after the customer submits`
   return timing === 'BEFORE_EVENT' ? `${d} before event` : `${d} after event`
 }
 
@@ -111,7 +122,51 @@ export const DT_SEED: readonly DtSeed[] = [
   },
   { seedKey: 'DUTY_REMINDER', type: 'STAFF', name: 'Duty reminder', message: studioSeed('DUTY_REMINDER'), timingType: 'BEFORE_EVENT', days: 1, defaultTime: '18:00', sendingMode: 'MANUAL' },
   { seedKey: 'SELECTION_PENDING', type: 'PHOTO_SELECTION', name: 'Selection pending', message: studioSeed('SELECTION_PENDING'), timingType: 'BOOKING_DAY', days: 0, defaultTime: '10:00', sendingMode: 'MANUAL' },
+  // Photo selection, automatic: added with the selection timings.
+  {
+    seedKey: 'SELECTION_PHOTOS_SENT',
+    type: 'PHOTO_SELECTION',
+    name: 'Photos sent',
+    message: 'Hi {name}, your {event} photos are ready! Please select your favourites and submit them here: {gallery_link} (Code: {code}). The gallery is open till {gallery_expiry}. – {studio}',
+    timingType: 'AFTER_SENT',
+    days: 0,
+    defaultTime: '10:00',
+    sendingMode: 'AUTO',
+  },
+  {
+    seedKey: 'SELECTION_CLOSING',
+    type: 'PHOTO_SELECTION',
+    name: 'Gallery closing soon',
+    message: 'Hi {name}, a gentle reminder: your {event} gallery closes on {gallery_expiry}. Please select and submit your photos here: {gallery_link} (Code: {code}). – {studio}',
+    timingType: 'BEFORE_DEADLINE',
+    days: 2,
+    defaultTime: '10:00',
+    sendingMode: 'AUTO',
+  },
+  {
+    seedKey: 'SELECTION_RECEIVED',
+    type: 'PHOTO_SELECTION',
+    name: 'Selection received',
+    message: 'Hi {name}, we have received your photo selection for {event}. Thank you! Our team has started editing your photos. – {studio}',
+    timingType: 'AFTER_SUBMITTED',
+    days: 0,
+    defaultTime: '10:00',
+    sendingMode: 'AUTO',
+  },
+  {
+    seedKey: 'SELECTION_EDITING_UPDATE',
+    type: 'PHOTO_SELECTION',
+    name: 'Editing update',
+    message: 'Hi {name}, a quick update: your {event} photos are being edited, and we will let you know as soon as they are ready. – {studio}',
+    timingType: 'AFTER_SUBMITTED',
+    days: 7,
+    defaultTime: '11:00',
+    sendingMode: 'AUTO',
+  },
 ]
+
+/** The defaults that existed before the Photo selection timings: platforms already set up have them, so only the later ones are added. */
+export const DT_SEED_FIRST_KEYS: readonly string[] = ['BOOKING_CONFIRMED', 'PAYMENT_DUE', 'EVENT_REMINDER', 'EVENT_TOMORROW', 'FINAL_PAYMENT', 'THANK_YOU', 'DUTY_REMINDER', 'SELECTION_PENDING']
 
 /**
  * A studio's seeded template (Settings → Templates, key PAYMENT_DUE and so on) still exactly as it was
@@ -155,12 +210,12 @@ export interface DtEffective extends Omit<DtBase, 'active'> {
 /**
  * What a studio sees and uses: the admin's latest version, with the studio's own changes on top (null
  * fields = the admin's). Turned off by the admin: hidden, unless the studio has its own edited copy.
- * Sending is Manual for every type but Customer.
+ * Sending is Manual unless the type and timing can be automatic (see dtAutoOk).
  */
 export function dtEffective(base: DtBase, o: DtOverride | null): DtEffective {
   const edited = Boolean(o && (o.message !== null || o.timingType !== null || o.days !== null || o.defaultTime !== null))
   const timingType = o?.timingType ?? base.timingType
-  const sendingMode = dtCanAuto(base.type) ? (o?.sendingMode ?? base.sendingMode) : 'MANUAL'
+  const sendingMode = dtAutoOk(base.type, timingType) ? (o?.sendingMode ?? base.sendingMode) : 'MANUAL'
   return {
     type: base.type,
     message: o?.message ?? base.message,
@@ -183,6 +238,8 @@ const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00
 export function dtTargetDate(t: { timingType: DtTiming; days: number }, dates: { bookingDate: string; eventDate: string }): string {
   if (t.timingType === 'BOOKING_DAY') return dates.bookingDate
   if (t.timingType === 'EVENT_DAY') return dates.eventDate
+  // Photo selection timings follow the selection, not the booking (see dtSelectionSendAt).
+  if (dtIsSelectionTiming(t.timingType)) return dates.bookingDate
   return addDays(dates.eventDate, t.timingType === 'BEFORE_EVENT' ? -t.days : t.days)
 }
 
@@ -210,6 +267,7 @@ export function dtBookingDaySlot(defaultTime: string, now: Date): Date {
  * Null when that moment has already passed (the reminder is skipped).
  */
 export function dtAutoSendAt(t: { timingType: DtTiming; days: number; defaultTime: string }, dates: { bookingDate: string; eventDate: string }, now: Date): Date | null {
+  if (dtIsSelectionTiming(t.timingType)) return null
   if (t.timingType === 'BOOKING_DAY') return dtBookingDaySlot(t.defaultTime, now)
   const at = istDateTime(dtTargetDate(t, dates), t.defaultTime)
   return at.getTime() > now.getTime() ? at : null
@@ -227,10 +285,36 @@ export function dtFormSlot(
   const today = toIstParts(now).date
   const ahead = (date: string) => istDateTime(date, t.defaultTime).getTime() > now.getTime() + 60_000
   // Without an event date (no event picked), a before/after template can only give the time.
-  const known = t.timingType === 'BOOKING_DAY' || Boolean(dates.eventDate)
+  const known = t.timingType === 'BOOKING_DAY' || (Boolean(dates.eventDate) && !dtIsSelectionTiming(t.timingType))
   const wanted = known ? dtTargetDate(t, { bookingDate: dates.bookingDate, eventDate: dates.eventDate ?? dates.bookingDate }) : today
   if (ahead(wanted)) return { date: wanted, time: t.defaultTime, adjusted: false }
   return { date: ahead(today) ? today : addDays(today, 1), time: t.defaultTime, adjusted: known }
+}
+
+/** What a photo selection's automatic reminders are timed from. */
+export interface DtSelectionTimes {
+  sharedAt: Date | null
+  submittedAt: Date | null
+  /** The gallery's closing day, "YYYY-MM-DD". */
+  deadline: string
+}
+
+/**
+ * When a Photo selection template's automatic reminder goes, or null (nothing to send: the moment has
+ * passed, or the photos weren't sent / submitted). 0 days after sent / submitted = right now, only if that
+ * happened within the last day. Otherwise N days later at the default time. Before the gallery closes: N
+ * days before the closing day at the default time.
+ */
+export function dtSelectionSendAt(t: { timingType: DtTiming; days: number; defaultTime: string }, times: DtSelectionTimes, now: Date): Date | null {
+  if (t.timingType === 'BEFORE_DEADLINE') {
+    const at = istDateTime(addDays(times.deadline, -t.days), t.defaultTime)
+    return at.getTime() > now.getTime() ? at : null
+  }
+  const from = t.timingType === 'AFTER_SENT' ? times.sharedAt : t.timingType === 'AFTER_SUBMITTED' ? times.submittedAt : null
+  if (!from) return null
+  if (t.days === 0) return now.getTime() - from.getTime() <= DAY_MS ? now : null
+  const at = istDateTime(addDays(toIstParts(from).date, t.days), t.defaultTime)
+  return at.getTime() > now.getTime() ? at : null
 }
 
 // ---------------------------------------------------------------- Validation
@@ -250,7 +334,8 @@ export const defaultTemplateSchema = z
     sendingMode: z.enum(DT_SENDING, { error: 'Choose Auto or Manual' }),
     active: z.boolean(),
   })
-  .transform((v) => ({ ...v, days: dtHasDays(v.timingType) ? v.days : 0, sendingMode: dtCanAuto(v.type) ? v.sendingMode : ('MANUAL' as const) }))
+  .refine((v) => !dtIsSelectionTiming(v.timingType) || v.type === 'PHOTO_SELECTION', { error: 'This timing is for Photo selection templates', path: ['timingType'] })
+  .transform((v) => ({ ...v, days: dtHasDays(v.timingType) ? v.days : 0, sendingMode: dtAutoOk(v.type, v.timingType) ? v.sendingMode : ('MANUAL' as const) }))
 export type DefaultTemplateInput = z.input<typeof defaultTemplateSchema>
 export type DefaultTemplateOutput = z.output<typeof defaultTemplateSchema>
 

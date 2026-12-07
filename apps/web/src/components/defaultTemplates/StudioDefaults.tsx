@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { dtCanAuto, dtTimeLabel, dtTimingLabel, type DtOverrideInput, type DtType, type ReminderAudience, type StudioDefaultTemplateDto } from '@weddyzone/shared'
+import { dtAutoOk, dtTimeLabel, dtTimingLabel, type DtOverrideInput, type DtType, type ReminderAudience, type StudioDefaultTemplateDto } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
@@ -99,7 +99,7 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
                     <span className="rm-sub">{dtTimeLabel(t.defaultTime)}</span>
                   </td>
                   <td>
-                    {dtCanAuto(t.type) ? (
+                    {dtAutoOk(t.type, t.timingType) ? (
                       <button type="button" className={`pill dt-pill ${t.sendingMode === 'AUTO' ? 'pill-success' : 'pill-neutral'}`} onClick={() => void switchMode(t)} aria-label={`${t.name}: ${t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}. Change`}>
                         {t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}
                       </button>

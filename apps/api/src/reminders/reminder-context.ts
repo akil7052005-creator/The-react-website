@@ -25,6 +25,8 @@ export interface ReminderVars {
   duePaise?: number
   venue?: string
   reportTime?: string
+  /** Photo selection: "after" = an update for a customer who has submitted (editing progress), sent only while the selection is submitted. */
+  phase?: 'after'
 }
 
 export const readVars = (v: unknown): ReminderVars => (v && typeof v === 'object' ? (v as ReminderVars) : {})
@@ -132,7 +134,7 @@ export class ReminderContextService {
         },
         toName: sel.client.name,
         phone: sel.client.phone ?? '',
-        cancel: isSelectionLocked(sel.status) ? 'Photos already selected' : null,
+        cancel: vars.phase === 'after' ? (isSelectionLocked(sel.status) ? null : 'The selection was reopened') : isSelectionLocked(sel.status) ? 'Photos already selected' : null,
         duePaise: null,
         event: null,
       }

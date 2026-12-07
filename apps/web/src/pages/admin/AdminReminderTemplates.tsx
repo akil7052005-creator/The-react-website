@@ -1,4 +1,4 @@
-import { dtCanAuto, dtTimeLabel, dtTimingLabel, DT_TYPE_LABELS, type DefaultTemplateDto, type DtType } from '@weddyzone/shared'
+import { dtAutoOk, dtTimeLabel, dtTimingLabel, DT_TYPE_LABELS, type DefaultTemplateDto, type DtType } from '@weddyzone/shared'
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -180,7 +180,7 @@ export default function AdminReminderTemplates() {
                     <td className="rm-nowrap">{dtTimingLabel(t.timingType, t.days)}</td>
                     <td className="rm-nowrap">{dtTimeLabel(t.defaultTime)}</td>
                     <td>
-                      {dtCanAuto(t.type) ? (
+                      {dtAutoOk(t.type, t.timingType) ? (
                         <button type="button" className={`pill dt-pill ${t.sendingMode === 'AUTO' ? 'pill-success' : 'pill-neutral'}`} onClick={() => void switchMode(t)} aria-label={`${t.name}: ${t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}. Change`}>
                           {t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}
                         </button>

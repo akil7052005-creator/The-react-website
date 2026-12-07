@@ -70,6 +70,9 @@ export class DefaultTemplatesJobsService implements OnApplicationBootstrap, OnMo
       for (const b of fresh) report.created += await this.templates.syncOne(b, s, now)
     }
 
+    // Photo selection: photos just sent, a gallery about to close, a selection just submitted.
+    report.created += await this.templates.syncSelections(s, now)
+
     // Event date changed since the reminders were made.
     const changed = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT b.id FROM bookings b JOIN booking_auto_sync s ON s.booking_id = b.id
@@ -95,18 +98,23 @@ export class DefaultTemplatesJobsService implements OnApplicationBootstrap, OnMo
   private async notifyReady(now: Date) {
     const ready = await this.prisma.reminder.findMany({
       where: { source: 'auto', status: 'READY', readyNotifiedAt: null, deletedAt: null },
-      select: { id: true, studioId: true },
+      select: { id: true, studioId: true, type: true },
       take: 1000,
     })
     const byStudio = new Map<string, string[]>()
-    for (const r of ready) byStudio.set(r.studioId, [...(byStudio.get(r.studioId) ?? []), r.id])
+    const photoOnly = new Map<string, boolean>()
+    for (const r of ready) {
+      byStudio.set(r.studioId, [...(byStudio.get(r.studioId) ?? []), r.id])
+      photoOnly.set(r.studioId, (photoOnly.get(r.studioId) ?? true) && r.type === 'PHOTO_SELECTION')
+    }
     for (const [studioId, ids] of byStudio) {
       const n = ids.length
+      const photos = photoOnly.get(studioId) === true
       await this.notifications.notify(studioId, {
         type: 'REMINDERS_READY',
         title: `${n} reminder${n === 1 ? '' : 's'} ready to send`,
-        body: 'Automatic booking reminders: tap Send on WhatsApp in Customer reminders.',
-        link: '/reminders/customers',
+        body: photos ? 'Automatic photo selection reminders: open Photo Selection and tap Send on WhatsApp in the project’s Reminder.' : 'Automatic reminders: tap Send on WhatsApp in Customer reminders.',
+        link: photos ? '/photo-selection' : '/reminders/customers',
         icon: 'alarm',
       })
       await this.prisma.reminder.updateMany({ where: { id: { in: ids } }, data: { readyNotifiedAt: now } })

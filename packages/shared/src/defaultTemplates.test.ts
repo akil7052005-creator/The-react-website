@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   DT_SEED,
+  DT_SEED_FIRST_KEYS,
   defaultTemplateSchema,
+  dtAutoOk,
   dtAutoSendAt,
   dtBookingDaySlot,
   dtEffective,
   dtFormSlot,
+  dtSelectionSendAt,
   dtTimeLabel,
   dtTimingLabel,
   isUneditedStudioSeed,
@@ -85,6 +88,59 @@ describe('timing → date and time', () => {
     expect(dtTimingLabel('EVENT_DAY', 0)).toBe('On event day')
     expect(dtTimingLabel('BEFORE_EVENT', 1)).toBe('1 day before event')
     expect(dtTimingLabel('AFTER_EVENT', 3)).toBe('3 days after event')
+  })
+})
+
+describe('photo selection timings', () => {
+  const t = (timingType: 'AFTER_SENT' | 'BEFORE_DEADLINE' | 'AFTER_SUBMITTED', days: number, defaultTime = '10:00') => ({ timingType, days, defaultTime })
+  const times = (over: Partial<{ sharedAt: Date | null; submittedAt: Date | null; deadline: string }> = {}) => ({ sharedAt: null, submittedAt: null, deadline: '2027-02-10', ...over })
+  it('0 days after sent / submitted is right now, only if it just happened', () => {
+    const now = ist('2027-02-01', '15:20')
+    expect(dtSelectionSendAt(t('AFTER_SENT', 0), times({ sharedAt: ist('2027-02-01', '15:19') }), now)).toEqual(now)
+    expect(dtSelectionSendAt(t('AFTER_SUBMITTED', 0), times({ submittedAt: ist('2027-02-01', '15:19') }), now)).toEqual(now)
+    expect(dtSelectionSendAt(t('AFTER_SENT', 0), times({ sharedAt: ist('2027-01-29', '15:19') }), now)).toBeNull()
+    expect(dtSelectionSendAt(t('AFTER_SENT', 0), times(), now)).toBeNull()
+  })
+  it('N days after: that day at the default time; a time that has passed is skipped', () => {
+    const now = ist('2027-02-01', '15:20')
+    expect(parts(dtSelectionSendAt(t('AFTER_SUBMITTED', 7, '11:00'), times({ submittedAt: ist('2027-02-01', '15:19') }), now))).toEqual({ date: '2027-02-08', time: '11:00' })
+    expect(dtSelectionSendAt(t('AFTER_SUBMITTED', 1, '11:00'), times({ submittedAt: ist('2027-01-30', '09:00') }), now)).toBeNull()
+  })
+  it('before the gallery closes: N days before the closing day at the default time', () => {
+    const now = ist('2027-02-01', '15:20')
+    expect(parts(dtSelectionSendAt(t('BEFORE_DEADLINE', 2), times(), now))).toEqual({ date: '2027-02-08', time: '10:00' })
+    expect(dtSelectionSendAt(t('BEFORE_DEADLINE', 12), times(), now)).toBeNull()
+  })
+  it('labels, days, and who can be Auto', () => {
+    expect(dtTimingLabel('AFTER_SENT', 0)).toBe('When photos are sent')
+    expect(dtTimingLabel('AFTER_SENT', 2)).toBe('2 days after photos are sent')
+    expect(dtTimingLabel('BEFORE_DEADLINE', 1)).toBe('1 day before the gallery closes')
+    expect(dtTimingLabel('AFTER_SUBMITTED', 0)).toBe('When the customer submits')
+    expect(dtTimingLabel('AFTER_SUBMITTED', 7)).toBe('7 days after the customer submits')
+    expect(dtAutoOk('PHOTO_SELECTION', 'AFTER_SENT')).toBe(true)
+    expect(dtAutoOk('PHOTO_SELECTION', 'BOOKING_DAY')).toBe(false)
+    expect(dtAutoOk('CUSTOMER', 'BEFORE_EVENT')).toBe(true)
+    expect(dtAutoOk('CUSTOMER', 'AFTER_SENT')).toBe(false)
+    expect(dtAutoOk('STAFF', 'BEFORE_EVENT')).toBe(false)
+    const photo: DtBase = { ...base, type: 'PHOTO_SELECTION', timingType: 'AFTER_SENT', days: 0, sendingMode: 'AUTO' }
+    expect(dtEffective(photo, null)).toMatchObject({ sendingMode: 'AUTO', days: 0 })
+    // A studio moving it onto a booking timing makes it Manual.
+    expect(dtEffective(photo, { ...none, timingType: 'BEFORE_EVENT' }).sendingMode).toBe('MANUAL')
+    // The Add reminder form only gets today's slot from a photo timing.
+    expect(dtFormSlot(t('AFTER_SENT', 1), { bookingDate: '2027-01-10', eventDate: '2027-02-01' }, ist('2027-01-10', '09:00'))).toEqual({ date: '2027-01-10', time: '10:00', adjusted: false })
+    expect(dtAutoSendAt(t('AFTER_SENT', 1), { bookingDate: '2027-01-10', eventDate: '2027-02-01' }, ist('2027-01-10', '09:00'))).toBeNull()
+  })
+  it('validates: a photo timing is for Photo selection templates; Auto only with one', () => {
+    const ok = { name: 'X', type: 'PHOTO_SELECTION', message: 'Hi', timingType: 'AFTER_SUBMITTED', days: 3, defaultTime: '09:05', sendingMode: 'AUTO', active: true }
+    expect(defaultTemplateSchema.parse(ok)).toMatchObject({ days: 3, sendingMode: 'AUTO' })
+    expect(defaultTemplateSchema.safeParse({ ...ok, type: 'CUSTOMER' }).success).toBe(false)
+    expect(defaultTemplateSchema.parse({ ...ok, timingType: 'BOOKING_DAY' }).sendingMode).toBe('MANUAL')
+  })
+  it('the new defaults are all Auto Photo selection ones; the first eight are unchanged', () => {
+    expect(DT_SEED_FIRST_KEYS).toHaveLength(8)
+    const added = DT_SEED.filter((s) => !DT_SEED_FIRST_KEYS.includes(s.seedKey))
+    expect(added.map((s) => `${s.name}|${s.timingType}|${s.days}`)).toEqual(['Photos sent|AFTER_SENT|0', 'Gallery closing soon|BEFORE_DEADLINE|2', 'Selection received|AFTER_SUBMITTED|0', 'Editing update|AFTER_SUBMITTED|7'])
+    expect(added.every((s) => s.type === 'PHOTO_SELECTION' && s.sendingMode === 'AUTO')).toBe(true)
   })
 })
 

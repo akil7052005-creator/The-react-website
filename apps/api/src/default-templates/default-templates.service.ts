@@ -2,10 +2,13 @@ import { Injectable, Logger } from '@nestjs/common'
 import { Prisma, type Booking, type DefaultTemplate, type StudioTemplateOverride } from '@prisma/client'
 import {
   DT_SEED,
+  DT_SEED_FIRST_KEYS,
+  dtAutoOk,
   dtAutoSendAt,
-  dtCanAuto,
   dtHasDays,
   dtEffective,
+  dtIsSelectionTiming,
+  dtSelectionSendAt,
   isUneditedStudioSeed,
   reminderTemplateKey,
   type AdminDefaultTemplatesDto,
@@ -15,6 +18,7 @@ import {
   type DtEffective,
   type DtOverride,
   type DtOverrideOutput,
+  type DtSeed,
   type DtSending,
   type DtTiming,
   type DtType,
@@ -29,6 +33,8 @@ import { PrismaService } from '../prisma/prisma.service'
 
 const SETTINGS_KEY = 'default_templates'
 const DAY = 86_400_000
+const SELECTION_BATCH = 1000
+const DT_SELECTION_TIMING_LIST = ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED']
 
 export interface DtSettings {
   autoSendingEnabled: boolean
@@ -92,8 +98,43 @@ export class DefaultTemplatesService {
   /** The switch (and the first-time seed of the defaults). */
   async settings(): Promise<DtSettings> {
     const row = await this.prisma.platformSetting.findUnique({ where: { key: SETTINGS_KEY } })
-    if (row) return this.readSettings(row.value)
-    return this.setup()
+    if (!row) return this.setup()
+    await this.addNewSeeds(row.value)
+    return this.readSettings(row.value)
+  }
+
+  /**
+   * Defaults added after a platform was set up (the Photo selection ones) are created once; one the admin
+   * deletes later does not come back. `seeded` in the setting remembers which were created.
+   */
+  private async addNewSeeds(value: Prisma.JsonValue) {
+    const o = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>
+    const seeded = new Set<string>(Array.isArray(o.seeded) ? (o.seeded as string[]) : DT_SEED_FIRST_KEYS)
+    const missing = DT_SEED.filter((s) => !seeded.has(s.seedKey))
+    if (!missing.length) return
+    for (const s of missing) await this.createSeed(s)
+    await this.prisma.platformSetting.update({ where: { key: SETTINGS_KEY }, data: { value: { ...o, seeded: DT_SEED.map((s) => s.seedKey) } as Prisma.InputJsonObject } })
+    this.log.log(`Default reminder templates added: ${missing.map((s) => s.name).join(', ')}`)
+  }
+
+  private async createSeed(s: DtSeed) {
+    await this.prisma.defaultTemplate
+      .create({
+        data: {
+          seedKey: s.seedKey,
+          type: s.type,
+          name: s.name,
+          nameKey: reminderTemplateKey(s.name),
+          message: s.message,
+          timingType: s.timingType,
+          days: s.days,
+          defaultTime: s.defaultTime,
+          sendingMode: s.sendingMode,
+        },
+      })
+      .catch((e) => {
+        if (!isUnique(e)) throw e
+      })
   }
 
   private readSettings(v: Prisma.JsonValue): DtSettings {
@@ -103,26 +144,8 @@ export class DefaultTemplatesService {
 
   /** First time on: seed the defaults, auto-sending On from now (existing bookings get nothing). */
   private async setup(now = new Date()): Promise<DtSettings> {
-    for (const s of DT_SEED) {
-      await this.prisma.defaultTemplate
-        .create({
-          data: {
-            seedKey: s.seedKey,
-            type: s.type,
-            name: s.name,
-            nameKey: reminderTemplateKey(s.name),
-            message: s.message,
-            timingType: s.timingType,
-            days: s.days,
-            defaultTime: s.defaultTime,
-            sendingMode: s.sendingMode,
-          },
-        })
-        .catch((e) => {
-          if (!isUnique(e)) throw e
-        })
-    }
-    const value = { autoSendingEnabled: true, autoSinceAt: now.toISOString() }
+    for (const s of DT_SEED) await this.createSeed(s)
+    const value = { autoSendingEnabled: true, autoSinceAt: now.toISOString(), seeded: DT_SEED.map((s) => s.seedKey) }
     const row = await this.prisma.platformSetting.upsert({ where: { key: SETTINGS_KEY }, update: {}, create: { key: SETTINGS_KEY, value } })
     this.log.log('Default reminder templates set up')
     return this.readSettings(row.value)
@@ -156,7 +179,7 @@ export class DefaultTemplatesService {
       timingType: input.timingType,
       days: dtHasDays(input.timingType) ? input.days : 0,
       defaultTime: input.defaultTime,
-      sendingMode: dtCanAuto(input.type) ? input.sendingMode : 'MANUAL',
+      sendingMode: dtAutoOk(input.type, input.timingType) ? input.sendingMode : 'MANUAL',
       active: input.active,
     }
   }
@@ -207,7 +230,9 @@ export class DefaultTemplatesService {
    */
   async setAutoSending(on: boolean, userId: string | null, now = new Date()) {
     const cur = await this.settings()
-    const value = { autoSendingEnabled: on, autoSinceAt: (on && !cur.autoSendingEnabled ? now : cur.autoSinceAt).toISOString() }
+    const raw = await this.prisma.platformSetting.findUnique({ where: { key: SETTINGS_KEY } })
+    const kept = (raw?.value && typeof raw.value === 'object' && !Array.isArray(raw.value) ? raw.value : {}) as Record<string, unknown>
+    const value = { ...kept, autoSendingEnabled: on, autoSinceAt: (on && !cur.autoSendingEnabled ? now : cur.autoSinceAt).toISOString() } as Prisma.InputJsonObject
     await this.prisma.platformSetting.update({ where: { key: SETTINGS_KEY }, data: { value, updatedById: userId } })
     if (!on) {
       const paused = await this.prisma.reminder.updateMany({ where: { source: 'auto', status: 'SCHEDULED', deletedAt: null }, data: { status: 'PAUSED' } })
@@ -261,8 +286,13 @@ export class DefaultTemplatesService {
     await this.usage.assertWritable(studioId)
     const visible = (await this.effectiveFor(studioId)).find(({ t }) => t.id === id)
     if (!visible) throw notFound('Template')
-    if (input.sendingMode !== undefined && input.sendingMode !== null && !dtCanAuto(visible.t.type as DtType)) {
-      throw badRequest('Only Customer templates can be sent automatically', { sendingMode: 'Auto is for Customer templates' })
+    const type = visible.t.type as DtType
+    if (input.timingType && dtIsSelectionTiming(input.timingType) && type !== 'PHOTO_SELECTION') {
+      throw badRequest('This timing is for Photo selection templates', { timingType: 'This timing is for Photo selection templates' })
+    }
+    const timingAfter = input.timingType === undefined ? visible.e.timingType : (input.timingType ?? (visible.t.timingType as DtTiming))
+    if (input.sendingMode !== undefined && input.sendingMode !== null && !dtAutoOk(type, timingAfter)) {
+      throw badRequest('This template can’t be sent automatically', { sendingMode: 'Auto needs a Customer template with a booking timing, or a Photo selection one with a photo timing' })
     }
     const data = {
       ...(input.message !== undefined ? { message: input.message } : {}),
@@ -356,6 +386,86 @@ export class DefaultTemplatesService {
           throw err
         })
       if (ok) made++
+    }
+    return made
+  }
+
+  // ---------------------------------------------------------------- Photo selection automatic reminders
+
+  /**
+   * Photo selection: automatic reminders from the Auto templates with a photo timing, for projects whose
+   * photos were sent (or whose selection was submitted) after the template was added: "when the photos
+   * are sent", "N days before the gallery closes" (made the day before it is due, so a changed closing
+   * day is followed) and "after the customer submits" (the editing updates). One per project and
+   * template, ever. Returns how many were made.
+   */
+  async syncSelections(s: DtSettings, now: Date): Promise<number> {
+    if (!s.autoSendingEnabled) return 0
+    const templates = await this.prisma.defaultTemplate.findMany({ where: { type: 'PHOTO_SELECTION' } })
+    if (!templates.length) return 0
+    // A studio can move a template onto a photo timing for itself.
+    const moved = await this.prisma.studioTemplateOverride.findMany({ where: { defaultTemplateId: { in: templates.map((t) => t.id) }, timingType: { in: [...DT_SELECTION_TIMING_LIST] } }, select: { studioId: true, defaultTemplateId: true } })
+    const studioEffective = new Map<string, Map<string, DtEffective>>()
+    const effective = async (studioId: string, templateId: string) => {
+      let m = studioEffective.get(studioId)
+      if (!m) {
+        m = new Map((await this.effectiveFor(studioId, 'PHOTO_SELECTION')).map(({ t, e }) => [t.id, e]))
+        studioEffective.set(studioId, m)
+      }
+      return m.get(templateId) ?? null
+    }
+    let made = 0
+    for (const t of templates) {
+      const own = dtIsSelectionTiming(t.timingType as DtTiming)
+      const movedStudios = moved.filter((o) => o.defaultTemplateId === t.id).map((o) => o.studioId)
+      if (!own && !movedStudios.length) continue
+      const since = new Date(Math.max(s.autoSinceAt.getTime(), t.createdAt.getTime()))
+      const rows = await this.prisma.selection.findMany({
+        where: {
+          deletedAt: null,
+          status: { in: ['SENT', 'IN_PROGRESS', 'SUBMITTED', 'DELIVERED'] },
+          ...(own ? {} : { studioId: { in: movedStudios } }),
+          OR: [{ sharedAt: { gte: since } }, { submittedAt: { gte: since } }],
+          reminders: { none: { defaultTemplateId: t.id, source: 'auto' } },
+        },
+        select: { id: true, studioId: true, status: true, sharedAt: true, submittedAt: true, deadline: true, event: { select: { client: { select: { name: true, phone: true } } } } },
+        orderBy: { updatedAt: 'desc' },
+        take: SELECTION_BATCH,
+      })
+      for (const sel of rows) {
+        const phone = sel.event.client.phone
+        if (!phone) continue
+        const e = await effective(sel.studioId, t.id)
+        if (!e || !e.active || e.sendingMode !== 'AUTO' || !dtIsSelectionTiming(e.timingType)) continue
+        const done = sel.status === 'SUBMITTED' || sel.status === 'DELIVERED'
+        // "After the customer submits" needs a submitted selection; the others only while it is still open.
+        if (e.timingType === 'AFTER_SUBMITTED' ? !done || !sel.submittedAt || sel.submittedAt < since : done || !sel.sharedAt || sel.sharedAt < since) continue
+        const at = dtSelectionSendAt(e, { sharedAt: sel.sharedAt, submittedAt: sel.submittedAt, deadline: toIso(sel.deadline) }, now)
+        if (!at || (e.timingType === 'BEFORE_DEADLINE' && at.getTime() > now.getTime() + DAY)) continue
+        const ok = await this.prisma.reminder
+          .create({
+            data: {
+              studioId: sel.studioId,
+              type: 'PHOTO_SELECTION',
+              refId: sel.id,
+              selectionId: sel.id,
+              body: e.message,
+              ...(e.timingType === 'AFTER_SUBMITTED' ? { vars: { phase: 'after' } } : {}),
+              toName: sel.event.client.name,
+              phone,
+              sendAt: at,
+              nextAttemptAt: at,
+              source: 'auto',
+              defaultTemplateId: t.id,
+            },
+          })
+          .then(() => true)
+          .catch((err) => {
+            if (isUnique(err)) return false
+            throw err
+          })
+        if (ok) made++
+      }
     }
     return made
   }

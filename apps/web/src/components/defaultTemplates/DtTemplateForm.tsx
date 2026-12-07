@@ -2,8 +2,9 @@ import {
   DT_DAYS_MAX,
   DT_PLACEHOLDERS,
   DT_TYPE_LABELS,
-  dtCanAuto,
+  dtAutoOk,
   dtHasDays,
+  dtIsSelectionTiming,
   dtPreview,
   PLACEHOLDER_LABELS,
   REMINDER_MESSAGE_MAX,
@@ -97,7 +98,24 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const set = <K extends keyof DtFormValues>(k: K, val: DtFormValues[K]) => setV((cur) => ({ ...cur, [k]: val }))
-  const canAuto = dtCanAuto(v.type)
+  const canAuto = dtAutoOk(v.type, v.timingType)
+  const photoType = v.type === 'PHOTO_SELECTION'
+  const bookingOptions = [
+    <option key="BOOKING_DAY" value="BOOKING_DAY">
+      On booking day
+    </option>,
+    <option key="EVENT_DAY" value="EVENT_DAY">
+      On event day
+    </option>,
+    <option key="BEFORE_EVENT" value="BEFORE_EVENT">
+      Days before event
+    </option>,
+    <option key="AFTER_EVENT" value="AFTER_EVENT">
+      Days after event
+    </option>,
+  ]
+  /** After sent / submitted: 0 days means right when it happens. */
+  const zeroIsNow = v.timingType === 'AFTER_SENT' || v.timingType === 'AFTER_SUBMITTED'
   const f = (k: string) => `dtf-${k}`
 
   const submit = async (e: FormEvent) => {
@@ -150,7 +168,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
               <input id={f('name')} value={v.name} maxLength={REMINDER_TEMPLATE_NAME_MAX} onChange={(e) => set('name', e.target.value)} autoComplete="off" />
             </FieldShell>
             <FieldShell label="Type" htmlFor={f('type')} required error={errors.type} hint={lockType ? 'A saved template keeps its type.' : undefined}>
-              <select id={f('type')} value={v.type} disabled={lockType} onChange={(e) => set('type', e.target.value as DtType)}>
+              <select id={f('type')} value={v.type} disabled={lockType} onChange={(e) => setV((cur) => ({ ...cur, type: e.target.value as DtType, timingType: dtIsSelectionTiming(cur.timingType) && e.target.value !== 'PHOTO_SELECTION' ? 'BEFORE_EVENT' : cur.timingType }))}>
                 {types.map((t) => (
                   <option key={t} value={t}>
                     {DT_TYPE_LABELS[t]}
@@ -166,14 +184,18 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
         <div className="form-grid">
           <FieldShell label="Timing" htmlFor={f('timing')} required error={errors.timingType}>
             <select id={f('timing')} value={v.timingType} onChange={(e) => set('timingType', e.target.value as DtTiming)}>
-              <option value="BOOKING_DAY">On booking day</option>
-              <option value="EVENT_DAY">On event day</option>
-              <option value="BEFORE_EVENT">Days before event</option>
-              <option value="AFTER_EVENT">Days after event</option>
+              {photoType && (
+                <optgroup label="Photo selection">
+                  <option value="AFTER_SENT">After photos are sent to the customer</option>
+                  <option value="BEFORE_DEADLINE">Before the gallery closes</option>
+                  <option value="AFTER_SUBMITTED">After the customer submits</option>
+                </optgroup>
+              )}
+              {photoType ? <optgroup label="Booking">{bookingOptions}</optgroup> : bookingOptions}
             </select>
           </FieldShell>
           {dtHasDays(v.timingType) && (
-            <FieldShell label="Days" htmlFor={f('days')} required error={errors.days}>
+            <FieldShell label="Days" htmlFor={f('days')} required error={errors.days} hint={zeroIsNow ? '0 = right away' : undefined}>
               <input id={f('days')} type="number" inputMode="numeric" min={0} max={DT_DAYS_MAX} value={Number.isNaN(v.days) ? '' : v.days} onChange={(e) => set('days', e.target.value === '' ? Number.NaN : Number(e.target.value))} />
             </FieldShell>
           )}
@@ -191,7 +213,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <label className={`dt-mode-card${v.sendingMode === 'AUTO' ? ' on' : ''}`}>
                     <input type="radio" name="dt-mode" checked={v.sendingMode === 'AUTO'} onChange={() => set('sendingMode', 'AUTO')} />
                     <strong>Auto</strong>
-                    <span>Scheduled for every booking and sent at the set time</span>
+                    <span>{photoType ? 'Made for every project and sent at the set time' : 'Scheduled for every booking and sent at the set time'}</span>
                   </label>
                   <label className={`dt-mode-card${v.sendingMode === 'MANUAL' ? ' on' : ''}`}>
                     <input type="radio" name="dt-mode" checked={v.sendingMode === 'MANUAL'} onChange={() => set('sendingMode', 'MANUAL')} />
@@ -204,7 +226,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <span className="pill pill-neutral" title="Auto coming later">
                     Manual
                   </span>{' '}
-                  Auto sending is for Customer templates for now (auto coming later).
+                  {photoType ? 'Auto needs a Photo selection timing (after photos are sent, before the gallery closes, after the customer submits).' : 'Auto sending is for Customer templates and Photo selection templates.'}
                 </p>
               )}
             </fieldset>

@@ -448,7 +448,7 @@ export class RemindersService {
       error: r.error,
       attempts: r.attempts,
       sentAt: r.sentAt?.toISOString() ?? null,
-      auto: r.auto,
+      auto: r.auto || r.source === 'auto',
       createdAt: r.createdAt.toISOString(),
     }
   }
@@ -604,7 +604,8 @@ export class RemindersService {
     await this.usage.assertWritable(studioId)
     const s = await this.selectionFor(studioId, selectionId)
     if (!RemindersService.wasSent(s)) throw conflict('Send the photos first')
-    if (isSelectionLocked(s.status)) throw conflict('The customer already selected their photos')
+    // After the customer submits, what goes is an update about the editing (it is sent only while the selection stays submitted).
+    const after = isSelectionLocked(s.status)
     const template = await this.pickTemplate(studioId, input.templateId, 'PHOTO_SELECTION')
     // The project's number; one typed here is kept on the reminder only.
     const phone = s.client.phone || input.phone || ''
@@ -632,6 +633,7 @@ export class RemindersService {
             nextAttemptAt: at,
             repeatGroupId: group,
             createdById: userId,
+            ...(after ? { vars: { phase: 'after' } } : {}),
           },
         })
       }),

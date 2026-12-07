@@ -64,6 +64,46 @@ test('admin: Reminder templates below Subscriptions; add, switch to Auto, delete
   await expect(row).toHaveCount(0)
 })
 
+test('admin: Photo selection templates can be timed from the photos being sent and submitted, and be Auto', async ({ page }) => {
+  await login(page, ADMIN.email, ADMIN.password)
+  test.skip(!(await live(page)), 'DEFAULT_TEMPLATES_ENABLED is off')
+  await page.goto('/admin/reminder-templates')
+  await page.getByRole('tab', { name: 'Photo selection' }).click()
+  const table = page.getByTestId('dt-admin-table')
+  await expect(table.getByRole('row', { name: /Photos sent/ })).toContainText('When photos are sent')
+  await expect(table.getByRole('row', { name: /Photos sent/ })).toContainText('Auto')
+  await expect(table.getByRole('row', { name: /Gallery closing soon/ })).toContainText('2 days before the gallery closes')
+  await expect(table.getByRole('row', { name: /Selection received/ })).toContainText('When the customer submits')
+  await expect(table.getByRole('row', { name: /Editing update/ })).toContainText('7 days after the customer submits')
+  // Selection pending keeps its booking timing and can't be Auto.
+  await expect(table.getByRole('row', { name: /Selection pending/ })).toContainText('Manual')
+
+  const name = `Album soon ${tag}`
+  await page.getByRole('button', { name: 'Add template' }).click()
+  const form = page.getByTestId('dt-form')
+  await form.getByLabel('Template name').fill(name)
+  await form.getByLabel('Type').selectOption('PHOTO_SELECTION')
+  await form.getByLabel(/^Message/).fill('Hi {name}, your {event} album is almost ready! – {studio}')
+  // The photo timings are offered only for this type.
+  await expect(form.getByLabel('Timing').locator('option[value="AFTER_SUBMITTED"]')).toHaveCount(1)
+  await form.getByLabel('Timing').selectOption('AFTER_SUBMITTED')
+  await expect(form.getByText('0 = right away')).toBeVisible()
+  // A Customer template can't use a photo timing: it goes back to a booking one, and the option is gone.
+  await form.getByLabel('Type').selectOption('CUSTOMER')
+  await expect(form.getByLabel('Timing').locator('option[value="AFTER_SUBMITTED"]')).toHaveCount(0)
+  await form.getByLabel('Type').selectOption('PHOTO_SELECTION')
+  await form.getByLabel('Timing').selectOption('AFTER_SUBMITTED')
+  await form.getByLabel('Days').fill('21')
+  await form.locator('.dt-mode-card', { hasText: 'Made for every project' }).click()
+  await page.getByRole('button', { name: 'Save template' }).click()
+  const row = table.getByRole('row', { name: new RegExp(name) })
+  await expect(row).toContainText('21 days after the customer submits')
+  await expect(row.getByRole('button', { name: `${name}: Auto. Change` })).toBeVisible()
+  await row.getByRole('button', { name: `Delete template ${name}` }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(row).toHaveCount(0)
+})
+
 test('studio: defaults on the Templates tab; Edit makes a copy, Reset brings the default back', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'DEFAULT_TEMPLATES_ENABLED is off')

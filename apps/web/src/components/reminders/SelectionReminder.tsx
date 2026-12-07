@@ -25,7 +25,7 @@ export function SelectionReminderButton({ s, onOpen }: { s: SelectionDto; onOpen
   const done = selectionDone(s)
   if (done) {
     return (
-      <button type="button" className="pl-act rm-sel-act done" onClick={() => onOpen(s)} aria-label={`Selection done: reminder history for ${s.event.title}`} title="Selection done: reminders stopped">
+      <button type="button" className="pl-act rm-sel-act done" onClick={() => onOpen(s)} aria-label={`Selection done: reminder history for ${s.event.title}`} title="Selection done: send an editing update">
         <i className="bi bi-bell-slash" aria-hidden="true" />
         <span className="sr-only">Selection done</span>
       </button>
@@ -62,11 +62,12 @@ export function SelectionReminderModal({ selection, onClose }: { selection: Sele
         <ErrorState error={ctx.error} onRetry={() => ctx.refetch()} />
       ) : (
         <>
-          {d.selection.done ? (
+          {d.selection.done && (
             <p className="rm-banner info" role="status">
-              <i className="bi bi-check2-circle" aria-hidden="true" /> Selection done: {d.selection.customerName} has selected their photos, so pending reminders were stopped.
+              <i className="bi bi-check2-circle" aria-hidden="true" /> Selection done: {d.selection.customerName} has selected their photos, so the “select your photos” reminders were stopped. Send an update about the editing below.
             </p>
-          ) : !d.selection.sent ? (
+          )}
+          {!d.selection.sent ? (
             <p className="rm-banner warn" role="status">
               <i className="bi bi-send" aria-hidden="true" /> Send the photos first.
             </p>
@@ -78,6 +79,7 @@ export function SelectionReminderModal({ selection, onClose }: { selection: Sele
                 createUrl={`/photo-selection/${selection.id}/reminders`}
                 values={d.values}
                 askPhone={!d.selection.phone}
+                afterSubmit={d.selection.done}
                 onDone={() => setFormKey((k) => k + 1)}
               />
             </section>

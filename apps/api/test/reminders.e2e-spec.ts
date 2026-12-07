@@ -309,7 +309,9 @@ describe('Reminders', () => {
       expect(after.reminders.map((r: { status: string }) => r.status)).toEqual(['READY', 'CANCELLED', 'CANCELLED'])
       expect(after.reminders[1].error).toBe('Photos already selected')
       await A.agent.post(`/api/v1/reminders/${made[0].id}/send`).expect(409) // selected: not sent
-      await A.agent.post(`/api/v1/photo-selection/${sel.id}/reminders`).send({ body: body(), sendNow: true }).expect(409)
+      // After the submission an update about the editing can still be sent; it goes only while the selection stays submitted.
+      const update = (await A.agent.post(`/api/v1/photo-selection/${sel.id}/reminders`).send({ body: 'Hi {name}, your photos are being edited.', sendNow: true }).expect(201)).body
+      expect((await reminderRow(update[0].id)).vars).toEqual({ phase: 'after' })
     })
 
     it('studio default: off unless turned on; then one automatic reminder X days after sending', async () => {

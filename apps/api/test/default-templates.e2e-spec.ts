@@ -78,8 +78,12 @@ describe('Default reminder templates', () => {
       'CUSTOMER:Thank you:AUTO',
       'STAFF:Duty reminder:MANUAL',
       'PHOTO_SELECTION:Selection pending:MANUAL',
+      'PHOTO_SELECTION:Photos sent:AUTO',
+      'PHOTO_SELECTION:Gallery closing soon:AUTO',
+      'PHOTO_SELECTION:Selection received:AUTO',
+      'PHOTO_SELECTION:Editing update:AUTO',
     ])
-    expect((await adminList()).templates).toHaveLength(8)
+    expect((await adminList()).templates).toHaveLength(12)
   })
 
   describe('admin', () => {
@@ -267,4 +271,132 @@ describe('Default reminder templates', () => {
       expect(await names((await booking(30)).id)).toContain('Thank you')
     })
   })
+  describe('photo selection reminders', () => {
+    const MIN = 60_000
+    const newSelection = async (name: string, deadlineDays: number, phone = '98400 77777') => {
+      const client = (await A.agent.post('/api/v1/clients').send({ name, phone, city: 'Chennai' }).expect(201)).body
+      const event = (await A.agent.post('/api/v1/events').send({ clientId: client.id, title: 'Wedding', type: 'WEDDING', date: isoDaysFromToday(3), venue: 'Hall', city: 'Chennai' }).expect(201)).body
+      const sel = (await A.agent.post('/api/v1/selections').send({ eventId: event.id, quota: 5, deadline: isoDaysFromToday(deadlineDays) }).expect(201)).body as { id: string }
+      return sel
+    }
+    const autoRows = (selectionId: string) => prisma.reminder.findMany({ where: { selectionId, source: 'auto' }, include: { defaultTemplate: true }, orderBy: { createdAt: 'asc' } })
+    const autoNames = async (selectionId: string) => (await autoRows(selectionId)).map((r) => r.defaultTemplate?.name).sort()
+
+    it('timings: only Photo selection templates take them; Auto only with them', async () => {
+      const ok = form({ name: 'Edit done', type: 'PHOTO_SELECTION', timingType: 'AFTER_SUBMITTED', days: 14, sendingMode: 'AUTO' })
+      expect((await admin.post('/api/v1/admin/default-templates').send(ok).expect(201)).body).toMatchObject({ timingType: 'AFTER_SUBMITTED', days: 14, sendingMode: 'AUTO' })
+      // Not for a Customer template.
+      await admin.post('/api/v1/admin/default-templates').send(form({ name: 'Wrong', timingType: 'AFTER_SENT', days: 1 })).expect(400)
+      // A booking timing on a Photo selection template can't be Auto.
+      expect((await admin.post('/api/v1/admin/default-templates').send(form({ name: 'Booking based', type: 'PHOTO_SELECTION', timingType: 'BEFORE_EVENT', days: 2, sendingMode: 'AUTO' })).expect(201)).body.sendingMode).toBe('MANUAL')
+      const sel = await adminTpl('Selection pending')
+      await A.agent.put(`/api/v1/default-templates/${sel.id}/override`).send({ sendingMode: 'AUTO' }).expect(400)
+      await A.agent.put(`/api/v1/default-templates/${sel.id}/override`).send({ timingType: 'AFTER_SENT', days: 1, sendingMode: 'AUTO' }).expect(200)
+      await A.agent.delete(`/api/v1/default-templates/${sel.id}/override`).expect(200)
+      // A photo timing can't be put on a Staff template by a studio either.
+      await A.agent.put(`/api/v1/default-templates/${(await adminTpl('Duty reminder')).id}/override`).send({ timingType: 'AFTER_SENT' }).expect(400)
+      await admin.delete(`/api/v1/admin/default-templates/${(await adminTpl('Edit done')).id}`).expect(200)
+      await admin.delete(`/api/v1/admin/default-templates/${(await adminTpl('Booking based')).id}`).expect(200)
+    })
+
+    it('photos sent → a reminder right away; the closing one the day before; submitted → "received" now and the editing update later', async () => {
+      const day = isoDaysFromToday(10)
+      const sel = await newSelection('Meena', 10)
+      // Not sent yet: nothing.
+      await jobs.run()
+      expect(await autoNames(sel.id)).toEqual([])
+
+      await A.agent.post(`/api/v1/selections/${sel.id}/mark-shared`).expect(200)
+      await jobs.run()
+      expect(await autoNames(sel.id)).toEqual(['Photos sent'])
+      const sent = (await autoRows(sel.id))[0]
+      expect(sent).toMatchObject({ type: 'PHOTO_SELECTION', toName: 'Meena', status: 'SCHEDULED' })
+      expect(Math.abs(sent.sendAt.getTime() - Date.now())).toBeLessThan(2 * MIN)
+      expect(sent.vars).toBeNull()
+      // Never twice.
+      await jobs.run()
+      expect(await autoNames(sel.id)).toEqual(['Photos sent'])
+
+      // The day before the closing reminder is due (2 days before the gallery closes, 10 AM): it is made.
+      const before = new Date(`${day}T00:00:00+05:30`).getTime() - 2 * DAY + 10 * 3_600_000 - 6 * 3_600_000
+      await jobs.run(new Date(before))
+      expect(await autoNames(sel.id)).toEqual(['Gallery closing soon', 'Photos sent'])
+      const closing = (await autoRows(sel.id)).find((r) => r.defaultTemplate?.name === 'Gallery closing soon')!
+      expect(toIstParts(closing.sendAt)).toMatchObject({ date: isoDaysFromToday(8), time: '10:00' })
+
+      // The customer submits.
+      await prisma.selection.update({ where: { id: sel.id }, data: { status: 'SUBMITTED', submittedAt: new Date() } })
+      await jobs.run()
+      expect(await autoNames(sel.id)).toEqual(['Editing update', 'Gallery closing soon', 'Photos sent', 'Selection received'])
+      const rows = await autoRows(sel.id)
+      const received = rows.find((r) => r.defaultTemplate?.name === 'Selection received')!
+      const update = rows.find((r) => r.defaultTemplate?.name === 'Editing update')!
+      expect(received.vars).toEqual({ phase: 'after' })
+      expect(Math.abs(received.sendAt.getTime() - Date.now())).toBeLessThan(2 * MIN)
+      expect(toIstParts(update.sendAt)).toMatchObject({ date: isoDaysFromToday(7), time: '11:00' })
+
+      // Sending: "please select" ones are stopped, the editing ones go (Ready to send).
+      await prisma.reminder.update({ where: { id: closing.id }, data: { sendAt: new Date(Date.now() - MIN), nextAttemptAt: new Date(Date.now() - MIN) } })
+      await sender.run(new Date(Date.now() + 2 * MIN))
+      const after = Object.fromEntries((await autoRows(sel.id)).map((r) => [r.defaultTemplate?.name, r.status]))
+      expect(after['Gallery closing soon']).toBe('CANCELLED')
+      expect(after['Selection received']).toBe('READY')
+      expect(after['Editing update']).toBe('SCHEDULED')
+      // The studio sees them in the project's reminders, and can send an update by hand after the submission.
+      const ctx = (await A.agent.get(`/api/v1/photo-selection/${sel.id}/reminders`).expect(200)).body
+      expect(ctx.selection.done).toBe(true)
+      expect(ctx.reminders.some((r: { auto: boolean; message: string }) => r.auto && /received your photo selection/.test(r.message))).toBe(true)
+    })
+
+    it('an old project, a project without a number, a studio that turned a template off, and auto-sending Off get nothing', async () => {
+      const old = await newSelection('Old', 10)
+      await A.agent.post(`/api/v1/selections/${old.id}/mark-shared`).expect(200)
+      await prisma.selection.update({ where: { id: old.id }, data: { sharedAt: new Date(Date.now() - 5 * DAY) } })
+      await jobs.run()
+      // Shared before the templates existed: only the closing reminder could apply, and it is days away.
+      expect(await autoNames(old.id)).toEqual([])
+
+      const t = await adminTpl('Photos sent')
+      await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ active: false }).expect(200)
+      const off = await newSelection('Off', 10)
+      await A.agent.post(`/api/v1/selections/${off.id}/mark-shared`).expect(200)
+      await jobs.run()
+      expect(await autoNames(off.id)).toEqual([])
+      await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ active: null }).expect(200)
+
+      await admin.put('/api/v1/admin/default-templates/settings/auto-sending').send({ on: false }).expect(200)
+      const paused = await newSelection('Paused', 10)
+      await A.agent.post(`/api/v1/selections/${paused.id}/mark-shared`).expect(200)
+      await jobs.run()
+      expect(await autoNames(paused.id)).toEqual([])
+      await admin.put('/api/v1/admin/default-templates/settings/auto-sending').send({ on: true }).expect(200)
+    })
+
+    it('a studio can edit the message of a photo default; the reminder uses its copy', async () => {
+      const t = await adminTpl('Photos sent')
+      await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ message: 'Hi {name}, pick your photos: {gallery_link}' }).expect(200)
+      const sel = await newSelection('Copy', 10)
+      await A.agent.post(`/api/v1/selections/${sel.id}/mark-shared`).expect(200)
+      await jobs.run()
+      expect((await autoRows(sel.id))[0].body).toBe('Hi {name}, pick your photos: {gallery_link}')
+      await A.agent.delete(`/api/v1/default-templates/${t.id}/override`).expect(200)
+    })
+
+    it('a platform set up before these defaults gets them once; one the admin deletes does not come back', async () => {
+      const keys = ['SELECTION_PHOTOS_SENT', 'SELECTION_CLOSING', 'SELECTION_RECEIVED', 'SELECTION_EDITING_UPDATE']
+      await prisma.defaultTemplate.deleteMany({ where: { seedKey: { in: keys } } })
+      const row = await prisma.platformSetting.findUniqueOrThrow({ where: { key: 'default_templates' } })
+      const { seeded: _gone, ...older } = row.value as Record<string, unknown>
+      await prisma.platformSetting.update({ where: { key: 'default_templates' }, data: { value: older as never } })
+      const names = async () => (await adminList()).templates.filter((t) => t.type === 'PHOTO_SELECTION').map((t) => t.name)
+      expect(await names()).toEqual(expect.arrayContaining(['Photos sent', 'Gallery closing soon', 'Selection received', 'Editing update']))
+      await admin.delete(`/api/v1/admin/default-templates/${(await adminTpl('Editing update')).id}`).expect(200)
+      expect(await names()).not.toContain('Editing update')
+      // Turning auto-sending Off and On keeps the memory.
+      await admin.put('/api/v1/admin/default-templates/settings/auto-sending').send({ on: false }).expect(200)
+      await admin.put('/api/v1/admin/default-templates/settings/auto-sending').send({ on: true }).expect(200)
+      expect(await names()).not.toContain('Editing update')
+    })
+  })
+
 })
