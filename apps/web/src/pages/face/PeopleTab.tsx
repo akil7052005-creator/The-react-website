@@ -227,7 +227,7 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
       </button>
       <Card>
         <div className="fr-person-head">
-          <FaceCircle cover={check ? g.doubtfulCover : g.cover} selfieUrl={g.selfieUrl} />
+          <FaceCircle cover={check ? g.doubtfulCover : null} selfieUrl={g.selfieUrl} />
           <div>
             <h2>
               {faceGuestLabel(g)}
@@ -319,7 +319,8 @@ function Circles({ g, onPick }: { g: FacePeopleGuestDto; onPick: (id: string) =>
   return (
     <>
       <button type="button" className="fr-person" onClick={() => onPick(g.guestId)}>
-        <FaceCircle cover={g.cover} selfieUrl={g.selfieUrl} />
+        {/* A guest's own circle always shows the photo they registered with. */}
+        <FaceCircle cover={null} selfieUrl={g.selfieUrl} />
         <strong>{faceGuestLabel(g)}</strong>
         <span>{count(g.photos)}</span>
         {g.selfieUnclear ? <span className="fr-unclear">Their photo isn’t clear</span> : <GuestStatus s={g.status} />}

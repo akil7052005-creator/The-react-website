@@ -72,6 +72,9 @@ test('studio: only registered guests, numbered, with a "please check" circle for
   const grid = page.getByTestId('face-people')
   await expect(grid.getByRole('button')).toHaveText([/^1 · Kavin.*isn’t clear/, /^2 · Meena1 photo/, /^2 · Meena – please check1 photo/])
   await expect(page.getByRole('button', { name: 'Person 1' })).toHaveCount(0)
+  // A guest's own circle always shows the photo they registered with, even once photos of them are found.
+  const selfie = new RegExp(`/guests/${meena.guestId}/selfie`)
+  await expect(grid.locator('button.fr-person:not(.doubt)').nth(1).locator('img')).toHaveAttribute('src', selfie)
   await shot(page, 'guests')
 
   await grid.getByRole('button', { name: /please check/ }).click()
@@ -84,6 +87,7 @@ test('studio: only registered guests, numbered, with a "please check" circle for
   await page.getByRole('button', { name: 'Back to Meena’s photos' }).click()
   const mine = page.getByRole('region', { name: 'Photos of Meena' })
   await expect(mine.locator('.fr-photo')).toHaveCount(2)
+  await expect(page.locator('.fr-person-head .fr-face img')).toHaveAttribute('src', selfie)
   await expect(page.getByRole('button', { name: 'Add missed photos' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy originals to a folder' })).toBeVisible()
   await shot(page, 'guest')
