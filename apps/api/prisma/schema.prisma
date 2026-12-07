@@ -1803,7 +1803,7 @@ model DefaultTemplate {
   name        String
   nameKey     String   @map("name_key")
   message     String
-  /// BOOKING_DAY | BEFORE_EVENT | AFTER_EVENT
+  /// BOOKING_DAY | EVENT_DAY | BEFORE_EVENT | AFTER_EVENT
   timingType  String   @map("timing_type")
   days        Int      @default(0)
   /// "HH:MM", India time.

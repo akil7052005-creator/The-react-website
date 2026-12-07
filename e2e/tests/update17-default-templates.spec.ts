@@ -42,6 +42,9 @@ test('admin: Reminder templates below Subscriptions; add, switch to Auto, delete
   await form.getByRole('button', { name: 'Insert Customer name' }).click()
   await form.getByLabel(/^Message/).pressSequentially(', your album is ready!')
   await expect(form.getByTestId('dt-preview')).toHaveText('Priya, your album is ready!')
+  // "On event day" has no number of days.
+  await form.getByLabel('Timing').selectOption('EVENT_DAY')
+  await expect(form.getByLabel('Days')).toHaveCount(0)
   await form.getByLabel('Timing').selectOption('AFTER_EVENT')
   await form.getByLabel('Days').fill('30')
   await form.getByLabel('Hour').selectOption('11')

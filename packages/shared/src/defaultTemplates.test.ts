@@ -36,6 +36,7 @@ describe('effective template (admin default + studio override)', () => {
   })
   it('booking-day timing has no days', () => {
     expect(dtEffective(base, { ...none, timingType: 'BOOKING_DAY' }).days).toBe(0)
+    expect(dtEffective(base, { ...none, timingType: 'EVENT_DAY', days: 5 }).days).toBe(0)
   })
 })
 
@@ -73,8 +74,15 @@ describe('timing → date and time', () => {
     // No event chosen (staff): only the time.
     expect(dtFormSlot({ timingType: 'BEFORE_EVENT', days: 1, defaultTime: '18:00' }, { bookingDate: '2027-01-10', eventDate: null }, ist('2027-01-10', '09:00'))).toEqual({ date: '2027-01-10', time: '18:00', adjusted: false })
   })
+  it('event day: the event date itself at the default time (skipped once that time has passed)', () => {
+    const now = ist('2027-01-10', '09:00')
+    expect(parts(dtAutoSendAt({ timingType: 'EVENT_DAY', days: 0, defaultTime: '07:30' }, dates, now))).toEqual({ date: '2027-02-01', time: '07:30' })
+    expect(dtAutoSendAt({ timingType: 'EVENT_DAY', days: 0, defaultTime: '07:30' }, { bookingDate: '2027-02-01', eventDate: '2027-02-01' }, ist('2027-02-01', '09:00'))).toBeNull()
+    expect(dtFormSlot({ timingType: 'EVENT_DAY', days: 0, defaultTime: '07:30' }, dates, now)).toEqual({ date: '2027-02-01', time: '07:30', adjusted: false })
+  })
   it('labels', () => {
     expect(dtTimingLabel('BOOKING_DAY', 0)).toBe('On booking day')
+    expect(dtTimingLabel('EVENT_DAY', 0)).toBe('On event day')
     expect(dtTimingLabel('BEFORE_EVENT', 1)).toBe('1 day before event')
     expect(dtTimingLabel('AFTER_EVENT', 3)).toBe('3 days after event')
   })
@@ -104,5 +112,6 @@ describe('seed and validation', () => {
     expect(defaultTemplateSchema.safeParse({ ...ok, defaultTime: '09:07' }).success).toBe(false)
     expect(defaultTemplateSchema.safeParse({ ...ok, days: 366 }).success).toBe(false)
     expect(defaultTemplateSchema.parse({ ...ok, timingType: 'BOOKING_DAY', days: 9 }).days).toBe(0)
+    expect(defaultTemplateSchema.parse({ ...ok, timingType: 'EVENT_DAY', days: 9 }).days).toBe(0)
   })
 })

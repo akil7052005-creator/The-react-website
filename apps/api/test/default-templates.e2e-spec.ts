@@ -98,6 +98,12 @@ describe('Default reminder templates', () => {
       expect(audit?.summary).toMatch(/Album ready/)
     })
 
+    it('"On event day" can be saved and has no days', async () => {
+      const t = (await admin.post('/api/v1/admin/default-templates').send(form({ name: 'Event morning', timingType: 'EVENT_DAY', days: 9, defaultTime: '07:00' })).expect(201)).body
+      expect(t).toMatchObject({ timingType: 'EVENT_DAY', days: 0, defaultTime: '07:00' })
+      expect(await studioTpl('Event morning', B)).toMatchObject({ timingType: 'EVENT_DAY', days: 0 })
+    })
+
     it('editing the wording reaches studios without their own copy; studios with a copy keep theirs', async () => {
       const t = await adminTpl('Event tomorrow')
       await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ message: 'Hi {name}, see you tomorrow! – {studio}' }).expect(200)

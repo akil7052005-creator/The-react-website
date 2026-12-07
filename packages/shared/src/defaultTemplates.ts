@@ -1,5 +1,5 @@
 // Admin-managed default reminder templates (DEFAULT_TEMPLATES_ENABLED, off by default): templates every
-// studio gets, with a timing (booking day / days before or after the event) and a default time, and for
+// studio gets, with a timing (booking day / event day / days before or after the event) and a default time, and for
 // Customer templates an Auto / Manual sending mode. Studios can make their own copy, switch Auto/Manual,
 // turn one off for themselves, or reset to the admin's latest version. Times are India time ("HH:MM").
 
@@ -12,8 +12,10 @@ export const DT_TYPES = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', 'FACE_RECOGNITI
 export type DtType = (typeof DT_TYPES)[number]
 export const DT_TYPE_LABELS: Record<DtType, string> = { CUSTOMER: 'Customer', STAFF: 'Staff', PHOTO_SELECTION: 'Photo selection', FACE_RECOGNITION: 'Face recognition' }
 
-export const DT_TIMINGS = ['BOOKING_DAY', 'BEFORE_EVENT', 'AFTER_EVENT'] as const
+export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT'] as const
 export type DtTiming = (typeof DT_TIMINGS)[number]
+/** Only "days before / after the event" take a number of days. */
+export const dtHasDays = (timing: DtTiming) => timing === 'BEFORE_EVENT' || timing === 'AFTER_EVENT'
 export const DT_SENDING = ['AUTO', 'MANUAL'] as const
 export type DtSending = (typeof DT_SENDING)[number]
 
@@ -30,9 +32,10 @@ export const DT_PLACEHOLDERS: Record<DtType, readonly string[]> = {
 /** Auto works for Customer templates only (triggered by bookings); the others are always Manual. */
 export const dtCanAuto = (type: DtType) => type === 'CUSTOMER'
 
-/** "On booking day" / "7 days before event" / "1 day after event". */
+/** "On booking day" / "On event day" / "7 days before event" / "1 day after event". */
 export function dtTimingLabel(timing: DtTiming, days: number): string {
   if (timing === 'BOOKING_DAY') return 'On booking day'
+  if (timing === 'EVENT_DAY') return 'On event day'
   const d = `${days} day${days === 1 ? '' : 's'}`
   return timing === 'BEFORE_EVENT' ? `${d} before event` : `${d} after event`
 }
@@ -162,7 +165,7 @@ export function dtEffective(base: DtBase, o: DtOverride | null): DtEffective {
     type: base.type,
     message: o?.message ?? base.message,
     timingType,
-    days: timingType === 'BOOKING_DAY' ? 0 : (o?.days ?? base.days),
+    days: dtHasDays(timingType) ? (o?.days ?? base.days) : 0,
     defaultTime: o?.defaultTime ?? base.defaultTime,
     sendingMode,
     active: (base.active || edited) && (o?.active ?? true),
@@ -176,9 +179,10 @@ export function dtEffective(base: DtBase, o: DtOverride | null): DtEffective {
 const DAY_MS = 86_400_000
 const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 
-/** The day a template points at: the booking day, or N days before / after the event. */
+/** The day a template points at: the booking day, the event day, or N days before / after the event. */
 export function dtTargetDate(t: { timingType: DtTiming; days: number }, dates: { bookingDate: string; eventDate: string }): string {
   if (t.timingType === 'BOOKING_DAY') return dates.bookingDate
+  if (t.timingType === 'EVENT_DAY') return dates.eventDate
   return addDays(dates.eventDate, t.timingType === 'BEFORE_EVENT' ? -t.days : t.days)
 }
 
@@ -246,7 +250,7 @@ export const defaultTemplateSchema = z
     sendingMode: z.enum(DT_SENDING, { error: 'Choose Auto or Manual' }),
     active: z.boolean(),
   })
-  .transform((v) => ({ ...v, days: v.timingType === 'BOOKING_DAY' ? 0 : v.days, sendingMode: dtCanAuto(v.type) ? v.sendingMode : ('MANUAL' as const) }))
+  .transform((v) => ({ ...v, days: dtHasDays(v.timingType) ? v.days : 0, sendingMode: dtCanAuto(v.type) ? v.sendingMode : ('MANUAL' as const) }))
 export type DefaultTemplateInput = z.input<typeof defaultTemplateSchema>
 export type DefaultTemplateOutput = z.output<typeof defaultTemplateSchema>
 

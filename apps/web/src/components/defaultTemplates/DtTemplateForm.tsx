@@ -3,6 +3,7 @@ import {
   DT_PLACEHOLDERS,
   DT_TYPE_LABELS,
   dtCanAuto,
+  dtHasDays,
   dtPreview,
   PLACEHOLDER_LABELS,
   REMINDER_MESSAGE_MAX,
@@ -105,14 +106,14 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
     if (mode === 'admin' && !v.name.trim()) errs.name = 'Enter the template name'
     if (!v.message.trim()) errs.message = 'Enter the message'
     if (v.message.length > REMINDER_MESSAGE_MAX) errs.message = `At most ${REMINDER_MESSAGE_MAX} characters`
-    if (v.timingType !== 'BOOKING_DAY' && !(Number.isInteger(v.days) && v.days >= 0 && v.days <= DT_DAYS_MAX)) errs.days = `Enter 0 to ${DT_DAYS_MAX} days`
+    if (dtHasDays(v.timingType) && !(Number.isInteger(v.days) && v.days >= 0 && v.days <= DT_DAYS_MAX)) errs.days = `Enter 0 to ${DT_DAYS_MAX} days`
     if (!v.defaultTime) errs.defaultTime = 'Choose the hour, minute and AM or PM'
     else if (Number(v.defaultTime.slice(3)) % 5 !== 0) errs.defaultTime = 'Choose minutes in 5-minute steps'
     setErrors(errs)
     if (Object.keys(errs).length) return
     setBusy(true)
     try {
-      await onSave({ ...v, days: v.timingType === 'BOOKING_DAY' ? 0 : v.days, sendingMode: canAuto ? v.sendingMode : 'MANUAL' })
+      await onSave({ ...v, days: dtHasDays(v.timingType) ? v.days : 0, sendingMode: canAuto ? v.sendingMode : 'MANUAL' })
       onClose()
     } catch (err) {
       if (isApiError(err) && err.fields) setErrors(err.fields)
@@ -166,11 +167,12 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
           <FieldShell label="Timing" htmlFor={f('timing')} required error={errors.timingType}>
             <select id={f('timing')} value={v.timingType} onChange={(e) => set('timingType', e.target.value as DtTiming)}>
               <option value="BOOKING_DAY">On booking day</option>
+              <option value="EVENT_DAY">On event day</option>
               <option value="BEFORE_EVENT">Days before event</option>
               <option value="AFTER_EVENT">Days after event</option>
             </select>
           </FieldShell>
-          {v.timingType !== 'BOOKING_DAY' && (
+          {dtHasDays(v.timingType) && (
             <FieldShell label="Days" htmlFor={f('days')} required error={errors.days}>
               <input id={f('days')} type="number" inputMode="numeric" min={0} max={DT_DAYS_MAX} value={Number.isNaN(v.days) ? '' : v.days} onChange={(e) => set('days', e.target.value === '' ? Number.NaN : Number(e.target.value))} />
             </FieldShell>
