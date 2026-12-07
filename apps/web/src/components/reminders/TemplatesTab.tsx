@@ -95,7 +95,8 @@ export function TemplatesTab({ audiences }: { audiences: ReminderAudience[] }) {
   const confirm = useConfirm()
   const [editing, setEditing] = useState<ReminderTemplateDto | 'new' | null>(null)
   // Default templates on: an unedited seeded copy shows as the Wedmanage default instead.
-  const linked = new Set(useStudioDefaults().data?.linkedTemplateIds ?? [])
+  const defaults = useStudioDefaults()
+  const linked = new Set(defaults.data?.linkedTemplateIds ?? [])
   const rows = (all.data ?? []).filter((t) => audiences.includes(t.audience) && !linked.has(t.id))
 
   const remove = (t: ReminderTemplateDto) =>
@@ -118,7 +119,9 @@ export function TemplatesTab({ audiences }: { audiences: ReminderAudience[] }) {
 
   return (
     <>
-      <StudioDefaults audiences={audiences} />
+      <StudioDefaults audiences={audiences.filter((a) => a !== 'PHOTO_SELECTION')} />
+      {audiences.includes('PHOTO_SELECTION') && <StudioDefaults audiences={['PHOTO_SELECTION']} photo />}
+      {defaults.live && <h3 className="dt-studio-title">Your templates</h3>}
       <div className="rm-tab-head">
         <p className="muted">Write a message once and reuse it. Tap a value like {'{name}'} to add it; it is filled in for each person.</p>
         <button className="btn btn-primary" onClick={() => setEditing('new')}>

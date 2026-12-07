@@ -13,8 +13,9 @@ import { DtTemplateForm } from './DtTemplateForm'
  * The Templates tab's "Wedmanage defaults" (DEFAULT_TEMPLATES_ENABLED): ready-made templates with the
  * studio's own changes. Edit makes the studio's copy; Auto/Manual and On/Off are its own; Reset to
  * default goes back to Wedmanage's latest version. Defaults can't be deleted, only turned off.
+ * `photo`: the Photo selection reminders, shown as their own section.
  */
-export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] }) {
+export function StudioDefaults({ audiences, photo = false }: { audiences: ReminderAudience[]; photo?: boolean }) {
   const q = useStudioDefaults()
   const qc = useQueryClient()
   const confirm = useConfirm()
@@ -38,8 +39,8 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
       title: `Make “${t.name}” ${next === 'AUTO' ? 'Auto' : 'Manual'} for your studio?`,
       message:
         next === 'AUTO'
-          ? 'Each new booking gets this reminder automatically at its time. You can still edit or delete it before it goes.'
-          : 'New bookings won’t get it automatically; pick it yourself in Add reminder. Reminders already made stay.',
+          ? `${t.type === 'PHOTO_SELECTION' ? 'Each project' : 'Each new booking'} gets this reminder automatically at its time. You can still edit or delete it before it goes.`
+          : `${t.type === 'PHOTO_SELECTION' ? 'Projects' : 'New bookings'} won’t get it automatically; pick it yourself in ${t.type === 'PHOTO_SELECTION' ? 'the project’s Reminder' : 'Add reminder'}. Reminders already made stay.`,
       confirmLabel: next === 'AUTO' ? 'Make Auto' : 'Make Manual',
       onConfirm: () => change(t, { sendingMode: next }, `“${t.name}” is now ${next === 'AUTO' ? 'Auto' : 'Manual'}`),
     })
@@ -65,8 +66,13 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
 
   if (!q.live) return null
   return (
-    <section className="dt-studio" aria-label="Wedmanage default templates">
-      <h3 className="dt-studio-title">Wedmanage defaults</h3>
+    <section className="dt-studio" aria-label={photo ? 'Photo selection reminders' : 'Wedmanage default templates'}>
+      <h3 className="dt-studio-title">{photo ? 'Photo selection reminders' : 'Wedmanage defaults'}</h3>
+      {photo && (
+        <p className="muted rm-note">
+          Sent to your customers about their photo selection: when you send the photos, before the gallery closes, and after they submit (editing updates). Change the message, timing, days or time for your studio.
+        </p>
+      )}
       {q.isPending ? (
         <TableSkeleton rows={4} cols={7} />
       ) : q.isError ? (
@@ -75,7 +81,7 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
         <p className="muted">No default templates here.</p>
       ) : (
         <div className="table-wrap">
-          <table className="table rm-table" data-testid="dt-studio-table">
+          <table className="table rm-table" data-testid={photo ? 'dt-studio-selection-table' : 'dt-studio-table'}>
             <thead>
               <tr>
                 <th>Template name</th>
@@ -104,7 +110,7 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
                         {t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}
                       </button>
                     ) : (
-                      <span className="pill pill-neutral dt-pill-off" title="Auto coming later">
+                      <span className="pill pill-neutral dt-pill-off" title={t.type === 'PHOTO_SELECTION' ? 'Auto needs a photo timing: after photos are sent, before the gallery closes, or after the customer submits' : 'Auto coming later'}>
                         Manual
                       </span>
                     )}
@@ -132,7 +138,7 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
           </table>
         </div>
       )}
-      {q.data && !q.data.autoSendingOn && <p className="muted rm-note">Automatic sending is paused by Wedmanage for now. Manual reminders work as usual.</p>}
+      {q.data && !q.data.autoSendingOn && !photo && <p className="muted rm-note">Automatic sending is paused by Wedmanage for now. Manual reminders work as usual.</p>}
       {editing && (
         <DtTemplateForm
           mode="studio"
@@ -142,7 +148,6 @@ export function StudioDefaults({ audiences }: { audiences: ReminderAudience[] })
           onSave={(v) => change(editing, { message: v.message, timingType: v.timingType, days: v.days, defaultTime: v.defaultTime }, 'Your copy is saved')}
         />
       )}
-      <h3 className="dt-studio-title">Your templates</h3>
     </section>
   )
 }

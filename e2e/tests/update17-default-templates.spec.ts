@@ -112,6 +112,13 @@ test('studio: defaults on the Templates tab; Edit makes a copy, Reset brings the
   const pay = table.getByRole('row', { name: /Payment due/ })
   await expect(pay).toContainText('Wedmanage default')
   await expect(pay).toContainText('7 days before event')
+  // The photo selection reminders are their own section, not mixed into the customer ones.
+  await expect(page.getByRole('heading', { name: 'Photo selection reminders' })).toBeVisible()
+  const photo = page.getByTestId('dt-studio-selection-table')
+  await expect(photo.getByRole('row', { name: /Photos sent/ })).toContainText('When photos are sent')
+  await expect(photo.getByRole('row', { name: /Editing update/ })).toContainText('7 days after the customer submits')
+  await expect(photo.getByRole('row', { name: /Payment due/ })).toHaveCount(0)
+  await expect(table.getByRole('row', { name: /Photos sent/ })).toHaveCount(0)
   // The unedited seeded copy isn't listed twice.
   await expect(page.getByTestId('templates-table').getByRole('row', { name: /Payment due/ })).toHaveCount(0)
 
