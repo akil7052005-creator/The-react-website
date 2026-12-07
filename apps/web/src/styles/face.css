@@ -126,7 +126,8 @@
 .fr-when,
 .fr-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  /* Side by side when there is room (the time picker needs about 270px), one above the other when not. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 10px;
   align-items: start;
 }
@@ -172,7 +173,10 @@
   position: sticky;
   top: 88px;
   display: grid;
+  /* One column that can be narrower than its contents, so nothing spills out of the box. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -200,7 +204,10 @@
 .fr-qr {
   display: grid;
   place-items: center;
+  box-sizing: border-box;
+  width: 100%;
   padding: 12px;
+  border: 1px solid var(--border);
   border-radius: 12px;
   background: #fff;
 }
@@ -210,6 +217,7 @@
   height: auto;
 }
 .fr-url {
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   color: var(--text-2);
@@ -219,13 +227,19 @@
 }
 .fr-qr-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .fr-qr-actions .btn {
   justify-content: center;
+  gap: 6px;
+  height: auto;
   min-height: 44px;
+  padding: 8px 6px;
   font-size: 0.85rem;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
 }
 .fr-qr-actions .btn:first-child {
   grid-column: 1 / -1;
@@ -1053,4 +1067,131 @@ button.fr-photo:disabled {
 }
 .fr-unclear {
   color: #b45309;
+}
+
+/* ---------------------------------------------------------------- a photo shown large */
+
+.fr-photo-grid.whole .fr-photo img {
+  cursor: zoom-in;
+}
+.fr-photo-zoom {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(42, 30, 34, 0.75);
+  color: #fff;
+  cursor: pointer;
+}
+.fr-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: rgba(20, 4, 12, 0.95);
+  color: #fff;
+}
+.fr-zoom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.fr-zoom-count {
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+.fr-zoom-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fr-zoom-level {
+  min-width: 3.4em;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.fr-zoom-btn {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.fr-zoom-btn.text {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.fr-zoom-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+}
+.fr-zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.fr-zoom-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+.fr-zoom-stage.zoomed {
+  cursor: grab;
+}
+.fr-zoom-stage.zoomed:active {
+  cursor: grabbing;
+}
+.fr-zoom-img {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transform-origin: center;
+  user-select: none;
+  -webkit-user-drag: none;
+  will-change: transform;
+}
+.fr-zoom-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 1.2rem;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.fr-zoom-nav:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+.fr-zoom-nav.prev {
+  left: 12px;
+}
+.fr-zoom-nav.next {
+  right: 12px;
 }

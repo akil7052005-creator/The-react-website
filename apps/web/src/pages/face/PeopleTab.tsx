@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { loadFaceEngine, fetchPicture } from '../../components/face/engine'
 import { faceKeys, useFaceActions } from '../../components/face/faceApi'
+import { PhotoZoom } from '../../components/face/PhotoZoom'
 import { copyGuestOriginals, findOriginals } from '../../components/face/originals'
 import { createRun, lookAgain, peopleBase, readNewSelfies, readPhoto } from '../../components/face/reading'
 import { allowSaving, canCopyLocally, PermissionNeeded, pickOriginalsFolder, type DirEntryHandle, type FileEntryHandle } from '../../components/selection/localCopy'
@@ -187,6 +188,8 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
   const q = useQuery({ queryKey: key, queryFn: () => api.get<FaceGuestPhotosDto>(base) })
   const { reviewed, send } = useFaceActions(event.projectId)
   const originals = useCopyOriginals(event.projectId)
+  /** The photo being looked at closely (its place in the photos shown). */
+  const [zoom, setZoom] = useState<number | null>(null)
   const change = useMutation({
     mutationFn: (fn: () => Promise<FaceGuestPhotosDto>) => fn(),
     onSuccess: (d) => {
@@ -288,9 +291,12 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
           <p className="muted">{check ? 'Nothing left to check.' : 'No sure photos yet.'}</p>
         ) : (
           <div className="fr-photo-grid whole">
-            {shown.map((ph) => (
+            {shown.map((ph, i) => (
               <figure key={ph.photoId} className="fr-photo">
-                <img src={fileUrl(ph.thumbUrl)} alt="" loading="lazy" />
+                <img src={fileUrl(ph.thumbUrl)} alt="" loading="lazy" title="Double-click to see it larger" onDoubleClick={() => setZoom(i)} />
+                <button type="button" className="fr-photo-zoom" title="See it larger" aria-label="View larger" onClick={() => setZoom(i)}>
+                  <i className="bi bi-zoom-in" aria-hidden="true" />
+                </button>
                 {check ? (
                   <figcaption className="fr-ask">
                     <button type="button" className="btn btn-primary btn-sm" disabled={change.isPending} onClick={() => change.mutate(() => api.post(`${base}/confirm`, { photoIds: [ph.photoId] }))}>
@@ -310,6 +316,16 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
           </div>
         )}
       </section>
+      {zoom !== null && shown[zoom] && (
+        <PhotoZoom
+          key={shown[zoom].photoId}
+          photos={shown.map((p) => ({ url: p.url || p.thumbUrl, thumbUrl: p.thumbUrl }))}
+          index={zoom}
+          label={`${g.name}: photo ${zoom + 1} of ${shown.length}`}
+          onIndex={setZoom}
+          onClose={() => setZoom(null)}
+        />
+      )}
     </div>
   )
 }

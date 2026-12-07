@@ -114,6 +114,9 @@ describe('Face Recognition: People page', () => {
       [1, true],
       [3, false],
     ])
+    // Each photo also comes with its larger stored copy, to look at closely.
+    const shown = (await A.agent.get(fr(`/people/${ids.Priya}`)).expect(200)).body.photos
+    expect(shown.every((p: { url: string }) => p.url.startsWith('/api/v1/files/'))).toBe(true)
     expect(await people()).toMatchObject({ scanned: 4, pending: [] })
     expect(await prisma.faceMatch.count()).toBe(4)
     expect(await Promise.all([prisma.facePerson.count(), prisma.facePersonFace.count()])).toEqual([0, 0])

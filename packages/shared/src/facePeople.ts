@@ -174,7 +174,8 @@ export interface FacePeopleDto {
 
 export interface FaceGuestPhotosDto {
   guest: FacePeopleGuestDto
-  photos: { photoId: string; thumbUrl: string; doubtful: boolean }[]
+  /** `url`: the stored copy, larger than the thumbnail, for looking at the photo closely. */
+  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean }[]
 }
 
 /** Each guest's sure photos, to copy their originals into a folder per guest. */

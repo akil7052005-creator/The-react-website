@@ -292,7 +292,13 @@ export class FacePeopleService {
   async detail(studioId: string, projectId: string, guestId: string): Promise<FaceGuestPhotosDto> {
     const e = await this.event(studioId, projectId)
     const row = await this.guestRow(e, guestId)
-    return { guest: row.dto, photos: row.mine.map((m) => ({ photoId: m.photoId, thumbUrl: thumbOf(row.photo(m.photoId)), doubtful: m.doubtful })) }
+    return {
+      guest: row.dto,
+      photos: row.mine.map((m) => {
+        const p = row.photo(m.photoId)
+        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful }
+      }),
+    }
   }
 
   /** "Yes, this is them": doubtful photos become theirs. */

@@ -91,6 +91,23 @@ test('studio: only registered guests, numbered, with a "please check" circle for
   await expect(page.getByRole('button', { name: 'Add missed photos' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy originals to a folder' })).toBeVisible()
   await shot(page, 'guest')
+  // A double click opens the photo large, with zoom; the arrows go to the other photo; Esc closes it.
+  await mine.locator('.fr-photo img').first().dblclick()
+  const viewer = page.getByRole('dialog', { name: 'Meena: photo 1 of 2' })
+  await expect(viewer).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Zoom out' })).toBeDisabled()
+  await viewer.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(viewer.getByText('150%')).toBeVisible()
+  await viewer.locator('.fr-zoom-img').last().dblclick()
+  await expect(viewer.getByText('100%')).toBeVisible()
+  await viewer.locator('.fr-zoom-img').last().dblclick()
+  await expect(viewer.getByText('250%')).toBeVisible()
+  await shot(page, 'zoom')
+  await viewer.getByRole('button', { name: 'Next photo' }).click()
+  await expect(page.getByRole('dialog', { name: 'Meena: photo 2 of 2' })).toBeVisible()
+  await expect(page.getByText('100%')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await mine.getByRole('button', { name: 'Remove this photo (not this person)' }).first().click()
   await expect(mine.locator('.fr-photo')).toHaveCount(1)
   const download = page.waitForEvent('download')
@@ -267,4 +284,24 @@ test('studio: guests are found in the originals while a folder uploads', async (
     console.log(`  after looking again, ${g.name}: ${g.photos} sure (was ${after[i].photos}), ${g.doubtful} to check`)
   }
   await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read')
+})
+
+test('studio: QR & Setup keeps everything inside its box at common screen widths', async ({ page }) => {
+  await login(page)
+  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED, FACE_PEOPLE_ENABLED and the demo studio on VIP')
+  const p = await setup(page, 'Qr')
+  for (const width of [1366, 1147, 1000, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(`/face-recognition/${p.id}?tab=setup`)
+    await expect(page.getByAltText('Registration QR code')).toBeVisible()
+    const spill = await page.evaluate(() =>
+      ['.fr-qr-side', '.fr-window'].flatMap((sel) => {
+        const root = document.querySelector(sel)!
+        const edge = root.getBoundingClientRect().right
+        return [...root.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > edge + 1).map((el) => `${sel} › ${el.tagName.toLowerCase()}.${String(el.className)}`)
+      }),
+    )
+    expect(spill, `at ${width}px`).toEqual([])
+  }
+  await shot(page, 'qr-setup')
 })
