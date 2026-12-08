@@ -114,15 +114,18 @@ test('studio: defaults on the Templates tab; Edit makes a copy, Reset brings the
   const pay = table.getByRole('row', { name: /Payment due/ })
   await expect(pay).toContainText('Wedmanage default')
   await expect(pay).toContainText('7 days before event')
-  // The photo selection reminders are their own section, not mixed into the customer ones.
-  await expect(page.getByRole('heading', { name: 'Photo selection reminders' })).toBeVisible()
+  // The photo selection reminders are on the Photo Selection tab, not mixed into the customer ones.
+  await expect(table.getByRole('row', { name: /Photos sent/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Photo selection reminders', exact: true })).toHaveCount(0)
+  // The unedited seeded copy isn't listed twice.
+  await expect(page.getByTestId('templates-table').getByRole('row', { name: /Payment due/ })).toHaveCount(0)
+  await page.goto('/reminders/photo-selection?tab=templates')
+  await expect(page.getByRole('heading', { name: 'Photo selection reminders', exact: true })).toBeVisible()
   const photo = page.getByTestId('dt-studio-selection-table')
   await expect(photo.getByRole('row', { name: /Photos sent/ })).toContainText('Before selection: when photos are sent')
   await expect(photo.getByRole('row', { name: /Editing update/ })).toContainText('After submission: 7 days later')
   await expect(photo.getByRole('row', { name: /Payment due/ })).toHaveCount(0)
-  await expect(table.getByRole('row', { name: /Photos sent/ })).toHaveCount(0)
-  // The unedited seeded copy isn't listed twice.
-  await expect(page.getByTestId('templates-table').getByRole('row', { name: /Payment due/ })).toHaveCount(0)
+  await page.goto('/reminders/customers?tab=templates')
 
   await pay.getByRole('button', { name: 'Edit template Payment due' }).click()
   const form = page.getByTestId('dt-form')

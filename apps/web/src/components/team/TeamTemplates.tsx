@@ -152,7 +152,7 @@ function TemplateTable({ rows, onEdit, onReset }: { rows: (TeamTemplateDto & { e
   )
 }
 
-/** Customer reminders → Templates: the three team messages (the studio's own wording, or the default). */
+/** Reminders → Team → Templates: the three team messages (the studio's own wording, or the default). */
 export function TeamTemplates() {
   const live = useTeamLive()
   const q = useTeamTemplates()

@@ -1,4 +1,4 @@
-import { dtAutoOk, dtTimeLabel, dtTimingLabel, DT_TYPE_LABELS, type DefaultTemplateDto, type DtType } from '@weddyzone/shared'
+import { DT_TEAM_TIMING, dtAutoOk, dtHasTime, dtTab, dtTimeLabel, dtTimingLabel, DT_TYPE_LABELS, type DefaultTemplateDto, type DtType } from '@weddyzone/shared'
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -13,7 +13,7 @@ import { api } from '../../lib/api'
 import { toastError } from '../../lib/query'
 
 const short = (s: string) => (s.length > 45 ? `${s.slice(0, 45)}…` : s)
-const blank = (type: DtType): DtFormValues => ({ name: '', type, message: '', timingType: 'BEFORE_EVENT', days: 1, defaultTime: '10:00', sendingMode: 'MANUAL', active: true })
+const blank = (type: DtType): DtFormValues => ({ name: '', type, message: '', timingType: type === 'TEAM' ? DT_TEAM_TIMING : 'BEFORE_EVENT', days: type === 'TEAM' ? 0 : 1, defaultTime: '10:00', sendingMode: 'MANUAL', active: true })
 const payload = (t: DefaultTemplateDto, over: Partial<DtFormValues> = {}) => ({
   name: t.name,
   type: t.type,
@@ -32,13 +32,15 @@ export default function AdminReminderTemplates() {
   const refresh = useRefreshAdminDefaults()
   const confirm = useConfirm()
   const faceLive = useFaceLive()
-  const types: DtType[] = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', ...(faceLive ? (['FACE_RECOGNITION'] as const) : [])]
   const teamLive = useTeamLive()
-  const [tab, setTab] = useState<DtType | 'TEAM'>('CUSTOMER')
+  const types: DtType[] = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', ...(faceLive ? (['FACE_RECOGNITION'] as const) : []), ...(teamLive ? (['TEAM'] as const) : [])]
+  // TEAM_SPOT: the team messages' wording (on the spot), apart from the Team templates.
+  const [tab, setTab] = useState<DtType | 'TEAM_SPOT'>('CUSTOMER')
   const [form, setForm] = useState<DefaultTemplateDto | 'new' | null>(null)
   if (!q.live) return <Navigate to="/admin" replace />
 
-  const rows = (q.data?.templates ?? []).filter((t) => t.type === tab)
+  // Listed by tab, as studios see them ("After delivery" under Customer).
+  const rows = (q.data?.templates ?? []).filter((t) => dtTab(t.type, t.timingType) === tab)
   const autoOn = q.data?.autoSendingOn ?? true
 
   const save = async (t: DefaultTemplateDto, over: Partial<DtFormValues>, done: string) => {
@@ -137,14 +139,14 @@ export default function AdminReminderTemplates() {
               </button>
             ))}
             {teamLive && (
-              <button role="tab" aria-selected={tab === 'TEAM'} className={tab === 'TEAM' ? 'on' : ''} onClick={() => setTab('TEAM')}>
+              <button role="tab" aria-selected={tab === 'TEAM_SPOT'} className={tab === 'TEAM_SPOT' ? 'on' : ''} onClick={() => setTab('TEAM_SPOT')}>
                 Team (on the spot)
               </button>
             )}
           </div>
         }
       >
-        {tab === 'TEAM' ? (
+        {tab === 'TEAM_SPOT' ? (
           <AdminTeamTemplates />
         ) : q.isPending ? (
           <TableSkeleton rows={6} cols={8} />
@@ -178,7 +180,7 @@ export default function AdminReminderTemplates() {
                       {short(t.message)}
                     </td>
                     <td className="rm-nowrap">{dtTimingLabel(t.timingType, t.days)}</td>
-                    <td className="rm-nowrap">{dtTimeLabel(t.defaultTime)}</td>
+                    <td className="rm-nowrap">{dtHasTime(t.timingType) ? dtTimeLabel(t.defaultTime) : '—'}</td>
                     <td>
                       {dtAutoOk(t.type, t.timingType) ? (
                         <button type="button" className={`pill dt-pill ${t.sendingMode === 'AUTO' ? 'pill-success' : 'pill-neutral'}`} onClick={() => void switchMode(t)} aria-label={`${t.name}: ${t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}. Change`}>
@@ -212,7 +214,7 @@ export default function AdminReminderTemplates() {
         <DtTemplateForm
           mode="admin"
           title={form === 'new' ? 'Add template' : 'Edit template'}
-          initial={form === 'new' ? blank(tab === 'TEAM' ? 'CUSTOMER' : tab) : { ...payload(form) }}
+          initial={form === 'new' ? blank(tab === 'TEAM_SPOT' ? 'CUSTOMER' : tab) : { ...payload(form) }}
           lockType={form !== 'new'}
           types={types}
           onClose={() => setForm(null)}
@@ -221,7 +223,7 @@ export default function AdminReminderTemplates() {
             else await api.put(`/admin/default-templates/${form.id}`, v)
             await refresh()
             toast.success(form === 'new' ? `Template “${v.name}” added` : 'Template saved')
-            setTab(v.type)
+            setTab(dtTab(v.type, v.timingType))
           }}
         />
       )}

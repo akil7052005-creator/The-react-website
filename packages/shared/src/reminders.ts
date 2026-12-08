@@ -35,6 +35,11 @@ export const PLACEHOLDER_LABELS: Record<string, string> = {
   code: 'Code',
   photo_count: 'Photo count',
   gallery_expiry: 'Gallery expiry',
+  // Team templates.
+  phone: 'Customer phone',
+  member_name: 'Team member name',
+  captain_name: 'Captain name',
+  captain_phone: 'Captain phone',
 }
 
 /** Template approval. READY: the provider doesn't need approval (sent as written). */

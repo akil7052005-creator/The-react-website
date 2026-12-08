@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DT_PLACEHOLDERS,
   DT_SEED,
   DT_SEED_FIRST_KEYS,
   defaultTemplateSchema,
@@ -9,11 +10,17 @@ import {
   dtBookingDaySlot,
   dtEffective,
   dtFormSlot,
+  dtHasDays,
+  dtHasTime,
+  dtPreview,
   dtSelectionSendAt,
+  dtTab,
   dtTimeLabel,
   dtTimingLabel,
+  dtTimingOk,
   isUneditedStudioSeed,
   type DtBase,
+  type DtTiming,
 } from './defaultTemplates'
 import { DEFAULT_REMINDER_TEMPLATES, toIstParts } from './reminders'
 
@@ -148,11 +155,64 @@ describe('photo selection timings', () => {
     expect(defaultTemplateSchema.safeParse({ ...ok, type: 'CUSTOMER' }).success).toBe(false)
     expect(defaultTemplateSchema.parse({ ...ok, timingType: 'BOOKING_DAY' }).sendingMode).toBe('MANUAL')
   })
-  it('the new defaults are all Auto Photo selection ones; the first eight are unchanged', () => {
+  it('the new defaults are Auto Photo selection ones and the Manual Team one; the first eight are unchanged', () => {
     expect(DT_SEED_FIRST_KEYS).toHaveLength(8)
     const added = DT_SEED.filter((s) => !DT_SEED_FIRST_KEYS.includes(s.seedKey))
-    expect(added.map((s) => `${s.name}|${s.timingType}|${s.days}`)).toEqual(['Photos sent|AFTER_SENT|0', 'Gallery closing soon|BEFORE_DEADLINE|2', 'Selection received|AFTER_SUBMITTED|0', 'Editing update|AFTER_SUBMITTED|7'])
-    expect(added.every((s) => s.type === 'PHOTO_SELECTION' && s.sendingMode === 'AUTO')).toBe(true)
+    expect(added.map((s) => `${s.name}|${s.timingType}|${s.days}`)).toEqual([
+      'Photos sent|AFTER_SENT|0',
+      'Gallery closing soon|BEFORE_DEADLINE|2',
+      'Selection received|AFTER_SUBMITTED|0',
+      'Editing update|AFTER_SUBMITTED|7',
+      'Team assigned|ON_TEAM_ASSIGNED|0',
+    ])
+    expect(added.filter((s) => s.type !== 'TEAM').every((s) => s.type === 'PHOTO_SELECTION' && s.sendingMode === 'AUTO')).toBe(true)
+    expect(added.find((s) => s.type === 'TEAM')).toMatchObject({ seedKey: 'TEAM_ASSIGNED', sendingMode: 'MANUAL' })
+  })
+})
+
+describe('tabs by audience and Team templates', () => {
+  const t = (timingType: DtTiming, days = 0) => ({ timingType, days, defaultTime: '10:00' })
+  it('"After delivery" is listed under Customer; every other template under its own type', () => {
+    expect(dtTab('PHOTO_SELECTION', 'AFTER_DELIVERED')).toBe('CUSTOMER')
+    for (const timing of ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED', 'BOOKING_DAY'] as const) expect(dtTab('PHOTO_SELECTION', timing)).toBe('PHOTO_SELECTION')
+    expect(dtTab('CUSTOMER', 'BEFORE_EVENT')).toBe('CUSTOMER')
+    expect(dtTab('STAFF', 'BEFORE_EVENT')).toBe('STAFF')
+    expect(dtTab('TEAM', 'ON_TEAM_ASSIGNED')).toBe('TEAM')
+    // Still a Photo selection template: Auto as before.
+    expect(dtAutoOk('PHOTO_SELECTION', 'AFTER_DELIVERED')).toBe(true)
+  })
+  it('Team templates go when the team is assigned (only); that timing is for Team templates only', () => {
+    expect(dtTimingOk('TEAM', 'ON_TEAM_ASSIGNED')).toBe(true)
+    expect(dtTimingOk('TEAM', 'BEFORE_EVENT')).toBe(false)
+    expect(dtTimingOk('TEAM', 'AFTER_SENT')).toBe(false)
+    expect(dtTimingOk('CUSTOMER', 'ON_TEAM_ASSIGNED')).toBe(false)
+    expect(dtTimingOk('PHOTO_SELECTION', 'ON_TEAM_ASSIGNED')).toBe(false)
+    expect(dtTimingOk('CUSTOMER', 'BEFORE_EVENT')).toBe(true)
+    expect(dtTimingOk('CUSTOMER', 'AFTER_SENT')).toBe(false)
+    expect(dtAutoOk('TEAM', 'ON_TEAM_ASSIGNED')).toBe(true)
+    expect(dtAutoOk('CUSTOMER', 'ON_TEAM_ASSIGNED')).toBe(false)
+    expect(dtTimingLabel('ON_TEAM_ASSIGNED', 0)).toBe('When the team is assigned')
+    expect(dtHasDays('ON_TEAM_ASSIGNED')).toBe(false)
+    expect(dtHasTime('ON_TEAM_ASSIGNED')).toBe(false)
+    expect(dtHasTime('BEFORE_EVENT')).toBe(true)
+  })
+  it('the booking and event timers never schedule a Team template', () => {
+    const now = ist('2027-01-10', '09:00')
+    expect(dtAutoSendAt(t('ON_TEAM_ASSIGNED'), { bookingDate: '2027-01-10', eventDate: '2027-02-01' }, now)).toBeNull()
+    expect(dtFormSlot(t('ON_TEAM_ASSIGNED'), { bookingDate: '2027-01-10', eventDate: '2027-02-01' }, now)).toEqual({ date: '2027-01-10', time: '10:00', adjusted: false })
+  })
+  it('validates a Team template: the team timing, Auto or Manual, no days', () => {
+    const ok = { name: 'Team assigned', type: 'TEAM', message: 'Hi {member_name}', timingType: 'ON_TEAM_ASSIGNED', days: 4, defaultTime: '10:00', sendingMode: 'AUTO', active: true }
+    expect(defaultTemplateSchema.parse(ok)).toMatchObject({ days: 0, sendingMode: 'AUTO' })
+    expect(defaultTemplateSchema.safeParse({ ...ok, timingType: 'BEFORE_EVENT' }).error?.issues[0].message).toBe('Team templates are sent when the team is assigned')
+    expect(defaultTemplateSchema.safeParse({ ...ok, type: 'CUSTOMER' }).error?.issues[0].message).toBe('This timing is for Team templates')
+    expect(defaultTemplateSchema.safeParse({ ...ok, type: 'CUSTOMER', timingType: 'AFTER_SENT' }).error?.issues[0].message).toBe('This timing is for Photo selection templates')
+  })
+  it('the Team default asks for the role and the customer’s name and phone, all known placeholders', () => {
+    const seed = DT_SEED.find((s) => s.seedKey === 'TEAM_ASSIGNED')!
+    const used = [...seed.message.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1])
+    expect(used.every((k) => DT_PLACEHOLDERS.TEAM.includes(k))).toBe(true)
+    expect(dtPreview(seed.message, 'TEAM')).toBe("Hi Suresh, you've been assigned as Photographer for Wedding on 22 Nov 2026. Customer: Priya, contact: +91 98400 11111. – Your Studio")
   })
 })
 

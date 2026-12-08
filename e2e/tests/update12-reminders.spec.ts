@@ -113,7 +113,8 @@ test('templates: add with placeholder buttons and live preview; a duplicate name
   await page.goto('/reminders/customers?tab=templates')
   const table = page.getByTestId('templates-table')
   await expect(table).toContainText('Payment due')
-  await expect(table).toContainText('Selection pending')
+  // Photo selection templates are on the Photo Selection tab (checked at the end).
+  await expect(table).not.toContainText('Selection pending')
   await expect(table.getByText('Ready').first()).toBeVisible()
 
   await page.getByRole('button', { name: 'Add template' }).click()
@@ -130,6 +131,10 @@ test('templates: add with placeholder buttons and live preview; a duplicate name
   await page.getByTestId('template-form').getByLabel(/^Message/).fill('Hi')
   await page.getByRole('button', { name: 'Save template' }).click()
   await expect(page.getByText('A template with this name already exists').first()).toBeVisible()
+
+  await page.goto('/reminders/photo-selection?tab=templates')
+  await expect(page.getByTestId('templates-table')).toContainText('Selection pending')
+  await expect(page.getByTestId('templates-table')).not.toContainText('Payment due')
 })
 
 test('staff: add staff, then a duty reminder for a booked event', async ({ page }) => {

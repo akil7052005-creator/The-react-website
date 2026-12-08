@@ -10,6 +10,8 @@ import {
   dtEffective,
   dtIsSelectionTiming,
   dtSelectionSendAt,
+  dtTimingError,
+  dtTimingOk,
   isUneditedStudioSeed,
   reminderTemplateKey,
   type AdminDefaultTemplatesDto,
@@ -206,7 +208,9 @@ export class DefaultTemplatesService {
   async adminDelete(id: string) {
     const t = await this.adminTemplate(id)
     const edited = await this.prisma.studioTemplateOverride.findMany({ where: { defaultTemplateId: id, message: { not: null } } })
-    if (t.type !== 'FACE_RECOGNITION') {
+    // Face recognition and Team templates have no studio template list to keep a copy in.
+    const keeps = t.type === 'CUSTOMER' || t.type === 'STAFF' || t.type === 'PHOTO_SELECTION'
+    if (keeps) {
       for (const o of edited) {
         for (const name of [t.name, `${t.name} (own copy)`.slice(0, 60), `${t.name.slice(0, 50)} ${o.id.slice(0, 6)}`]) {
           const made = await this.prisma.reminderTemplate
@@ -221,7 +225,7 @@ export class DefaultTemplatesService {
       }
     }
     await this.prisma.defaultTemplate.delete({ where: { id } })
-    return { keptCopies: t.type === 'FACE_RECOGNITION' ? 0 : edited.length }
+    return { keptCopies: keeps ? edited.length : 0 }
   }
 
   /**
@@ -288,12 +292,12 @@ export class DefaultTemplatesService {
     const visible = (await this.effectiveFor(studioId)).find(({ t }) => t.id === id)
     if (!visible) throw notFound('Template')
     const type = visible.t.type as DtType
-    if (input.timingType && dtIsSelectionTiming(input.timingType) && type !== 'PHOTO_SELECTION') {
-      throw badRequest('This timing is for Photo selection templates', { timingType: 'This timing is for Photo selection templates' })
+    if (input.timingType && !dtTimingOk(type, input.timingType)) {
+      throw badRequest(dtTimingError(type, input.timingType), { timingType: dtTimingError(type, input.timingType) })
     }
     const timingAfter = input.timingType === undefined ? visible.e.timingType : (input.timingType ?? (visible.t.timingType as DtTiming))
     if (input.sendingMode !== undefined && input.sendingMode !== null && !dtAutoOk(type, timingAfter)) {
-      throw badRequest('This template can’t be sent automatically', { sendingMode: 'Auto needs a Customer template with a booking timing, or a Photo selection one with a photo timing' })
+      throw badRequest('This template can’t be sent automatically', { sendingMode: 'Auto needs a Customer template with a booking timing, a Photo selection one with a photo timing, or a Team one' })
     }
     const data = {
       ...(input.message !== undefined ? { message: input.message } : {}),

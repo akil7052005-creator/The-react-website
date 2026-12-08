@@ -11,10 +11,11 @@ import { useRefreshReminders, useRemindersStatus } from '../components/reminders
 import { SelectionAutoReminderCard } from '../components/reminders/SelectionReminder'
 import { TimePicker12h, type TimePickerState } from '../components/reminders/TimePicker12h'
 import { StudioDefaultsCard } from '../components/selection/StudioDefaults'
+import { useTeamLive } from '../components/team/teamApi'
 import { Card, CardSkeleton, ErrorState, PageHeader, Spinner, Toggle } from '../components/ui'
 import { api, isApiError } from '../lib/api'
 import { toastError } from '../lib/query'
-import { TEAM_MEMBERS } from '../nav'
+import { REMINDERS, TEAM_MEMBERS } from '../nav'
 import { formatNumber } from '../utils/format'
 import { ChangePassword, LogoControls, ProfileForm } from './MyProfile'
 import { GoogleReviewLinkCard } from '../components/reviews/ReviewWidgets'
@@ -85,6 +86,7 @@ function PhotoSelectionSection() {
 function RemindersSection() {
   const status = useRemindersStatus()
   const refresh = useRefreshReminders()
+  const teamLive = useTeamLive()
   const saved = status.data?.reminderDefaultTime ?? null
   const [time, setTime] = useState<string | null>(null)
   const shown = time ?? saved ?? ''
@@ -160,9 +162,17 @@ function RemindersSection() {
       </Card>
       <Card title="Message templates">
         <div className="st-links">
-          <Link className="btn btn-ghost" to="/reminders/customers?tab=templates">
-            <i className="bi bi-chat-square-text" /> Customer and Photo Selection templates
+          <Link className="btn btn-ghost" to={`${REMINDERS.customer}?tab=templates`}>
+            <i className="bi bi-chat-square-text" /> Customer templates
           </Link>
+          <Link className="btn btn-ghost" to={`${REMINDERS.photoSelection}?tab=templates`}>
+            <i className="bi bi-chat-square-text" /> Photo Selection templates
+          </Link>
+          {teamLive && (
+            <Link className="btn btn-ghost" to={`${REMINDERS.team}?tab=templates`}>
+              <i className="bi bi-chat-square-text" /> Team templates
+            </Link>
+          )}
           <Link className="btn btn-ghost" to={`${TEAM_MEMBERS}?tab=templates`}>
             <i className="bi bi-chat-square-text" /> Team member templates
           </Link>

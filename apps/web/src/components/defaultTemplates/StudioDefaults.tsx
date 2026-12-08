@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { dtAutoOk, dtTimeLabel, dtTimingLabel, type DtOverrideInput, type DtType, type ReminderAudience, type StudioDefaultTemplateDto } from '@weddyzone/shared'
+import { dtAutoOk, dtHasTime, dtTab, dtTimeLabel, dtTimingLabel, type DtOverrideInput, type DtType, type StudioDefaultTemplateDto } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
@@ -9,18 +9,36 @@ import { ErrorState, TableSkeleton, Toggle } from '../ui'
 import { useStudioDefaults } from './dtApi'
 import { DtTemplateForm } from './DtTemplateForm'
 
+const SECTIONS = {
+  default: { title: 'Wedmanage defaults', label: 'Wedmanage default templates', testId: 'dt-studio-table', note: null },
+  photo: {
+    title: 'Photo selection reminders',
+    label: 'Photo selection reminders',
+    testId: 'dt-studio-selection-table',
+    note: 'Sent to your customers about their photo selection: when you send the photos, before the gallery closes, and after they submit (editing updates). Change the message, timing, days or time for your studio.',
+  },
+  team: {
+    title: 'Team templates',
+    label: 'Team templates',
+    testId: 'dt-studio-team-table',
+    note: 'For the Captain and each team member (not the customer), when you assign a team to a booking. Change the message for your studio.',
+  },
+} as const
+
 /**
  * The Templates tab's "Wedmanage defaults" (DEFAULT_TEMPLATES_ENABLED): ready-made templates with the
  * studio's own changes. Edit makes the studio's copy; Auto/Manual and On/Off are its own; Reset to
  * default goes back to Wedmanage's latest version. Defaults can't be deleted, only turned off.
- * `photo`: the Photo selection reminders, shown as their own section.
+ * `types`: the Reminders tabs listed here (see dtTab: "After delivery" is listed under Customer).
+ * `section`: "photo" / "team" for the Photo Selection and Team tabs' own sections.
  */
-export function StudioDefaults({ audiences, photo = false }: { audiences: ReminderAudience[]; photo?: boolean }) {
+export function StudioDefaults({ types, section = 'default' }: { types: DtType[]; section?: keyof typeof SECTIONS }) {
   const q = useStudioDefaults()
   const qc = useQueryClient()
   const confirm = useConfirm()
   const [editing, setEditing] = useState<StudioDefaultTemplateDto | null>(null)
-  const rows = (q.data?.templates ?? []).filter((t) => (audiences as DtType[]).includes(t.type))
+  const rows = (q.data?.templates ?? []).filter((t) => types.includes(dtTab(t.type, t.timingType)))
+  const s = SECTIONS[section]
 
   const change = async (t: StudioDefaultTemplateDto, body: DtOverrideInput, done: string) => {
     try {
@@ -35,12 +53,17 @@ export function StudioDefaults({ audiences, photo = false }: { audiences: Remind
 
   const switchMode = (t: StudioDefaultTemplateDto) => {
     const next = t.sendingMode === 'AUTO' ? 'MANUAL' : 'AUTO'
+    const message =
+      t.type === 'TEAM'
+        ? next === 'AUTO'
+          ? 'When you assign a team, each person gets this message on WhatsApp by itself.'
+          : 'When you assign a team, this message is made Ready to send for each person; you tap Send.'
+        : next === 'AUTO'
+          ? `${t.type === 'PHOTO_SELECTION' ? 'Each project' : 'Each new booking'} gets this reminder automatically at its time. You can still edit or delete it before it goes.`
+          : `${t.type === 'PHOTO_SELECTION' ? 'Projects' : 'New bookings'} won’t get it automatically; pick it yourself in ${t.type === 'PHOTO_SELECTION' ? 'the project’s Reminder' : 'Add reminder'}. Reminders already made stay.`
     return confirm({
       title: `Make “${t.name}” ${next === 'AUTO' ? 'Auto' : 'Manual'} for your studio?`,
-      message:
-        next === 'AUTO'
-          ? `${t.type === 'PHOTO_SELECTION' ? 'Each project' : 'Each new booking'} gets this reminder automatically at its time. You can still edit or delete it before it goes.`
-          : `${t.type === 'PHOTO_SELECTION' ? 'Projects' : 'New bookings'} won’t get it automatically; pick it yourself in ${t.type === 'PHOTO_SELECTION' ? 'the project’s Reminder' : 'Add reminder'}. Reminders already made stay.`,
+      message,
       confirmLabel: next === 'AUTO' ? 'Make Auto' : 'Make Manual',
       onConfirm: () => change(t, { sendingMode: next }, `“${t.name}” is now ${next === 'AUTO' ? 'Auto' : 'Manual'}`),
     })
@@ -66,13 +89,9 @@ export function StudioDefaults({ audiences, photo = false }: { audiences: Remind
 
   if (!q.live) return null
   return (
-    <section className="dt-studio" aria-label={photo ? 'Photo selection reminders' : 'Wedmanage default templates'}>
-      <h3 className="dt-studio-title">{photo ? 'Photo selection reminders' : 'Wedmanage defaults'}</h3>
-      {photo && (
-        <p className="muted rm-note">
-          Sent to your customers about their photo selection: when you send the photos, before the gallery closes, and after they submit (editing updates). Change the message, timing, days or time for your studio.
-        </p>
-      )}
+    <section className="dt-studio" aria-label={s.label}>
+      <h3 className="dt-studio-title">{s.title}</h3>
+      {s.note && <p className="muted rm-note">{s.note}</p>}
       {q.isPending ? (
         <TableSkeleton rows={4} cols={7} />
       ) : q.isError ? (
@@ -81,7 +100,7 @@ export function StudioDefaults({ audiences, photo = false }: { audiences: Remind
         <p className="muted">No default templates here.</p>
       ) : (
         <div className="table-wrap">
-          <table className="table rm-table" data-testid={photo ? 'dt-studio-selection-table' : 'dt-studio-table'}>
+          <table className="table rm-table" data-testid={s.testId}>
             <thead>
               <tr>
                 <th>Template name</th>
@@ -102,7 +121,7 @@ export function StudioDefaults({ audiences, photo = false }: { audiences: Remind
                   <td className="rm-msg-cell">{t.message}</td>
                   <td className="rm-nowrap">
                     {dtTimingLabel(t.timingType, t.days)}
-                    <span className="rm-sub">{dtTimeLabel(t.defaultTime)}</span>
+                    {dtHasTime(t.timingType) && <span className="rm-sub">{dtTimeLabel(t.defaultTime)}</span>}
                   </td>
                   <td>
                     {dtAutoOk(t.type, t.timingType) ? (
@@ -138,7 +157,7 @@ export function StudioDefaults({ audiences, photo = false }: { audiences: Remind
           </table>
         </div>
       )}
-      {q.data && !q.data.autoSendingOn && !photo && <p className="muted rm-note">Automatic sending is paused by Wedmanage for now. Manual reminders work as usual.</p>}
+      {q.data && !q.data.autoSendingOn && section === 'default' && <p className="muted rm-note">Automatic sending is paused by Wedmanage for now. Manual reminders work as usual.</p>}
       {editing && (
         <DtTemplateForm
           mode="studio"

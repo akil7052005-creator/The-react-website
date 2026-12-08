@@ -1,11 +1,13 @@
 import {
   DT_DAYS_MAX,
   DT_PLACEHOLDERS,
+  DT_TEAM_TIMING,
   DT_TYPE_LABELS,
   dtAutoOk,
   dtHasDays,
-  dtIsSelectionTiming,
+  dtHasTime,
   dtPreview,
+  dtTimingOk,
   PLACEHOLDER_LABELS,
   REMINDER_MESSAGE_MAX,
   REMINDER_TEMPLATE_NAME_MAX,
@@ -100,6 +102,9 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
   const set = <K extends keyof DtFormValues>(k: K, val: DtFormValues[K]) => setV((cur) => ({ ...cur, [k]: val }))
   const canAuto = dtAutoOk(v.type, v.timingType)
   const photoType = v.type === 'PHOTO_SELECTION'
+  const teamType = v.type === 'TEAM'
+  /** A type change keeps the timing only if the new type can have it. */
+  const retype = (type: DtType) => setV((cur) => ({ ...cur, type, timingType: type === 'TEAM' ? DT_TEAM_TIMING : dtTimingOk(type, cur.timingType) ? cur.timingType : 'BEFORE_EVENT' }))
   const bookingOptions = [
     <option key="BOOKING_DAY" value="BOOKING_DAY">
       On booking day
@@ -168,7 +173,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
               <input id={f('name')} value={v.name} maxLength={REMINDER_TEMPLATE_NAME_MAX} onChange={(e) => set('name', e.target.value)} autoComplete="off" />
             </FieldShell>
             <FieldShell label="Type" htmlFor={f('type')} required error={errors.type} hint={lockType ? 'A saved template keeps its type.' : undefined}>
-              <select id={f('type')} value={v.type} disabled={lockType} onChange={(e) => setV((cur) => ({ ...cur, type: e.target.value as DtType, timingType: dtIsSelectionTiming(cur.timingType) && e.target.value !== 'PHOTO_SELECTION' ? 'BEFORE_EVENT' : cur.timingType }))}>
+              <select id={f('type')} value={v.type} disabled={lockType} onChange={(e) => retype(e.target.value as DtType)}>
                 {types.map((t) => (
                   <option key={t} value={t}>
                     {DT_TYPE_LABELS[t]}
@@ -184,6 +189,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
         <div className="form-grid">
           <FieldShell label="Timing" htmlFor={f('timing')} required error={errors.timingType}>
             <select id={f('timing')} value={v.timingType} onChange={(e) => set('timingType', e.target.value as DtTiming)}>
+              {teamType && <option value={DT_TEAM_TIMING}>When the team is assigned</option>}
               {photoType && (
                 <optgroup label="Photo selection">
                   <option value="AFTER_SENT">Before selection (photos sent, not yet submitted)</option>
@@ -192,7 +198,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <option value="AFTER_DELIVERED">After delivery</option>
                 </optgroup>
               )}
-              {photoType ? <optgroup label="Booking">{bookingOptions}</optgroup> : bookingOptions}
+              {teamType ? null : photoType ? <optgroup label="Booking">{bookingOptions}</optgroup> : bookingOptions}
             </select>
           </FieldShell>
           {dtHasDays(v.timingType) && (
@@ -200,9 +206,11 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
               <input id={f('days')} type="number" inputMode="numeric" min={0} max={DT_DAYS_MAX} value={Number.isNaN(v.days) ? '' : v.days} onChange={(e) => set('days', e.target.value === '' ? Number.NaN : Number(e.target.value))} />
             </FieldShell>
           )}
-          <FieldShell label="Default time (India)" htmlFor={f('time')} required error={errors.defaultTime}>
-            <TimePicker12h id={f('time')} value={v.defaultTime} invalid={Boolean(errors.defaultTime)} onChange={(t) => set('defaultTime', t)} />
-          </FieldShell>
+          {dtHasTime(v.timingType) && (
+            <FieldShell label="Default time (India)" htmlFor={f('time')} required error={errors.defaultTime}>
+              <TimePicker12h id={f('time')} value={v.defaultTime} invalid={Boolean(errors.defaultTime)} onChange={(t) => set('defaultTime', t)} />
+            </FieldShell>
+          )}
         </div>
 
         {mode === 'admin' && (
@@ -214,12 +222,12 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <label className={`dt-mode-card${v.sendingMode === 'AUTO' ? ' on' : ''}`}>
                     <input type="radio" name="dt-mode" checked={v.sendingMode === 'AUTO'} onChange={() => set('sendingMode', 'AUTO')} />
                     <strong>Auto</strong>
-                    <span>{photoType ? 'Made for every project and sent at the set time' : 'Scheduled for every booking and sent at the set time'}</span>
+                    <span>{teamType ? 'Sent to each person on WhatsApp when the team is assigned' : photoType ? 'Made for every project and sent at the set time' : 'Scheduled for every booking and sent at the set time'}</span>
                   </label>
                   <label className={`dt-mode-card${v.sendingMode === 'MANUAL' ? ' on' : ''}`}>
                     <input type="radio" name="dt-mode" checked={v.sendingMode === 'MANUAL'} onChange={() => set('sendingMode', 'MANUAL')} />
                     <strong>Manual</strong>
-                    <span>Studio picks it and sends it themselves</span>
+                    <span>{teamType ? 'Ready to send when the team is assigned; the studio taps Send' : 'Studio picks it and sends it themselves'}</span>
                   </label>
                 </div>
               ) : (
@@ -227,7 +235,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <span className="pill pill-neutral" title="Auto coming later">
                     Manual
                   </span>{' '}
-                  {photoType ? 'Auto needs a Photo selection timing (before selection, before the gallery closes, after submission or after delivery).' : 'Auto sending is for Customer templates and Photo selection templates.'}
+                  {photoType ? 'Auto needs a Photo selection timing (before selection, before the gallery closes, after submission or after delivery).' : 'Auto sending is for Customer, Photo selection and Team templates.'}
                 </p>
               )}
             </fieldset>

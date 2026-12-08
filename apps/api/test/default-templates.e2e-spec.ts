@@ -82,8 +82,10 @@ describe('Default reminder templates', () => {
       'PHOTO_SELECTION:Gallery closing soon:AUTO',
       'PHOTO_SELECTION:Selection received:AUTO',
       'PHOTO_SELECTION:Editing update:AUTO',
+      'TEAM:Team assigned:MANUAL',
     ])
-    expect((await adminList()).templates).toHaveLength(12)
+    expect((await adminList()).templates).toHaveLength(13)
+    expect(await adminTpl('Team assigned')).toMatchObject({ timingType: 'ON_TEAM_ASSIGNED', days: 0, active: true })
   })
 
   describe('admin', () => {
@@ -128,6 +130,16 @@ describe('Default reminder templates', () => {
       const own = (await A.agent.get('/api/v1/reminder-templates').expect(200)).body as { name: string; body: string; isDefault: boolean }[]
       expect(own.find((x) => x.name === 'Event tomorrow')).toMatchObject({ body: 'Hi {name}, see you tomorrow! – {studio}', isDefault: false })
     })
+
+    it('Team templates: sent when the team is assigned (only that timing), Auto or Manual; deleting one keeps no copies', async () => {
+      const team = form({ name: 'Team briefing', type: 'TEAM', message: 'Hi {member_name}, {role} for {event}. – {studio}', timingType: 'ON_TEAM_ASSIGNED', days: 3, sendingMode: 'AUTO' })
+      await admin.post('/api/v1/admin/default-templates').send({ ...team, timingType: 'BEFORE_EVENT' }).expect(400)
+      await admin.post('/api/v1/admin/default-templates').send(form({ name: 'Wrong', timingType: 'ON_TEAM_ASSIGNED' })).expect(400) // a Customer template
+      const t = (await admin.post('/api/v1/admin/default-templates').send(team).expect(201)).body
+      expect(t).toMatchObject({ type: 'TEAM', timingType: 'ON_TEAM_ASSIGNED', days: 0, sendingMode: 'AUTO' })
+      await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ message: 'Hi {member_name}, our team for {event}. – {studio}' }).expect(200)
+      expect((await admin.delete(`/api/v1/admin/default-templates/${t.id}`).expect(200)).body.keptCopies).toBe(0)
+    })
   })
 
   describe('studio', () => {
@@ -160,6 +172,17 @@ describe('Default reminder templates', () => {
       const duty = (await studioTpl('Duty reminder'))!
       await A.agent.put(`/api/v1/default-templates/${duty.id}/override`).send({ sendingMode: 'AUTO' }).expect(400)
       await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ defaultTime: '25:00' }).expect(400)
+    })
+
+    it('Team assigned: the studio can edit it and switch it Auto, but not give it a day timing', async () => {
+      const t = (await studioTpl('Team assigned'))!
+      expect(t).toMatchObject({ type: 'TEAM', timingType: 'ON_TEAM_ASSIGNED', sendingMode: 'MANUAL', active: true })
+      await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ timingType: 'BEFORE_EVENT', days: 2 }).expect(400)
+      const pay = (await studioTpl('Payment due'))!
+      await A.agent.put(`/api/v1/default-templates/${pay.id}/override`).send({ timingType: 'ON_TEAM_ASSIGNED' }).expect(400)
+      // Left Auto for A: the next test shows a new booking still gets only its Customer reminders.
+      expect((await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ sendingMode: 'AUTO' }).expect(200)).body.sendingMode).toBe('AUTO')
+      expect((await A.agent.put(`/api/v1/default-templates/${t.id}/override`).send({ message: "Hi {member_name}, you're our {role} for {event}. – {studio}" }).expect(200)).body).toMatchObject({ edited: true, timingType: 'ON_TEAM_ASSIGNED' })
     })
   })
 

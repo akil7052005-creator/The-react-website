@@ -110,10 +110,10 @@ test('studio: Update messages only who changed; the Reminders popup lists them a
   await expect(rform.locator('#rmf-event')).toHaveValue(/[0-9a-f-]{36}/)
 })
 
-test('studio: the Team messages templates are on the Templates tab', async ({ page }) => {
+test('studio: the Team messages templates are on the Team tab’s Templates', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'ASSIGN_TEAM_ENABLED is off')
-  await page.goto('/reminders/customers?tab=templates')
+  await page.goto('/reminders/team?tab=templates')
   const t = page.getByTestId('team-templates-table')
   await expect(t.getByRole('row', { name: /Team assigned – customer/ })).toContainText('Your captain is {captain_name}')
   await expect(t.getByRole('row', { name: /Duty assigned – captain/ })).toBeVisible()

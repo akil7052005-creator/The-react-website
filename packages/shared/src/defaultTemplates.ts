@@ -8,12 +8,15 @@ import { formatTime12h } from './time12h'
 import { DEFAULT_REMINDER_TEMPLATES, istDateTime, REMINDER_MESSAGE_MAX, REMINDER_PLACEHOLDERS, REMINDER_SAMPLE_VALUES, REMINDER_TEMPLATE_NAME_MAX, toIstParts } from './reminders'
 import { requiredText } from './validators'
 
-export const DT_TYPES = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', 'FACE_RECOGNITION'] as const
+/** TEAM: messages to a booking's Captain and team members (Assign team), sent when the team is assigned. */
+export const DT_TYPES = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', 'FACE_RECOGNITION', 'TEAM'] as const
 export type DtType = (typeof DT_TYPES)[number]
-export const DT_TYPE_LABELS: Record<DtType, string> = { CUSTOMER: 'Customer', STAFF: 'Staff', PHOTO_SELECTION: 'Photo selection', FACE_RECOGNITION: 'Face recognition' }
+export const DT_TYPE_LABELS: Record<DtType, string> = { CUSTOMER: 'Customer', STAFF: 'Staff', PHOTO_SELECTION: 'Photo selection', FACE_RECOGNITION: 'Face recognition', TEAM: 'Team' }
 
-export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT', 'AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED', 'AFTER_DELIVERED'] as const
+export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT', 'AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED', 'AFTER_DELIVERED', 'ON_TEAM_ASSIGNED'] as const
 export type DtTiming = (typeof DT_TIMINGS)[number]
+/** Team templates: when the team is assigned to a booking (no day or time of its own). */
+export const DT_TEAM_TIMING = 'ON_TEAM_ASSIGNED' as const
 /**
  * Photo selection timings, each following what happens to the customer's selection (not the event date):
  * "Before selection" = N days after the photos are sent, only while the customer has not submitted (0 = right
@@ -24,6 +27,13 @@ export const DT_SELECTION_TIMINGS = ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUB
 export const dtIsSelectionTiming = (timing: DtTiming) => (DT_SELECTION_TIMINGS as readonly string[]).includes(timing)
 /** Whether the timing takes a number of days. */
 export const dtHasDays = (timing: DtTiming) => timing === 'BEFORE_EVENT' || timing === 'AFTER_EVENT' || dtIsSelectionTiming(timing)
+/** Whether the timing has a time of day ("When the team is assigned" goes right then). */
+export const dtHasTime = (timing: DtTiming) => timing !== DT_TEAM_TIMING
+/** A timing the type can have: photo timings are for Photo selection templates; Team templates go when the team is assigned (only). */
+export const dtTimingOk = (type: DtType, timing: DtTiming) => (dtIsSelectionTiming(timing) ? type === 'PHOTO_SELECTION' : (timing === DT_TEAM_TIMING) === (type === 'TEAM'))
+/** Why dtTimingOk said no. */
+export const dtTimingError = (type: DtType, timing: DtTiming) =>
+  type === 'TEAM' ? 'Team templates are sent when the team is assigned' : timing === DT_TEAM_TIMING ? 'This timing is for Team templates' : 'This timing is for Photo selection templates'
 export const DT_SENDING = ['AUTO', 'MANUAL'] as const
 export type DtSending = (typeof DT_SENDING)[number]
 
@@ -35,15 +45,26 @@ export const DT_PLACEHOLDERS: Record<DtType, readonly string[]> = {
   STAFF: REMINDER_PLACEHOLDERS.STAFF,
   PHOTO_SELECTION: REMINDER_PLACEHOLDERS.PHOTO_SELECTION,
   FACE_RECOGNITION: ['name', 'event', 'gallery_link', 'studio'],
+  // To the Captain / a team member: their role, and the customer's name and phone.
+  TEAM: ['member_name', 'role', 'event', 'event_date', 'location', 'name', 'phone', 'captain_name', 'captain_phone', 'studio'],
 }
 
-/** Auto is for Customer templates (triggered by bookings) and Photo selection templates (triggered by the photos being sent or submitted); the others are always Manual. */
-export const dtCanAuto = (type: DtType) => type === 'CUSTOMER' || type === 'PHOTO_SELECTION'
-/** Whether this type with this timing can be sent automatically: Customer with a booking or event timing, Photo selection with a selection timing. */
-export const dtAutoOk = (type: DtType, timing: DtTiming) => (type === 'CUSTOMER' && !dtIsSelectionTiming(timing)) || (type === 'PHOTO_SELECTION' && dtIsSelectionTiming(timing))
+/** Auto is for Customer templates (triggered by bookings), Photo selection templates (triggered by the photos being sent or submitted) and Team templates (triggered by the team being assigned); the others are always Manual. */
+export const dtCanAuto = (type: DtType) => type === 'CUSTOMER' || type === 'PHOTO_SELECTION' || type === 'TEAM'
+/** Whether this type with this timing can be sent automatically: Customer with a booking or event timing, Photo selection with a selection timing, Team when the team is assigned. */
+export const dtAutoOk = (type: DtType, timing: DtTiming) =>
+  (type === 'CUSTOMER' && !dtIsSelectionTiming(timing) && timing !== DT_TEAM_TIMING) || (type === 'PHOTO_SELECTION' && dtIsSelectionTiming(timing)) || (type === 'TEAM' && timing === DT_TEAM_TIMING)
 
-/** "On booking day" / "On event day" / "7 days before event" / "1 day after event" / "Before selection: when photos are sent" / "3 days before the gallery closes" / "After submission: 2 days later" / "After delivery: right away". */
+/**
+ * The Reminders tab a template is listed on, by who it is for. "After delivery" (photos handed over) is the
+ * customer's last milestone, so it is listed under Customer although it is still a Photo selection template
+ * (made and sent exactly as before). Everything else is listed under its own type.
+ */
+export const dtTab = (type: DtType, timing: DtTiming): DtType => (type === 'PHOTO_SELECTION' && timing === 'AFTER_DELIVERED' ? 'CUSTOMER' : type)
+
+/** "On booking day" / "On event day" / "7 days before event" / "1 day after event" / "Before selection: when photos are sent" / "3 days before the gallery closes" / "After submission: 2 days later" / "After delivery: right away" / "When the team is assigned". */
 export function dtTimingLabel(timing: DtTiming, days: number): string {
+  if (timing === DT_TEAM_TIMING) return 'When the team is assigned'
   if (timing === 'BOOKING_DAY') return 'On booking day'
   if (timing === 'EVENT_DAY') return 'On event day'
   const d = `${days} day${days === 1 ? '' : 's'}`
@@ -62,7 +83,14 @@ export function dtPreview(message: string, type: DtType, values: Record<string, 
   const known = DT_PLACEHOLDERS[type]
   return message.replace(/\{([a-z_]+)\}/g, (whole, k: string) => (known.includes(k) && values[k] ? values[k] : whole))
 }
-export const DT_SAMPLE_VALUES: Record<string, string> = { ...REMINDER_SAMPLE_VALUES, gallery_link: 'https://www.wedmanage.com/p/abc123' }
+export const DT_SAMPLE_VALUES: Record<string, string> = {
+  ...REMINDER_SAMPLE_VALUES,
+  gallery_link: 'https://www.wedmanage.com/p/abc123',
+  phone: '+91 98400 11111',
+  member_name: 'Suresh',
+  captain_name: 'Karthik',
+  captain_phone: '+91 98400 22222',
+}
 
 // ---------------------------------------------------------------- Seed
 
@@ -166,6 +194,17 @@ export const DT_SEED: readonly DtSeed[] = [
     defaultTime: '11:00',
     sendingMode: 'AUTO',
   },
+  // Team (Assign team): to each person in the team when it is assigned. Manual: Ready to send, the studio taps Send.
+  {
+    seedKey: 'TEAM_ASSIGNED',
+    type: 'TEAM',
+    name: 'Team assigned',
+    message: "Hi {member_name}, you've been assigned as {role} for {event} on {event_date}. Customer: {name}, contact: {phone}. – {studio}",
+    timingType: 'ON_TEAM_ASSIGNED',
+    days: 0,
+    defaultTime: '10:00',
+    sendingMode: 'MANUAL',
+  },
 ]
 
 /** The defaults that existed before the Photo selection timings: platforms already set up have them, so only the later ones are added. */
@@ -241,8 +280,8 @@ const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00
 export function dtTargetDate(t: { timingType: DtTiming; days: number }, dates: { bookingDate: string; eventDate: string }): string {
   if (t.timingType === 'BOOKING_DAY') return dates.bookingDate
   if (t.timingType === 'EVENT_DAY') return dates.eventDate
-  // Photo selection timings follow the selection, not the booking (see dtSelectionSendAt).
-  if (dtIsSelectionTiming(t.timingType)) return dates.bookingDate
+  // Photo selection timings follow the selection, not the booking (see dtSelectionSendAt); Team ones the team being assigned.
+  if (dtIsSelectionTiming(t.timingType) || t.timingType === DT_TEAM_TIMING) return dates.bookingDate
   return addDays(dates.eventDate, t.timingType === 'BEFORE_EVENT' ? -t.days : t.days)
 }
 
@@ -270,7 +309,7 @@ export function dtBookingDaySlot(defaultTime: string, now: Date): Date {
  * Null when that moment has already passed (the reminder is skipped).
  */
 export function dtAutoSendAt(t: { timingType: DtTiming; days: number; defaultTime: string }, dates: { bookingDate: string; eventDate: string }, now: Date): Date | null {
-  if (dtIsSelectionTiming(t.timingType)) return null
+  if (dtIsSelectionTiming(t.timingType) || t.timingType === DT_TEAM_TIMING) return null
   if (t.timingType === 'BOOKING_DAY') return dtBookingDaySlot(t.defaultTime, now)
   const at = istDateTime(dtTargetDate(t, dates), t.defaultTime)
   return at.getTime() > now.getTime() ? at : null
@@ -288,7 +327,7 @@ export function dtFormSlot(
   const today = toIstParts(now).date
   const ahead = (date: string) => istDateTime(date, t.defaultTime).getTime() > now.getTime() + 60_000
   // Without an event date (no event picked), a before/after template can only give the time.
-  const known = t.timingType === 'BOOKING_DAY' || (Boolean(dates.eventDate) && !dtIsSelectionTiming(t.timingType))
+  const known = t.timingType === 'BOOKING_DAY' || (Boolean(dates.eventDate) && !dtIsSelectionTiming(t.timingType) && t.timingType !== DT_TEAM_TIMING)
   const wanted = known ? dtTargetDate(t, { bookingDate: dates.bookingDate, eventDate: dates.eventDate ?? dates.bookingDate }) : today
   if (ahead(wanted)) return { date: wanted, time: t.defaultTime, adjusted: false }
   return { date: ahead(today) ? today : addDays(today, 1), time: t.defaultTime, adjusted: known }
@@ -339,7 +378,9 @@ export const defaultTemplateSchema = z
     sendingMode: z.enum(DT_SENDING, { error: 'Choose Auto or Manual' }),
     active: z.boolean(),
   })
-  .refine((v) => !dtIsSelectionTiming(v.timingType) || v.type === 'PHOTO_SELECTION', { error: 'This timing is for Photo selection templates', path: ['timingType'] })
+  .superRefine((v, ctx) => {
+    if (!dtTimingOk(v.type, v.timingType)) ctx.addIssue({ code: 'custom', path: ['timingType'], message: dtTimingError(v.type, v.timingType) })
+  })
   .transform((v) => ({ ...v, days: dtHasDays(v.timingType) ? v.days : 0, sendingMode: dtAutoOk(v.type, v.timingType) ? v.sendingMode : ('MANUAL' as const) }))
 export type DefaultTemplateInput = z.input<typeof defaultTemplateSchema>
 export type DefaultTemplateOutput = z.output<typeof defaultTemplateSchema>

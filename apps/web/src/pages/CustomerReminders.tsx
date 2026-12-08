@@ -15,7 +15,6 @@ import { useRefreshReminders } from '../components/reminders/remindersApi'
 import { TemplatesTab } from '../components/reminders/TemplatesTab'
 import { AssignTeamModal } from '../components/team/AssignTeamModal'
 import { useTeamAssignments } from '../components/team/teamApi'
-import { TeamTemplates } from '../components/team/TeamTemplates'
 import { Card, EmptyState, ErrorState, PageHeader, Pagination, TableSkeleton } from '../components/ui'
 import { useDebouncedUrlSearch, useUrlState } from '../hooks/useUrlState'
 import { api } from '../lib/api'
@@ -149,8 +148,8 @@ function CustomerReminders() {
       {templatesTab ? (
         <Card title="Message templates" flush>
           <div className="rm-card-pad">
-            <TemplatesTab audiences={['CUSTOMER', 'PHOTO_SELECTION']} />
-            <TeamTemplates />
+            {/* Customer templates, and "After delivery" (the customer's last milestone). Photo Selection and Team ones are on their own tabs. */}
+            <TemplatesTab audiences={['CUSTOMER']} />
           </div>
         </Card>
       ) : (
