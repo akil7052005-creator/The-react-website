@@ -2,6 +2,7 @@ import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy }
 import { config } from '../config'
 import { NotificationsService } from '../core/notifications.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { readVars } from '../reminders/reminder-context'
 import { DefaultTemplatesService } from './default-templates.service'
 
 const MINUTE = 60_000
@@ -98,23 +99,31 @@ export class DefaultTemplatesJobsService implements OnApplicationBootstrap, OnMo
   private async notifyReady(now: Date) {
     const ready = await this.prisma.reminder.findMany({
       where: { source: 'auto', status: 'READY', readyNotifiedAt: null, deletedAt: null },
-      select: { id: true, studioId: true, type: true },
+      select: { id: true, studioId: true, type: true, vars: true },
       take: 1000,
     })
     const byStudio = new Map<string, string[]>()
     const photoOnly = new Map<string, boolean>()
+    const teamOnly = new Map<string, boolean>()
     for (const r of ready) {
       byStudio.set(r.studioId, [...(byStudio.get(r.studioId) ?? []), r.id])
       photoOnly.set(r.studioId, (photoOnly.get(r.studioId) ?? true) && r.type === 'PHOTO_SELECTION')
+      teamOnly.set(r.studioId, (teamOnly.get(r.studioId) ?? true) && readVars(r.vars).team === true)
     }
     for (const [studioId, ids] of byStudio) {
       const n = ids.length
       const photos = photoOnly.get(studioId) === true
+      // "Team assigned" messages (Team template, Auto): their own words and link.
+      const team = teamOnly.get(studioId) === true
       await this.notifications.notify(studioId, {
         type: 'REMINDERS_READY',
         title: `${n} reminder${n === 1 ? '' : 's'} ready to send`,
-        body: photos ? 'Automatic photo selection reminders: open Photo Selection and tap Send on WhatsApp in the project’s Reminder.' : 'Automatic reminders: tap Send on WhatsApp in Customer reminders.',
-        link: photos ? '/photo-selection' : '/reminders/customers',
+        body: team
+          ? 'Team assigned messages: open Reminders → Team and tap Send on WhatsApp in the booking’s Messages.'
+          : photos
+            ? 'Automatic photo selection reminders: open Photo Selection and tap Send on WhatsApp in the project’s Reminder.'
+            : 'Automatic reminders: tap Send on WhatsApp in Customer reminders.',
+        link: team ? '/reminders/team' : photos ? '/photo-selection' : '/reminders/customers',
         icon: 'alarm',
       })
       await this.prisma.reminder.updateMany({ where: { id: { in: ids } }, data: { readyNotifiedAt: now } })

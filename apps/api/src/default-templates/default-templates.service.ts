@@ -4,6 +4,7 @@ import {
   DT_SEED,
   DT_SEED_FIRST_KEYS,
   DT_SELECTION_TIMINGS,
+  DT_TEAM_TIMING,
   dtAutoOk,
   dtAutoSendAt,
   dtHasDays,
@@ -324,6 +325,18 @@ export class DefaultTemplatesService {
     await this.adminTemplate(id)
     await this.prisma.studioTemplateOverride.deleteMany({ where: { studioId, defaultTemplateId: id } })
     return this.studioOne(studioId, id)
+  }
+
+  /**
+   * Assign team: the studio's Team templates that are on ("When the team is assigned"), with its own wording
+   * and Auto/Manual. Auto is Manual while Wedmanage has auto-sending off. None while default templates are off.
+   */
+  async teamTemplates(studioId: string): Promise<{ id: string; name: string; message: string; sendingMode: DtSending }[]> {
+    if (!config().DEFAULT_TEMPLATES_ENABLED) return []
+    const s = await this.settings()
+    return (await this.effectiveFor(studioId, 'TEAM'))
+      .filter(({ e }) => e.active && e.timingType === DT_TEAM_TIMING)
+      .map(({ t, e }) => ({ id: t.id, name: t.name, message: e.message, sendingMode: s.autoSendingEnabled ? e.sendingMode : 'MANUAL' }))
   }
 
   private async studioOne(studioId: string, id: string): Promise<StudioDefaultTemplateDto> {

@@ -109,6 +109,9 @@ test('admin: Photo selection templates can be timed from the photos being sent a
 test('studio: defaults on the Templates tab; Edit makes a copy, Reset brings the default back', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'DEFAULT_TEMPLATES_ENABLED is off')
+  // A fresh studio's own seeded templates are made on its first template list; make them first, so the page's
+  // two lists (made at the same moment) don't race on a brand-new database.
+  await page.request.get('/api/v1/reminder-templates')
   await page.goto('/reminders/customers?tab=templates')
   const table = page.getByTestId('dt-studio-table')
   const pay = table.getByRole('row', { name: /Payment due/ })

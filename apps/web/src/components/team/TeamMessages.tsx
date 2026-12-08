@@ -7,8 +7,9 @@ import { toastError } from '../../lib/query'
 import { istDateLabel, istTimeLabel } from '../reminders/remindersApi'
 import { sendTeamMessage, useBookingTeam } from './teamApi'
 
-const TONE = { READY: 'pill-warning', SENT: 'pill-success', CANCELLED: 'pill-neutral' } as const
-const LABEL = { READY: 'Ready to send', SENT: 'Sent', CANCELLED: 'Cancelled' } as const
+// SCHEDULED and FAILED: "Team assigned" (Team template) messages only.
+const TONE = { READY: 'pill-warning', SENT: 'pill-success', CANCELLED: 'pill-neutral', SCHEDULED: 'pill-info', FAILED: 'pill-danger' } as const
+const LABEL = { READY: 'Ready to send', SENT: 'Sent', CANCELLED: 'Cancelled', SCHEDULED: 'Scheduled', FAILED: 'Not sent' } as const
 
 /** Team messages (type Team): recipient, message, status and time; Ready ones have Send on WhatsApp. */
 export function TeamMessagesList({ messages, live }: { messages: TeamMessageDto[]; live?: boolean }) {

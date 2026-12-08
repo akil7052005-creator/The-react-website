@@ -159,6 +159,56 @@ export function planTeamMessages(
   }
 }
 
+// ---------------------------------------------------------------- "Team assigned" template (Team templates)
+
+/** The role the Captain's "Team assigned" message names. */
+export const TEAM_CAPTAIN_ROLE = 'Captain'
+
+/** Someone who gets the "Team assigned" template: their role is "Captain" or their category. */
+export interface TeamAssignee extends TeamPerson {
+  role: string
+  captain: boolean
+}
+
+/**
+ * Who gets the "Team assigned" template after Assign / Update, one message each. First time: the Captain
+ * and every member. Update: only someone new to the team or whose role changed (another Captain, a member
+ * in another category); unchanged and removed people get nothing. A member who is also the Captain gets
+ * the Captain's message only.
+ */
+export function teamAssignedRecipients(
+  prev: { captain: TeamPerson; members: readonly TeamMemberPerson[] } | null,
+  next: { captain: TeamPerson; members: readonly TeamMemberPerson[] },
+): TeamAssignee[] {
+  const people = (t: { captain: TeamPerson; members: readonly TeamMemberPerson[] }): TeamAssignee[] => [
+    { name: t.captain.name, phone: t.captain.phone, role: TEAM_CAPTAIN_ROLE, captain: true },
+    ...t.members.filter((m) => m.phone !== t.captain.phone).map((m) => ({ name: m.name, phone: m.phone, role: m.category, captain: false })),
+  ]
+  const now = people(next)
+  if (!prev) return now
+  const before = new Map(people(prev).map((p) => [p.phone, p.role]))
+  return now.filter((p) => before.get(p.phone) !== p.role)
+}
+
+/** The values a "Team assigned" message fills in for one person (the customer's name and phone included). */
+export function teamAssignedValues(
+  p: TeamAssignee,
+  input: { customerName: string; customerPhone: string; event: string; eventDate: string; location: string | null; studio: string; captain: TeamPerson },
+): Record<string, string> {
+  return {
+    member_name: p.name,
+    role: p.role,
+    event: input.event,
+    event_date: formatReminderDate(input.eventDate),
+    location: input.location ?? '',
+    name: input.customerName,
+    phone: teamPhoneLabel(input.customerPhone),
+    captain_name: input.captain.name,
+    captain_phone: teamPhoneLabel(input.captain.phone),
+    studio: input.studio,
+  }
+}
+
 // ---------------------------------------------------------------- validation
 
 const nameSchema = requiredText('Name', TEAM_NAME_MAX).refine((v) => !/[{}]/.test(v), 'Names can’t contain { or }')
@@ -218,7 +268,8 @@ export interface TeamMemberDto {
   phone: string
 }
 
-export type TeamMessageStatus = 'READY' | 'SENT' | 'CANCELLED'
+/** SCHEDULED and FAILED: "Team assigned" template messages only (they are reminders: Auto ones go through the scheduler). */
+export type TeamMessageStatus = 'READY' | 'SENT' | 'CANCELLED' | 'SCHEDULED' | 'FAILED'
 export interface TeamMessageDto {
   id: string
   kind: TeamMessageKind
@@ -229,6 +280,8 @@ export interface TeamMessageDto {
   error: string | null
   sentAt: string | null
   createdAt: string
+  /** "template": made from a Team template ("Team assigned"); a reminder, sent with /reminders/:id/send. */
+  source?: 'template'
 }
 
 export interface BookingTeamDto {

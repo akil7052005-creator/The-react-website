@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
-import { Prisma, type BookingTeamMember, type BookingTeamMessage } from '@prisma/client'
+import { Prisma, type BookingTeamMember, type BookingTeamMessage, type Reminder } from '@prisma/client'
 import {
+  dtRenderTeam,
   ERROR_CODES,
   memberCategoryName,
   NO_CREDIT_ERROR,
@@ -12,6 +13,8 @@ import {
   TEAM_DEFAULT_MESSAGES,
   TEAM_MESSAGE_KINDS,
   TEAM_MEMBERS_MAX,
+  teamAssignedRecipients,
+  teamAssignedValues,
   teamCategoryKey,
   teamMessageValues,
   teamRowsFromQuotation,
@@ -33,10 +36,15 @@ import { config } from '../config'
 import { LedgerService } from '../core/ledger.service'
 import { waLink } from '../core/messaging.service'
 import { UsageService } from '../core/usage.service'
+import { DefaultTemplatesService } from '../default-templates/default-templates.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { readVars, teamReminderWhere } from '../reminders/reminder-context'
+import { ReminderSenderService } from '../reminders/reminder-sender.service'
 import { SharedCategoriesService } from '../shared-categories/shared-categories.service'
 
 const DEFAULTS_KEY = 'team_message_defaults'
+/** A "Team assigned" message that hasn't gone yet (it can still be cancelled). */
+const OPEN = ['SCHEDULED', 'READY', 'PAUSED'] as const
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
 
 /** 404 while ASSIGN_TEAM_ENABLED is off: the app is exactly as before. */
@@ -62,6 +70,23 @@ function messageDto(m: BookingTeamMessage): TeamMessageDto {
   }
 }
 
+/** A "Team assigned" message (a reminder made from a Team template), shown with the team's messages. */
+function templateMessageDto(r: Reminder): TeamMessageDto {
+  const status = r.status === 'SENT' || r.status === 'READY' || r.status === 'CANCELLED' || r.status === 'FAILED' ? r.status : 'SCHEDULED'
+  return {
+    id: r.id,
+    kind: readVars(r.vars).captain ? 'CAPTAIN' : 'MEMBER',
+    toName: r.toName,
+    phone: r.phone,
+    message: r.renderedMessage ?? r.body,
+    status,
+    error: r.error,
+    sentAt: r.sentAt?.toISOString() ?? null,
+    createdAt: r.createdAt.toISOString(),
+    source: 'template',
+  }
+}
+
 /** Staff role for someone added to the Staff list from a team (existing staff are never changed). */
 const staffRole = (category: string | null) => (category === null || category === STUDIO_CAPTAIN_CATEGORY ? 'PHOTOGRAPHER' : /video/i.test(category) ? 'VIDEOGRAPHER' : /photo/i.test(category) ? 'PHOTOGRAPHER' : 'OTHER')
 
@@ -80,6 +105,8 @@ export class AssignTeamService {
     private readonly usage: UsageService,
     private readonly ledger: LedgerService,
     private readonly shared: SharedCategoriesService,
+    private readonly defaults: DefaultTemplatesService,
+    private readonly sender: ReminderSenderService,
   ) {}
 
   // ---------------------------------------------------------------- categories
@@ -176,7 +203,11 @@ export class AssignTeamService {
     await this.booking(studioId, bookingId)
     const t = await this.liveTeam(studioId, bookingId)
     if (!t) throw notFound('Team')
-    return this.teamDto(t)
+    const dto = this.teamDto(t)
+    // The "Team assigned" messages (Team template) with the team's own, oldest first.
+    const fromTemplate = await this.prisma.reminder.findMany({ where: { studioId, eventBookingId: bookingId, deletedAt: null, ...teamReminderWhere() }, orderBy: { createdAt: 'asc' } })
+    dto.messages = [...dto.messages, ...fromTemplate.map(templateMessageDto)].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    return dto
   }
 
   /** Bookings (of those asked about) that have a team, for the table's Team column. */
@@ -189,11 +220,15 @@ export class AssignTeamService {
 
   /** A deleted booking's team is removed with it (soft delete); its unsent messages are cancelled. */
   private async sweepDeleted(studioId: string) {
-    const gone = await this.prisma.bookingTeam.findMany({ where: { studioId, deletedAt: null, booking: { deletedAt: { not: null } } }, select: { id: true } })
+    const gone = await this.prisma.bookingTeam.findMany({ where: { studioId, deletedAt: null, booking: { deletedAt: { not: null } } }, select: { id: true, bookingId: true } })
     if (!gone.length) return
     const ids = gone.map((g) => g.id)
     await this.prisma.$transaction([
       this.prisma.bookingTeamMessage.updateMany({ where: { bookingTeamId: { in: ids }, status: 'READY' }, data: { status: 'CANCELLED', error: 'Booking was deleted' } }),
+      this.prisma.reminder.updateMany({
+        where: { studioId, eventBookingId: { in: gone.map((g) => g.bookingId) }, status: { in: [...OPEN] }, ...teamReminderWhere() },
+        data: { status: 'CANCELLED', error: 'Booking was deleted' },
+      }),
       this.prisma.bookingTeam.updateMany({ where: { id: { in: ids } }, data: { deletedAt: new Date() } }),
     ])
   }
@@ -286,33 +321,85 @@ export class AssignTeamService {
       await tx.bookingTeamMessage.updateMany({ where: { bookingTeamId: t.id, status: 'READY', kind: { in: ['CAPTAIN', 'MEMBER'] }, phone: { notIn: phones } }, data: { status: 'CANCELLED', error: 'No longer in the team' } })
       // The Captain gets the Captain's message only, so an unsent member message to that number goes.
       await tx.bookingTeamMessage.updateMany({ where: { bookingTeamId: t.id, status: 'READY', kind: 'MEMBER', phone: input.captain.phone }, data: { status: 'CANCELLED', error: 'Now the Captain' } })
+      // The same for "Team assigned" messages (Team template) not sent yet.
+      await tx.reminder.updateMany({
+        where: { studioId, eventBookingId: bookingId, status: { in: [...OPEN] }, phone: { notIn: phones }, ...teamReminderWhere() },
+        data: { status: 'CANCELLED', error: 'No longer in the team' },
+      })
       return t
     })
 
     const made: BookingTeamMessage[] = []
+    const fromTemplate: Reminder[] = []
     if (input.notify) {
       const plan = planTeamMessages(prevPlan, next, sharedOn)
+      // Team templates that are on ("Team assigned"): the Captain and the members get those instead of their
+      // own message below; the customer's message is unchanged. With none on, everything is as before.
+      const teamTemplates = await this.defaults.teamTemplates(studioId)
       const [studio, words] = await Promise.all([this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }), this.templates(studioId)])
       const body = (k: TeamMessageKind) => words.find((w) => w.kind === k)!.body
       const values = teamMessageValues({ customerName: b.customerName, customerPhone: b.phone, event: b.eventName, eventDate: toIso(b.eventDate), studio: studio.name, captain: next.captain, members: nextMembers, numbered: sharedOn })
       const out: { kind: TeamMessageKind; toName: string; phone: string; text: string }[] = []
       if (plan.customer) out.push({ kind: 'CUSTOMER', toName: b.customerName, phone: b.phone, text: renderTeamMessage('CUSTOMER', body('CUSTOMER'), values.customer) })
-      if (plan.captain) out.push({ kind: 'CAPTAIN', toName: next.captain.name, phone: next.captain.phone, text: renderTeamMessage('CAPTAIN', body('CAPTAIN'), values.captain) })
-      for (const m of nextMembers.filter((x) => plan.memberPhones.includes(x.phone))) out.push({ kind: 'MEMBER', toName: m.name, phone: m.phone, text: renderTeamMessage('MEMBER', body('MEMBER'), values.member(m)) })
+      if (!teamTemplates.length) {
+        if (plan.captain) out.push({ kind: 'CAPTAIN', toName: next.captain.name, phone: next.captain.phone, text: renderTeamMessage('CAPTAIN', body('CAPTAIN'), values.captain) })
+        for (const m of nextMembers.filter((x) => plan.memberPhones.includes(x.phone))) out.push({ kind: 'MEMBER', toName: m.name, phone: m.phone, text: renderTeamMessage('MEMBER', body('MEMBER'), values.member(m)) })
+      }
       for (const o of out) {
         // A newer message to the same person replaces an unsent older one.
         await this.prisma.bookingTeamMessage.updateMany({ where: { bookingTeamId: team.id, status: 'READY', kind: o.kind, phone: o.phone }, data: { status: 'CANCELLED', error: 'Replaced by a newer message' } })
         if (o.kind === 'CUSTOMER') await this.prisma.bookingTeamMessage.updateMany({ where: { bookingTeamId: team.id, status: 'READY', kind: 'CUSTOMER' }, data: { status: 'CANCELLED', error: 'Replaced by a newer message' } })
         made.push(await this.prisma.bookingTeamMessage.create({ data: { studioId, bookingTeamId: team.id, kind: o.kind, toName: o.toName, phone: o.phone, body: o.text } }))
       }
+      if (teamTemplates.length) {
+        const recipients = teamAssignedRecipients(prevPlan && { captain: prevPlan.captain, members: prevPlan.members }, next)
+        const staffByPhone = new Map(people.map((p) => [p.phone, p.staffId ?? null]))
+        const now = new Date()
+        for (const p of recipients) {
+          // A newer message to the same person replaces an unsent older one (from a template or not).
+          await this.prisma.reminder.updateMany({
+            where: { studioId, eventBookingId: bookingId, phone: p.phone, status: { in: [...OPEN] }, ...teamReminderWhere() },
+            data: { status: 'CANCELLED', error: 'Replaced by a newer message' },
+          })
+          await this.prisma.bookingTeamMessage.updateMany({ where: { bookingTeamId: team.id, status: 'READY', kind: { in: ['CAPTAIN', 'MEMBER'] }, phone: p.phone }, data: { status: 'CANCELLED', error: 'Replaced by a newer message' } })
+          const filled = teamAssignedValues(p, { customerName: b.customerName, customerPhone: b.phone, event: b.eventName, eventDate: toIso(b.eventDate), location: b.location, studio: studio.name, captain: next.captain })
+          for (const t of teamTemplates) {
+            const text = dtRenderTeam(t.message, filled)
+            const auto = t.sendingMode === 'AUTO'
+            // Kept with the reminders (Staff type, the booking's event): Manual = Ready to send; Auto goes through the scheduler now.
+            const r = await this.prisma.reminder.create({
+              data: {
+                studioId,
+                type: 'STAFF',
+                refId: bookingId,
+                staffId: staffByPhone.get(p.phone) ?? null,
+                eventBookingId: bookingId,
+                defaultTemplateId: t.id,
+                source: auto ? 'auto' : 'manual',
+                body: text,
+                renderedMessage: text,
+                vars: { team: true, role: p.role, captain: p.captain },
+                toName: p.name,
+                phone: p.phone,
+                sendAt: now,
+                nextAttemptAt: now,
+                status: auto ? 'SCHEDULED' : 'READY',
+              },
+            })
+            if (auto) await this.sender.process(r.id, now)
+            fromTemplate.push(auto ? await this.prisma.reminder.findUniqueOrThrow({ where: { id: r.id } }) : r)
+          }
+        }
+      }
     }
     const { creditBalance } = await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { creditBalance: true } })
-    this.log.log(`Team ${mode === 'create' ? 'assigned' : 'updated'} for booking ${bookingId}: ${made.length} messages ready`)
+    const ready = made.length + fromTemplate.filter((r) => r.status === 'READY').length
+    this.log.log(`Team ${mode === 'create' ? 'assigned' : 'updated'} for booking ${bookingId}: ${made.length} messages ready, ${fromTemplate.length} from Team templates`)
     return {
       team: await this.team(studioId, bookingId),
-      newMessages: made.map(messageDto),
+      newMessages: [...made.map(messageDto), ...fromTemplate.map(templateMessageDto)],
       creditBalance,
-      notEnoughCredit: made.length > 0 && creditBalance < made.length * REMINDER_CREDIT_COST,
+      notEnoughCredit: ready > 0 && creditBalance < ready * REMINDER_CREDIT_COST,
     }
   }
 

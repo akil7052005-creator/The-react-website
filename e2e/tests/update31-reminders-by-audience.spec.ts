@@ -130,6 +130,73 @@ test('Team tab: "Team assigned" with On, Timing and Sending; edit, reset; the te
   await expect(page).toHaveURL(/\/reminders\/team$/)
 })
 
+test('Assign team: the Captain and each member get "Team assigned" (Ready to send); an update messages only the new person; the Team tab lists them', async ({ page, context }) => {
+  await login(page)
+  const f = await features(page)
+  test.skip(!f.defaultTemplates || !f.assignTeam, 'DEFAULT_TEMPLATES_ENABLED or ASSIGN_TEAM_ENABLED is off')
+  const customer = `Kavya ${tag}`
+  const stamp = String(Date.now()).slice(-5)
+  const phones = { customer: `98410${stamp}`, captain: `98411${stamp}`, suresh: `98412${stamp}`, vijay: `98413${stamp}` }
+  const label = (p: string) => `+91 ${p.slice(0, 5)} ${p.slice(5)}`
+  const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 25 * 86_400_000))
+  expect((await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: phones.customer, eventName: 'Wedding', eventDate: iso, orderPrice: 90000, advance: 10000 } })).status()).toBe(201)
+
+  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
+  await row.getByRole('button', { name: `Assign team for ${customer}` }).click()
+  const form = page.getByTestId('team-form')
+  await form.getByLabel('Captain name').fill(`Karthik ${tag}`)
+  await form.getByLabel('Phone').first().fill(phones.captain)
+  await form.getByRole('button', { name: 'Add member' }).click()
+  const m1 = form.getByRole('group', { name: 'Team member 1' })
+  await m1.getByRole('combobox', { name: /^Category/ }).selectOption({ label: 'Traditional photographer' })
+  await m1.getByLabel('Member name').fill('Suresh')
+  await m1.getByLabel('Phone').fill(phones.suresh)
+  await page.getByRole('dialog').getByRole('button', { name: 'Assign' }).click()
+
+  // The customer's own message, and one "Team assigned" each for the Captain and Suresh (no "Duty assigned" ones).
+  const sendTable = page.getByTestId('team-send-table')
+  await expect(sendTable.locator('tbody tr')).toHaveCount(3)
+  await expect(sendTable.locator('tbody tr').filter({ has: page.getByText(/^Customer · /) })).toContainText(`Your captain is Karthik ${tag}`)
+  const cap = sendTable.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })
+  await expect(cap).toContainText(`Hi Karthik ${tag}, you've been assigned as Captain for Wedding`)
+  await expect(cap).toContainText(`Customer: ${customer}, contact: ${label(phones.customer)}`)
+  const sur = sendTable.locator('tbody tr').filter({ hasText: 'Suresh' })
+  await expect(sur).toContainText("Hi Suresh, you've been assigned as Traditional photographer for Wedding")
+  await expect(sur).toContainText('Ready to send')
+  await expect(sendTable).not.toContainText("you're the Captain")
+  await expect(sendTable).not.toContainText("you're assigned as")
+
+  const [wa] = await Promise.all([context.waitForEvent('page'), sur.getByRole('button', { name: 'Send on WhatsApp to Suresh' }).click()])
+  await wa.waitForURL(/wa\.me|whatsapp/, { waitUntil: 'commit' }).catch(() => undefined)
+  expect(decodeURIComponent(wa.url())).toContain("you've been assigned as Traditional photographer")
+  await wa.close()
+  await expect(sur).toContainText('Sent')
+  await page.getByRole('button', { name: 'Done' }).click()
+
+  // Update: Vijay added; only Vijay gets one (the Captain and Suresh are unchanged).
+  await row.getByRole('button', { name: `View assigned team for ${customer}` }).click()
+  await form.getByRole('button', { name: 'Add member' }).click()
+  const m2 = form.getByRole('group', { name: 'Team member 2' })
+  await m2.getByRole('combobox', { name: /^Category/ }).selectOption({ label: 'Candid photographer' })
+  await m2.getByLabel('Member name').fill('Vijay')
+  await m2.getByLabel('Phone').fill(phones.vijay)
+  await page.getByRole('button', { name: 'Update' }).click()
+  await expect(sendTable.locator('tbody tr')).toHaveCount(1)
+  await expect(sendTable).toContainText("Hi Vijay, you've been assigned as Candid photographer")
+  await page.getByRole('button', { name: 'Done' }).click()
+
+  // Reminders → Team: the booking's messages list them, Suresh's as Sent.
+  await page.goto('/reminders/team')
+  await page.getByLabel('Search name or phone').fill(customer)
+  await page.getByTestId('team-reminders-table').getByRole('button', { name: `Team messages for ${customer}` }).click()
+  const list = page.getByRole('dialog', { name: new RegExp(`Team messages · ${customer}`) }).getByTestId('team-messages-table')
+  await expect(list.locator('tbody tr')).toHaveCount(4)
+  await expect(list.locator('tbody tr').filter({ hasText: 'Suresh' })).toContainText('Sent')
+  await expect(list.locator('tbody tr').filter({ hasText: 'Vijay' })).toContainText('Ready to send')
+  await expect(list.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })).toContainText("you've been assigned as Captain")
+})
+
 test('clean up the admin template', async ({ browser }) => {
   test.skip(!deliveryId, 'nothing to clean up')
   const ctx = await browser.newContext()

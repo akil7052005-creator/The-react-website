@@ -67,10 +67,14 @@ export function useStaffPicker() {
  * "Send on WhatsApp" for a Ready team message: the window is opened inside the click (so popup blockers
  * allow it), then pointed at WhatsApp once the server has charged the credit and marked it Sent.
  */
-export async function sendTeamMessage(m: Pick<TeamMessageDto, 'id'>) {
+export async function sendTeamMessage(m: TeamMessageDto) {
   const win = window.open('', '_blank')
   try {
-    const res = await api.post<{ text: string; phone: string; message: TeamMessageDto }>(`/team/messages/${m.id}/send`)
+    // A "Team assigned" (Team template) message is a reminder: the reminders' Send, then shown as Sent here.
+    const res =
+      m.source === 'template'
+        ? await api.post<{ text: string; phone: string }>(`/reminders/${m.id}/send`).then((r) => ({ ...r, message: { ...m, status: 'SENT' as const, error: null, sentAt: new Date().toISOString() } }))
+        : await api.post<{ text: string; phone: string; message: TeamMessageDto }>(`/team/messages/${m.id}/send`)
     const url = whatsappSendUrl(res.phone, res.text)
     if (win) win.location.href = url
     else window.location.assign(url)

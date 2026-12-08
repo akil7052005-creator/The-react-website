@@ -83,6 +83,11 @@ export function dtPreview(message: string, type: DtType, values: Record<string, 
   const known = DT_PLACEHOLDERS[type]
   return message.replace(/\{([a-z_]+)\}/g, (whole, k: string) => (known.includes(k) && values[k] ? values[k] : whole))
 }
+/** A Team template's message for one person: its placeholders filled (an empty value leaves nothing); others stay as written. */
+export function dtRenderTeam(message: string, values: Record<string, string>): string {
+  const known = DT_PLACEHOLDERS.TEAM
+  return message.replace(/\{([a-z_]+)\}/g, (whole, k: string) => (known.includes(k) ? (values[k] ?? '') : whole))
+}
 export const DT_SAMPLE_VALUES: Record<string, string> = {
   ...REMINDER_SAMPLE_VALUES,
   gallery_link: 'https://www.wedmanage.com/p/abc123',

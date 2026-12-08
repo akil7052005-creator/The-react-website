@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import type { Reminder } from '@prisma/client'
+import type { Prisma, Reminder } from '@prisma/client'
 import {
   bookingDue,
   formatReminderDate,
@@ -27,7 +27,15 @@ export interface ReminderVars {
   reportTime?: string
   /** Photo selection: "after" = an update for a customer who has submitted (editing progress), sent only while the selection is submitted. */
   phase?: 'after'
+  /** A "Team assigned" message (Team template, type STAFF): filled in when the team was saved, sent as written. */
+  team?: true
+  /** Team: the person's role ("Captain" or their category). */
+  role?: string
+  captain?: boolean
 }
+
+/** Prisma filter: the "Team assigned" messages (reminders made from a Team template when a team is saved). */
+export const teamReminderWhere = (): Prisma.ReminderWhereInput => ({ type: 'STAFF', vars: { path: ['team'], equals: true } })
 
 export const readVars = (v: unknown): ReminderVars => (v && typeof v === 'object' ? (v as ReminderVars) : {})
 
@@ -49,6 +57,8 @@ export interface ReminderContext {
   /** Customer reminders: the Due the message mentions. */
   duePaise: number | null
   event: { bookingId: string; name: string; date: string } | null
+  /** A "Team assigned" message: its text is final (nothing to fill in). */
+  asWritten?: boolean
 }
 
 /**
@@ -93,6 +103,19 @@ export class ReminderContextService {
         cancel,
         duePaise,
         event: { bookingId: b.id, name: b.eventName, date: toIso(b.eventDate) },
+      }
+    }
+    if (r.type === 'STAFF' && vars.team) {
+      // "Team assigned" (Team template): to a team member who may not be on the Staff list; the text was filled in when the team was saved.
+      const b = r.eventBookingId ? await this.prisma.booking.findFirst({ where: { id: r.eventBookingId, studioId: r.studioId } }) : null
+      return {
+        values: { studio },
+        toName: '',
+        phone: '',
+        cancel: !b || b.deletedAt ? 'Booking was deleted' : null,
+        duePaise: null,
+        event: b ? { bookingId: b.id, name: b.eventName, date: toIso(b.eventDate) } : null,
+        asWritten: true,
       }
     }
     if (r.type === 'STAFF') {
@@ -145,6 +168,7 @@ export class ReminderContextService {
   }
 
   render(body: string, type: ReminderAudience, ctx: ReminderContext) {
+    if (ctx.asWritten) return { text: body, missing: [] as string[] }
     return renderReminder(body, type, ctx.values)
   }
 }

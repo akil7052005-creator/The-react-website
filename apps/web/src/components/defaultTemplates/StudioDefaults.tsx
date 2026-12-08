@@ -21,7 +21,7 @@ const SECTIONS = {
     title: 'Team templates',
     label: 'Team templates',
     testId: 'dt-studio-team-table',
-    note: 'For the Captain and each team member (not the customer), when you assign a team to a booking. Change the message for your studio.',
+    note: 'Sent to the Captain and each team member (not the customer), one message each, when you save Assign team. When you change a team, only new people or people with a new role get one. While it is on, it replaces their Duty assigned message below. Manual: Ready to send, you tap Send. Auto: made and sent like your other Auto reminders.',
   },
 } as const
 

@@ -180,7 +180,7 @@ export function TeamTemplates() {
   return (
     <section className="dt-studio" aria-label="Team messages">
       <h3 className="dt-studio-title">Team messages</h3>
-      <p className="muted">Sent right after you assign or update a booking’s team.</p>
+      <p className="muted">Sent right after you assign or update a booking’s team. While a Team template such as “Team assigned” is on, the Captain and members get that instead of their message here; the customer’s message is the same.</p>
       {q.isPending ? <TableSkeleton rows={3} cols={4} /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <TemplateTable rows={q.data} onEdit={setEditing} onReset={(t) => void reset(t)} />}
       {editing && <TeamTemplateModal kind={editing.kind} initial={editing.body} onSave={(b) => save(editing.kind, b)} onClose={() => setEditing(null)} />}
     </section>

@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 import {
   planTeamMessages,
   renderTeamMessage,
+  TEAM_CAPTAIN_ROLE,
   TEAM_DEFAULT_MESSAGES,
+  teamAssignedRecipients,
+  teamAssignedValues,
   teamForbiddenPlaceholders,
   teamListText,
   teamMessageValues,
   teamSchema,
   teamTemplateSchema,
 } from './assignTeam'
+import { dtRenderTeam } from './defaultTemplates'
 
 const captain = { name: 'Karthik', phone: '+919840022222' }
 const suresh = { name: 'Suresh', phone: '+919840033333', category: 'Traditional photographer' }
@@ -59,6 +63,37 @@ describe('who gets a message', () => {
   it('removing a member: only the captain (new list); nothing changed: nobody', () => {
     expect(planTeamMessages({ captain, members: [suresh, arjun] }, { captain, members: [suresh] })).toEqual({ customer: false, captain: true, memberPhones: [] })
     expect(planTeamMessages({ captain, members: [suresh] }, { captain, members: [suresh] })).toEqual({ customer: false, captain: false, memberPhones: [] })
+  })
+})
+
+describe('"Team assigned" template: one message per new or changed person', () => {
+  const vijay = { name: 'Vijay', phone: '+919840055555', category: 'Candid photographer' }
+  const who = (prev: Parameters<typeof teamAssignedRecipients>[0], next: Parameters<typeof teamAssignedRecipients>[1]) => teamAssignedRecipients(prev, next).map((p) => `${p.name}:${p.role}`)
+  it('first time: the Captain and every member', () => {
+    expect(who(null, { captain, members: [suresh, arjun] })).toEqual(['Karthik:Captain', 'Suresh:Traditional photographer', 'Arjun:Candid photographer'])
+    expect(teamAssignedRecipients(null, { captain, members: [] })[0]).toMatchObject({ captain: true, role: TEAM_CAPTAIN_ROLE })
+  })
+  it('edit: only the new person; unchanged and removed people get nothing', () => {
+    expect(who({ captain, members: [suresh, arjun] }, { captain, members: [suresh, vijay] })).toEqual(['Vijay:Candid photographer'])
+    expect(who({ captain, members: [suresh, arjun] }, { captain, members: [suresh] })).toEqual([])
+    expect(who({ captain, members: [suresh] }, { captain, members: [suresh] })).toEqual([])
+    // A renamed person with the same number and role is the same assignment.
+    expect(who({ captain, members: [suresh] }, { captain: { ...captain, name: 'Karthik R' }, members: [suresh] })).toEqual([])
+  })
+  it('edit: a new role counts as changed; a new Captain gets the Captain’s message', () => {
+    expect(who({ captain, members: [suresh] }, { captain, members: [{ ...suresh, category: 'Drone operator' }] })).toEqual(['Suresh:Drone operator'])
+    expect(who({ captain, members: [suresh] }, { captain: { name: 'Mani', phone: '+919840066666' }, members: [suresh] })).toEqual(['Mani:Captain'])
+    // A member promoted to Captain (still listed as a member too) gets the Captain's message only.
+    expect(who({ captain, members: [suresh] }, { captain: { name: 'Suresh', phone: suresh.phone }, members: [suresh, { ...captain, category: 'Candid photographer' }] })).toEqual(['Suresh:Captain', 'Karthik:Candid photographer'])
+  })
+  it('fills the role and the customer’s name and phone for each person', () => {
+    const [cap, member] = teamAssignedRecipients(null, { captain, members: [suresh] })
+    const input = { customerName: 'Priya', customerPhone: '+919840011111', event: 'Wedding', eventDate: '2026-12-20', location: null, studio: 'Golden Hour', captain }
+    const message = "Hi {member_name}, you've been assigned as {role} for {event} on {event_date}. Customer: {name}, contact: {phone}. – {studio}"
+    expect(dtRenderTeam(message, teamAssignedValues(cap, input))).toBe("Hi Karthik, you've been assigned as Captain for Wedding on 20 Dec 2026. Customer: Priya, contact: +91 98400 11111. – Golden Hour")
+    expect(dtRenderTeam(message, teamAssignedValues(member, input))).toBe("Hi Suresh, you've been assigned as Traditional photographer for Wedding on 20 Dec 2026. Customer: Priya, contact: +91 98400 11111. – Golden Hour")
+    // Captain's details, an empty location, and a word that isn't a Team value.
+    expect(dtRenderTeam('{captain_name} {captain_phone}|{location}|{due}', teamAssignedValues(member, input))).toBe('Karthik +91 98400 22222||{due}')
   })
 })
 
