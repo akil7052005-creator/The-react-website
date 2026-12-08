@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type BookingInvoiceDto, type InvoiceDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useBookingInvoices } from '../components/billing/bookingInvoiceApi'
 import { BookingInvoiceModal } from '../components/billing/BookingInvoiceModal'
@@ -19,12 +20,17 @@ import { Card, EmptyState, ErrorState, PageHeader, Pagination, TableSkeleton } f
 import { useDebouncedUrlSearch, useUrlState } from '../hooks/useUrlState'
 import { api } from '../lib/api'
 import { toastError } from '../lib/query'
+import { BOOKING_QUOTATION, NAV_LABELS } from '../nav'
 import { formatDate, formatMoney } from '../utils/format'
 
 const PAGE_SIZES = ['10', '25', '50', '100']
 
-/** /reminders/customers: bookings (customer, event, order price, payments) and their WhatsApp reminders. */
+/**
+ * Bookings (customer, event, order price, payments) and their WhatsApp reminders: the same page under Booking &
+ * Quotation → Booking (/booking-quotation/booking) and Reminders → Customer (/reminders/customers).
+ */
 function CustomerReminders() {
+  const inBookings = useLocation().pathname.startsWith(BOOKING_QUOTATION.booking)
   const [url, setUrl] = useUrlState({ tab: '', search: '', status: '', page: '1', limit: '10' })
   const [search, setSearch] = useDebouncedUrlSearch(url.search, (v) => setUrl({ search: v }))
   const [editing, setEditing] = useState<string | 'new' | null>(null)
@@ -123,7 +129,12 @@ function CustomerReminders() {
 
   return (
     <div className="stack rm-page">
-      <PageHeader eyebrow="Bookings & Reminders" title="Customer reminders" subtitle="Bookings and their payment and event reminders, sent on WhatsApp." actions={templatesTab ? undefined : addButton} />
+      <PageHeader
+        eyebrow={inBookings ? NAV_LABELS.bookingQuotation : NAV_LABELS.reminders}
+        title={inBookings ? 'Bookings' : 'Customer reminders'}
+        subtitle="Bookings and their payment and event reminders, sent on WhatsApp."
+        actions={templatesTab ? undefined : addButton}
+      />
       <RemindersBanner />
 
       <div className="tabs rm-tabs" role="tablist" aria-label="Customer reminders">

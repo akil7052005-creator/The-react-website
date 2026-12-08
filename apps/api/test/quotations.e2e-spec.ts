@@ -136,7 +136,7 @@ describe('Quotations', () => {
       quotationTitle: 'Photography and videography',
     })
     const n = await prisma.notification.findFirst({ where: { studioId: A.studioId, type: 'LEAD_RECEIVED' } })
-    expect(n).toMatchObject({ title: 'New quotation response', body: 'from <b>Divya</b> Raman (Wedding)', link: '/quotations?tab=responses' })
+    expect(n).toMatchObject({ title: 'New quotation response', body: 'from <b>Divya</b> Raman (Wedding)', link: '/booking-quotation/quotation?tab=responses' })
     expect((await A.agent.get('/api/v1/quotations').expect(200)).body[0].responseCount).toBe(1)
     // Another studio sees none of it.
     expect((await B.agent.get('/api/v1/quotation-responses').expect(200)).body.meta.total).toBe(0)

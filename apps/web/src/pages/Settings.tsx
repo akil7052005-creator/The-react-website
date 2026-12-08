@@ -14,6 +14,7 @@ import { StudioDefaultsCard } from '../components/selection/StudioDefaults'
 import { Card, CardSkeleton, ErrorState, PageHeader, Spinner, Toggle } from '../components/ui'
 import { api, isApiError } from '../lib/api'
 import { toastError } from '../lib/query'
+import { TEAM_MEMBERS } from '../nav'
 import { formatNumber } from '../utils/format'
 import { ChangePassword, LogoControls, ProfileForm } from './MyProfile'
 import { GoogleReviewLinkCard } from '../components/reviews/ReviewWidgets'
@@ -162,8 +163,8 @@ function RemindersSection() {
           <Link className="btn btn-ghost" to="/reminders/customers?tab=templates">
             <i className="bi bi-chat-square-text" /> Customer and Photo Selection templates
           </Link>
-          <Link className="btn btn-ghost" to="/reminders/staff?tab=templates">
-            <i className="bi bi-chat-square-text" /> Staff templates
+          <Link className="btn btn-ghost" to={`${TEAM_MEMBERS}?tab=templates`}>
+            <i className="bi bi-chat-square-text" /> Team member templates
           </Link>
         </div>
       </Card>

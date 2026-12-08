@@ -79,7 +79,8 @@ test('the page: only Customer quotations when ENQUIRY_FORMS_UI_HIDDEN (no tab ba
   await expect(newCq).toBeVisible()
   for (const tab of ['responses', 'my']) {
     await page.goto(`/quotations?tab=${tab}`)
-    await expect(page).toHaveURL(/\/quotations$/)
+    // The old address opens Booking & Quotation → Quotation.
+    await expect(page).toHaveURL(/\/booking-quotation\/quotation$/)
     await expect(newCq).toBeVisible()
   }
 

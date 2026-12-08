@@ -12,11 +12,12 @@ import { Card, EmptyState, ErrorState, PageHeader, Pagination, TableSkeleton } f
 import { useDebouncedUrlSearch, useUrlState } from '../hooks/useUrlState'
 import { api } from '../lib/api'
 import { toastError } from '../lib/query'
+import { NAV_LABELS } from '../nav'
 import { formatDate } from '../utils/format'
 
 const PAGE_SIZES = ['10', '25', '50', '100']
 
-/** /reminders/staff: the studio's staff and their duty reminders on WhatsApp. */
+/** /team-members (was Staff reminders, /reminders/staff): the studio's staff and their duty reminders on WhatsApp. */
 function StaffReminders() {
   const [url, setUrl] = useUrlState({ tab: '', search: '', page: '1', limit: '10' })
   const [search, setSearch] = useDebouncedUrlSearch(url.search, (v) => setUrl({ search: v }))
@@ -71,10 +72,10 @@ function StaffReminders() {
 
   return (
     <div className="stack rm-page">
-      <PageHeader eyebrow="Bookings & Reminders" title="Staff reminders" subtitle="Remind your photographers, videographers and team of their duty on WhatsApp." actions={templatesTab ? undefined : addButton} />
+      <PageHeader eyebrow="Team" title={NAV_LABELS.teamMembers} subtitle="Remind your photographers, videographers and team of their duty on WhatsApp." actions={templatesTab ? undefined : addButton} />
       <RemindersBanner />
 
-      <div className="tabs rm-tabs" role="tablist" aria-label="Staff reminders">
+      <div className="tabs rm-tabs" role="tablist" aria-label={NAV_LABELS.teamMembers}>
         <button role="tab" aria-selected={!templatesTab} className={!templatesTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
           Staff
         </button>

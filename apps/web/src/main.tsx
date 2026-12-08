@@ -37,6 +37,9 @@ import { PageSkeleton } from './components/ui'
 import AppLayout from './layout/AppLayout'
 import AdminLayout from './layout/AdminLayout'
 import RouteError from './pages/RouteError'
+// Pages made of other pages under shared tabs (small: loaded with the app).
+import { BookingQuotationIndex, BookingQuotationSection, MovedTo, QuotationTab, RemindersSection } from './pages/Sections'
+import { BOOKING_QUOTATION, REMINDERS, TEAM_MEMBERS } from './nav'
 
 // Each page is its own chunk, downloaded the first time it is opened. The layouts show a
 // skeleton (<Suspense> in Root and AppLayout) while a page's code loads.
@@ -61,6 +64,8 @@ const Billing = page(() => import('./pages/Billing'))
 const Expenses = page(() => import('./pages/Expenses'))
 const CustomerReminders = page(() => import('./pages/CustomerReminders'))
 const StaffReminders = page(() => import('./pages/StaffReminders'))
+const PhotoSelectionReminders = page(() => import('./pages/reminders/PhotoSelectionReminders'))
+const TeamReminders = page(() => import('./pages/reminders/TeamReminders'))
 const Settings = page(() => import('./pages/Settings'))
 const Reviews = page(() => import('./pages/Reviews'))
 const Quotations = page(() => import('./pages/Quotations'))
@@ -146,11 +151,32 @@ const studioRoutes: RouteObject[] = [
   { path: 'billing', element: <Billing /> },
   { path: 'expenses', element: <Expenses /> },
   { path: 'expenses/customer/:customerId', element: <ExpenseCustomer /> },
-  { path: 'reminders', element: <Navigate to="/reminders/customers" replace /> },
-  { path: 'reminders/customers', element: <CustomerReminders /> },
-  { path: 'reminders/staff', element: <StaffReminders /> },
+  // Booking & Quotation: the Quotations page and the bookings list under one set of tabs.
+  {
+    path: 'booking-quotation',
+    element: <BookingQuotationSection />,
+    children: [
+      { index: true, element: <BookingQuotationIndex /> },
+      { path: 'quotation', element: <QuotationTab><Quotations /></QuotationTab> },
+      { path: 'booking', element: <CustomerReminders /> },
+    ],
+  },
+  { path: 'quotations', element: <MovedTo to={BOOKING_QUOTATION.quotation} /> },
+  // Reminders: Customer (its old address), Photo Selection and Team, under one set of tabs.
+  {
+    path: 'reminders',
+    element: <RemindersSection />,
+    children: [
+      { index: true, element: <Navigate to={REMINDERS.customer} replace /> },
+      { path: 'customers', element: <CustomerReminders /> },
+      { path: 'photo-selection', element: <PhotoSelectionReminders /> },
+      { path: 'team', element: <TeamReminders /> },
+    ],
+  },
+  // Team members: what "Staff reminders" was, now its own sidebar item (the old address still opens it).
+  { path: 'team-members', element: <StaffReminders /> },
+  { path: 'reminders/staff', element: <MovedTo to={TEAM_MEMBERS} /> },
   { path: 'reviews', element: <Reviews /> },
-  { path: 'quotations', element: <Quotations /> },
   { path: 'settings', element: <Settings /> },
   { path: 'settings/:section', element: <Settings /> },
   { path: 'my-website', element: <MyWebsite /> },

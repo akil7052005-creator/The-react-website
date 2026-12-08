@@ -1146,7 +1146,8 @@ img {
   flex-wrap: wrap;
 }
 
-.tabs button {
+.tabs button,
+.tabs a {
   padding: 7px 14px;
   border-radius: 9px;
   font-weight: 600;
@@ -1155,10 +1156,21 @@ img {
   transition: background 0.2s, color 0.2s;
 }
 
-.tabs button.on {
+.tabs button.on,
+.tabs a.on {
   background: var(--surface);
   color: var(--wine);
   box-shadow: var(--shadow-sm);
+}
+
+/* Booking & Quotation, Reminders: the section's tabs above the open tab's page. */
+.section-tabs {
+  align-self: flex-start;
+}
+.section-tabs a {
+  text-decoration: none;
+  font-size: 14px;
+  padding: 8px 18px;
 }
 
 .tabs .save {

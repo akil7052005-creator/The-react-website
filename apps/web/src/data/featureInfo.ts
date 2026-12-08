@@ -140,11 +140,19 @@ export const featureInfo = {
     ],
     tip: 'Add costs on the day so the grand total for each customer stays accurate.'
   },
+  bookingQuotation: {
+    title: 'Booking & Quotation',
+    badge: 'From quote to booking',
+    icon: 'journal-bookmark',
+    summary: 'Your quotations and your bookings on one page, in two tabs.',
+    highlights: ['Quotation: make a quotation and send it on WhatsApp', 'Booking: bookings with order price, advance, invoice and team', 'Create booking from a quotation fills the booking in'],
+    tip: 'Mark a quotation Accepted, then Create booking: the booking and its invoice are made from it.'
+  },
   reminders: {
     title: 'WhatsApp Reminders',
     badge: 'Never miss a follow-up',
     icon: 'bell',
-    summary: 'Payment and event reminders for customers, and duty reminders for your staff, on WhatsApp.',
+    summary: 'Reminders for your customers, their photo selection and your team, on WhatsApp.',
     highlights: [
       'Schedule a reminder for any date and time, or send it now',
       'Reusable message templates with names, dates and amounts filled in',
@@ -169,7 +177,7 @@ export const featureInfo = {
     tip: 'Record each payment so reminders always mention the right amount.'
   },
   staffReminders: {
-    title: 'Staff reminders',
+    title: 'Team members',
     badge: 'Team on time',
     icon: 'people',
     summary: 'Remind photographers, videographers and assistants of their duty: event, venue and report time.',

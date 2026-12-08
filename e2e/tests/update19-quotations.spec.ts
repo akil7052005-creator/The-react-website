@@ -25,13 +25,13 @@ async function formsHidden(page: Page) {
   return me.features?.enquiryFormsUiHidden === true
 }
 
-test('studio: Quotations sits above Billing; create a quotation with an offer and share it', async ({ page }) => {
+test('studio: Booking & Quotation sits above Billing; create a quotation with an offer and share it', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'QUOTATIONS_ENABLED is off')
   test.skip(await formsHidden(page), 'My quotations is hidden (ENQUIRY_FORMS_UI_HIDDEN)')
   const nav = page.locator('.sidebar nav a.nav-link')
   const labels = (await nav.allTextContents()).map((t) => t.trim())
-  expect(labels.indexOf('Quotations')).toBe(labels.indexOf('Billing') - 1)
+  expect(labels.indexOf('Booking & Quotation')).toBe(labels.indexOf('Billing') - 1)
 
   await page.goto('/quotations')
   await page.getByRole('button', { name: 'Create quotation' }).first().click()

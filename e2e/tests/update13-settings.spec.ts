@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login, uniqueTag } from './helpers'
 
-// Sidebar order (desktop and the phone menu), the collapsible Reminders group, and the Settings page,
+// Sidebar order (desktop and the phone menu), Reminders and Team members highlighted on their pages, and the Settings page,
 // whose sections edit the same settings as their original place.
 
 test.describe.configure({ mode: 'serial' })
@@ -11,30 +11,21 @@ async function openMenu(page: Page) {
   if (phone(page)) await page.getByRole('button', { name: 'Open menu' }).click()
 }
 
-test('sidebar order, Reminders collapsed by default, Settings below Support Tickets', async ({ page }) => {
+test('sidebar order: Booking & Quotation, Reminders and Team members; Settings below Support Tickets', async ({ page }) => {
   await login(page)
   await openMenu(page)
   const sidebar = page.locator('aside.sidebar')
-  await expect(sidebar.getByRole('button', { name: 'Bookings & Reminders' })).toBeVisible()
+  await expect(sidebar.getByRole('link', { name: /Team members$/ })).toBeVisible()
   expect(await sidebar.locator('.nav-label').allInnerTexts()).toEqual(['SERVICES', 'BUSINESS', 'PLANS & WALLET', 'ACCOUNT'].map((s) => expect.stringMatching(new RegExp(`^${s}$`, 'i'))))
   const items = (label: string) => sidebar.locator('.nav-section').filter({ has: page.locator('.nav-label', { hasText: new RegExp(`^${label}$`, 'i') }) }).locator('.nav-link:visible > span:first-of-type')
   expect(await items('Services').allInnerTexts()).toEqual(['Dashboard', 'Photo Selection'])
-  expect((await items('Business').allInnerTexts()).filter((l) => l !== 'Quotations')).toEqual(['Billing', 'Expenses', 'Bookings & Reminders', 'My Website'])
+  expect(await items('Business').allInnerTexts()).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'My Website'])
   expect(await items('Plans & Wallet').allInnerTexts()).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
   expect(await items('Account').allInnerTexts()).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings'])
   await expect(sidebar.locator('.nav-badge', { hasText: 'New' })).toBeVisible()
-
-  // Only "Bookings & Reminders" until clicked; clicking toggles without navigating.
-  const toggle = sidebar.getByRole('button', { name: 'Bookings & Reminders' })
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(sidebar.getByRole('link', { name: 'Customer reminders' })).toBeHidden()
-  const url = page.url()
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(sidebar.getByRole('link', { name: 'Customer reminders' })).toBeVisible()
-  expect(page.url()).toBe(url)
-  await toggle.click()
-  await expect(sidebar.getByRole('link', { name: 'Customer reminders' })).toBeHidden()
+  // No group to open any more, and the old items are gone.
+  await expect(sidebar.getByRole('button', { name: 'Bookings & Reminders' })).toHaveCount(0)
+  await expect(sidebar.getByRole('link', { name: /^(Quotations|Staff reminders|Customer reminders)$/ })).toHaveCount(0)
 
   // Settings opens /settings.
   await sidebar.getByRole('link', { name: 'Settings' }).click()
@@ -42,13 +33,16 @@ test('sidebar order, Reminders collapsed by default, Settings below Support Tick
   await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeVisible()
 })
 
-test('a Reminders page opens the group with its sub-item highlighted; Settings is highlighted on /settings/*', async ({ page }) => {
+test('Reminders is highlighted on each of its tabs, Team members on its page; Settings is highlighted on /settings/*', async ({ page }) => {
   await login(page)
-  await page.goto('/reminders/staff')
+  await page.goto('/reminders/photo-selection')
   await openMenu(page)
   const sidebar = page.locator('aside.sidebar')
-  await expect(sidebar.getByRole('button', { name: 'Bookings & Reminders' })).toHaveAttribute('aria-expanded', 'true')
-  await expect(sidebar.getByRole('link', { name: 'Staff reminders' })).toHaveClass(/active/)
+  await expect(sidebar.getByRole('link', { name: /Reminders$/ })).toHaveClass(/active/)
+  await page.goto('/reminders/staff')
+  await expect(page).toHaveURL(/\/team-members$/)
+  await openMenu(page)
+  await expect(page.locator('aside.sidebar').getByRole('link', { name: 'Team members' })).toHaveClass(/active/)
   await page.goto('/settings/security')
   await openMenu(page)
   await expect(page.locator('aside.sidebar').getByRole('link', { name: 'Settings' })).toHaveClass(/active/)

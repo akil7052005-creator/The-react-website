@@ -5,6 +5,7 @@ import { Link, Navigate, useParams } from 'react-router-dom'
 import { phoneLabel, useQuotationDefaults, useQuotationResponse, useQuotationsLive } from '../components/quotations/quotationsApi'
 import { CardSkeleton, EmptyState, ErrorState } from '../components/ui'
 import { api, isApiError } from '../lib/api'
+import { BOOKING_QUOTATION } from '../nav'
 import { formatDate } from '../utils/format'
 
 /** A customer's quotation response, printable. "Print / Save as PDF" uses the browser's print dialog. */
@@ -34,7 +35,7 @@ export default function QuotationResponsePrint() {
       <div className="print-shell">
         <div className="card">
           {isApiError(r.error) && r.error.status === 404 ? (
-            <EmptyState icon="file-earmark-text" title="Response not found" text="It may have been deleted." action={<Link to="/quotations?tab=responses" className="btn btn-primary">Back to responses</Link>} />
+            <EmptyState icon="file-earmark-text" title="Response not found" text="It may have been deleted." action={<Link to={`${BOOKING_QUOTATION.quotation}?tab=responses`} className="btn btn-primary">Back to responses</Link>} />
           ) : (
             <ErrorState error={r.error ?? d.error} onRetry={() => void r.refetch()} />
           )}
@@ -48,7 +49,7 @@ export default function QuotationResponsePrint() {
   return (
     <div className="print-shell">
       <div className="print-toolbar no-print">
-        <Link to="/quotations?tab=responses" className="btn btn-ghost">
+        <Link to={`${BOOKING_QUOTATION.quotation}?tab=responses`} className="btn btn-ghost">
           <i className="bi bi-arrow-left" /> Back to responses
         </Link>
         <button className="btn btn-primary" onClick={() => window.print()}>

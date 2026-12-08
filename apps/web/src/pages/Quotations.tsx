@@ -15,6 +15,7 @@ import { Card, EmptyState, ErrorState, PageHeader, TableSkeleton, Toggle } from 
 import { useUrlState } from '../hooks/useUrlState'
 import { api } from '../lib/api'
 import { toastError } from '../lib/query'
+import { BOOKING_QUOTATION, NAV_LABELS } from '../nav'
 
 /** /quotations: the studio's quotations (with share links) and what customers sent back. */
 export default function Quotations() {
@@ -53,7 +54,7 @@ export default function Quotations() {
 
   if (!live) return <Navigate to="/" replace />
   // Hidden tabs (ENQUIRY_FORMS_UI_HIDDEN): their addresses open the page itself.
-  if (hideForms && (url.tab === 'responses' || url.tab === 'my')) return <Navigate to="/quotations" replace />
+  if (hideForms && (url.tab === 'responses' || url.tab === 'my')) return <Navigate to={BOOKING_QUOTATION.quotation} replace />
   const rows = list.data ?? []
 
   const remove = (q: QuotationDto) =>
@@ -78,7 +79,7 @@ export default function Quotations() {
   return (
     <div className="stack qt-page">
       <PageHeader
-        eyebrow="Business Suite"
+        eyebrow={NAV_LABELS.bookingQuotation}
         title="Quotations"
         subtitle={hideForms ? 'Create a quotation for your customer and send it as an image on WhatsApp.' : 'Make a quotation, share its link, and customers send their details and the services they need.'}
         actions={

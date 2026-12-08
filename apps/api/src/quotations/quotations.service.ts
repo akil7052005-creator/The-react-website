@@ -378,7 +378,7 @@ export class QuotationsService {
       type: 'LEAD_RECEIVED',
       title: 'New quotation response',
       body: `from ${input.name} (${input.event})`,
-      link: '/quotations?tab=responses',
+      link: '/booking-quotation/quotation?tab=responses',
       icon: 'file-earmark-text',
     })
     return { ok: true, message: `Thank you! ${q.studio.name} will contact you soon.` }

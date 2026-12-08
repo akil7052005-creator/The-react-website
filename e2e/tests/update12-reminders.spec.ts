@@ -22,16 +22,13 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
   await stubWhatsApp(page)
 
   if (desktop(page)) {
-    // Bookings & Reminders ▾ under Business, right after Expenses (Quotations, when on, sits above Billing); nothing else moved.
-    await expect(page.getByRole('button', { name: 'Bookings & Reminders' })).toBeVisible()
+    // Reminders under Business, right after Expenses; it opens on its Customer tab.
+    await expect(page.locator('aside.sidebar').getByRole('link', { name: /Reminders$/ })).toBeVisible()
     const labels = await page.locator('.nav-section').filter({ hasText: 'Billing' }).locator('.nav-link > span').allInnerTexts()
-    expect(labels.filter((l) => l !== 'Quotations').slice(0, 3)).toEqual(['Billing', 'Expenses', 'Bookings & Reminders'])
-    const toggle = page.getByRole('button', { name: 'Bookings & Reminders' })
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await page.getByRole('link', { name: 'Customer reminders' }).click()
-    await expect(page.getByRole('link', { name: 'Customer reminders' })).toHaveClass(/active/)
+    expect(labels.slice(labels.indexOf('Billing'), labels.indexOf('Billing') + 3)).toEqual(['Billing', 'Expenses', 'Reminders'])
+    await page.locator('aside.sidebar').getByRole('link', { name: /Reminders$/ }).click()
+    await expect(page).toHaveURL(/\/reminders\/customers$/)
+    await expect(page.getByRole('tab', { name: 'Customer' })).toHaveAttribute('aria-selected', 'true')
   } else {
     await page.goto('/reminders/customers')
   }

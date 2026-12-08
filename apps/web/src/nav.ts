@@ -1,5 +1,12 @@
 import { features } from './lib/env'
 
+/** The sidebar's names for the pages made of tabs (Sections.tsx), in one place. */
+export const NAV_LABELS = { bookingQuotation: 'Booking & Quotation', reminders: 'Reminders', teamMembers: 'Team members' } as const
+/** Each tab's address. Reminders → Customer keeps its old address (/reminders/customers). */
+export const BOOKING_QUOTATION = { quotation: '/booking-quotation/quotation', booking: '/booking-quotation/booking' } as const
+export const REMINDERS = { customer: '/reminders/customers', photoSelection: '/reminders/photo-selection', team: '/reminders/team' } as const
+export const TEAM_MEMBERS = '/team-members'
+
 // Sidebar menu, grouped into sections. Add a page here and in main.tsx.
 // Icons are Bootstrap Icons names: https://icons.getbootstrap.com
 export interface NavItem {
@@ -33,19 +40,14 @@ const allSections: { label: string; items: NavItem[] }[] = [
   {
     label: 'Business',
     items: [
-      { to: '/quotations', label: 'Quotations', icon: 'file-earmark-text', featureKey: 'quotations', serverFlag: 'quotations' },
+      // Quotation and Booking tabs (the Quotation tab only while Quotations is on).
+      { to: '/booking-quotation', label: NAV_LABELS.bookingQuotation, icon: 'journal-bookmark', featureKey: 'bookingQuotation' },
       { to: '/billing', label: 'Billing', icon: 'receipt', featureKey: 'billing' },
       { to: '/expenses', label: 'Expenses', icon: 'wallet2', featureKey: 'expenses' },
-      {
-        to: '/reminders',
-        label: 'Bookings & Reminders',
-        icon: 'bell',
-        featureKey: 'reminders',
-        children: [
-          { to: '/reminders/customers', label: 'Customer reminders', icon: 'person-heart', featureKey: 'customerReminders' },
-          { to: '/reminders/staff', label: 'Staff reminders', icon: 'people', featureKey: 'staffReminders' },
-        ],
-      },
+      // Customer, Photo Selection and Team tabs.
+      { to: '/reminders', label: NAV_LABELS.reminders, icon: 'bell', featureKey: 'reminders' },
+      // What "Staff reminders" was: the studio's staff and their duty reminders.
+      { to: TEAM_MEMBERS, label: NAV_LABELS.teamMembers, icon: 'people', featureKey: 'staffReminders' },
       { to: '/reviews', label: 'Reviews', icon: 'star', featureKey: 'reviews', serverFlag: 'reviews' },
       { to: '/my-website', label: 'My Website', icon: 'globe2', featureKey: 'myWebsite' },
     ],
