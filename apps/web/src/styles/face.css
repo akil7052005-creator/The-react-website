@@ -444,6 +444,24 @@
   font-size: 0.75rem;
   font-weight: 700;
 }
+/* How a photo was found by Look again: by the face (confirmed) or only by what the guest wears (possible). */
+.fr-photo-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 52px);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--text, #2a1e22);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.fr-photo-tag.look {
+  background: #fff3cd;
+  color: #5c4300;
+}
 .fr-photo-x {
   position: absolute;
   top: 4px;

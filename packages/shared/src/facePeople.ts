@@ -4,6 +4,7 @@
 // "sure"; one that only might be is "doubtful" and waits for the studio. Every other face is dropped.
 
 import { z } from 'zod'
+import { faceLookSchema } from './faceLook'
 import type { FaceGuestStatus } from './faceRecognition'
 
 export const FACE_DESCRIPTOR_SIZE = 128
@@ -99,7 +100,9 @@ const share = z.number().min(-1).max(2)
 export const facePeopleScanSchema = z.object({
   photoId: z.string().uuid(),
   aspect: z.number().min(0.05).max(20),
-  faces: z.array(z.object({ box: z.tuple([share, share, share, share]), descriptor, low: z.boolean().optional() })).max(FACE_PEOPLE_MAX_FACES),
+  faces: z.array(z.object({ box: z.tuple([share, share, share, share]), descriptor, low: z.boolean().optional(), look: faceLookSchema.optional() })).max(FACE_PEOPLE_MAX_FACES),
+  /** "Look again": compare with all of each guest's found photos, and by what they wear when the face is not clear. */
+  again: z.boolean().optional(),
 })
 export type FacePeopleScan = z.output<typeof facePeopleScanSchema>
 
@@ -127,6 +130,8 @@ export interface FacePeopleScanResult {
   taken: number[]
   learned: number
   added: number
+  /** Look again only: photos given to a guest as a "possible match" by what they wear. */
+  byLook?: number
 }
 
 /** A face circle's picture. box = [x, y, width, height, photo width / height]. */
@@ -134,6 +139,8 @@ export interface FaceCoverDto {
   thumbUrl: string
   box: number[]
 }
+
+export type FaceMatchBasis = 'face' | 'look'
 
 export interface FacePeopleGuestDto {
   guestId: string
@@ -175,7 +182,11 @@ export interface FacePeopleDto {
 export interface FaceGuestPhotosDto {
   guest: FacePeopleGuestDto
   /** `url`: the stored copy, larger than the thumbnail, for looking at the photo closely. */
-  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean }[]
+  /**
+   * `basis`: how the photo was matched: by the guest's face, or ("possible match") only by what they wear.
+   * `again`: found by Look again.
+   */
+  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean; basis: FaceMatchBasis; again: boolean }[]
 }
 
 /** Each guest's sure photos, to copy their originals into a folder per guest. */

@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { bookingInvoiceSchema } from '@weddyzone/shared'
+import { bookingInvoicePaymentSchema, bookingInvoiceSchema } from '@weddyzone/shared'
 import { z } from 'zod'
-import { StudioId } from '../auth/auth.decorators'
+import { AuthUser, CurrentUser, StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
 import { BookingInvoicesService } from './booking-invoices.service'
 
@@ -25,5 +25,17 @@ export class BookingInvoicesController {
   @ApiZodBody(bookingInvoiceSchema)
   create(@StudioId() studioId: string, @Body(zod(bookingInvoiceSchema)) body: z.output<typeof bookingInvoiceSchema>) {
     return this.bookingInvoices.create(studioId, body)
+  }
+
+  /** "Update": money received after the invoice was made. Makes the booking's next invoice and returns it. */
+  @Post(':bookingId/payments')
+  @ApiZodBody(bookingInvoicePaymentSchema)
+  addPayment(
+    @StudioId() studioId: string,
+    @CurrentUser() user: AuthUser,
+    @Param('bookingId', ParseUUIDPipe) bookingId: string,
+    @Body(zod(bookingInvoicePaymentSchema)) body: z.output<typeof bookingInvoicePaymentSchema>,
+  ) {
+    return this.bookingInvoices.addPayment(studioId, user.userId, bookingId, body)
   }
 }

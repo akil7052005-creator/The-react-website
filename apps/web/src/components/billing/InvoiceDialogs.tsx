@@ -147,6 +147,12 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
   const shown = id && picked?.from === id ? picked.id : id
   const q = useQuery({ queryKey: ['invoice', shown], queryFn: () => api.get<InvoiceDetailDto>(`/invoices/${shown}`), enabled: Boolean(shown) })
   const actions = useInvoiceActions(onPay)
+  // Closing the dialog forgets an older version that was picked: opening an invoice again shows the invoice itself.
+  const [lastId, setLastId] = useState(id)
+  if (lastId !== id) {
+    setLastId(id)
+    if (!id) setPicked(null)
+  }
   if (!id) return null
   const inv = q.data
   const open = inv && !inv.replacedBy && (inv.status === 'PENDING' || inv.status === 'OVERDUE')

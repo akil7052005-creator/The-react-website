@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type InvoiceDto, type Paginated } from '@weddyzone/shared'
+import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type BookingInvoiceDto, type InvoiceDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useBookingInvoices } from '../components/billing/bookingInvoiceApi'
 import { BookingInvoiceModal } from '../components/billing/BookingInvoiceModal'
+import { BookingInvoiceUpdateModal } from '../components/billing/BookingInvoiceUpdateModal'
 import { InvoiceDetailModal, RecordPaymentModal } from '../components/billing/InvoiceDialogs'
 import { useConfirm } from '../components/Modal'
 import { BookingFormModal, BookingRemindersModal, BookingStatusPill } from '../components/reminders/BookingModals'
@@ -49,6 +50,7 @@ function CustomerReminders() {
   const [invoicing, setInvoicing] = useState<BookingDto | null>(null)
   const [viewingInvoice, setViewingInvoice] = useState<string | null>(null)
   const [paying, setPaying] = useState<InvoiceDto | null>(null)
+  const [updating, setUpdating] = useState<{ booking: BookingDto; invoice: BookingInvoiceDto } | null>(null)
   const from = (page - 1) * limit + 1
   const filtered = Boolean(url.search || url.status)
 
@@ -84,9 +86,23 @@ function CustomerReminders() {
     return (
       <td className="rm-c-act">
         {invoice ? (
-          <button className="btn btn-sm btn-ghost" onClick={() => setViewingInvoice(invoice.invoiceId)} title={invoice.number} aria-label={`View invoice ${invoice.number} for ${b.customerName}`}>
-            <i className="bi bi-eye" aria-hidden="true" /> View
-          </button>
+          <span className="rm-inv-actions">
+            <button className="btn btn-sm btn-ghost" onClick={() => setViewingInvoice(invoice.invoiceId)} title={invoice.number} aria-label={`View invoice ${invoice.number} for ${b.customerName}`}>
+              <i className="bi bi-eye" aria-hidden="true" /> View
+            </button>
+            <span className="rm-inv-sep" aria-hidden="true">
+              |
+            </span>
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => setUpdating({ booking: b, invoice })}
+              disabled={invoice.status === 'PAID'}
+              title={invoice.status === 'PAID' ? `${invoice.number} is fully paid` : 'Add a payment received: makes the next invoice'}
+              aria-label={`Update invoice for ${b.customerName}`}
+            >
+              <i className="bi bi-cash-coin" aria-hidden="true" /> Update
+            </button>
+          </span>
         ) : (
           <button className="btn btn-sm btn-ghost" onClick={() => setInvoicing(b)} disabled={!invoices.ready} aria-label={`Create invoice for ${b.customerName}`}>
             <i className="bi bi-receipt" aria-hidden="true" /> Create
@@ -258,6 +274,17 @@ function CustomerReminders() {
           onClose={() => setInvoicing(null)}
           onCreated={(id) => {
             setInvoicing(null)
+            setViewingInvoice(id)
+          }}
+        />
+      )}
+      {updating && (
+        <BookingInvoiceUpdateModal
+          booking={rows.find((b) => b.id === updating.booking.id) ?? updating.booking}
+          invoice={updating.invoice}
+          onClose={() => setUpdating(null)}
+          onUpdated={(id) => {
+            setUpdating(null)
             setViewingInvoice(id)
           }}
         />

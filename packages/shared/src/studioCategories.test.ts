@@ -44,6 +44,7 @@ describe('studio categories', () => {
     expect(suggestRoleName('  Cinematic   Videography ')).toBe('Cinematic Videographer')
     expect(suggestRoleName('Photography')).toBe('Photographer')
     expect(suggestRoleName('Drone')).toBe('Drone operator')
+    expect(suggestRoleName('TV')).toBe('TV operator')
     expect(suggestRoleName('Lighting')).toBe('Lighting operator')
     expect(suggestRoleName('DJ')).toBe('DJ operator')
     expect(suggestRoleName('Drone operator')).toBe('Drone operator')

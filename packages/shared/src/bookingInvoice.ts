@@ -7,7 +7,7 @@ import { DEFAULT_SAC, GST_RATES, PAYMENT_METHODS, type InvoiceEffectiveStatus } 
 import { computeLine, type SupplyType } from './gst'
 import { uuidSchema } from './schemas/common'
 import { stateCodeSchema } from './schemas/studio'
-import { amountSchema, dateSchema, optionalText, requiredText } from './validators'
+import { amountSchema, dateSchema, optionalText, requiredText, todayIST } from './validators'
 
 export const bookingInvoiceSchema = z
   .object({
@@ -35,6 +35,19 @@ export const bookingInvoiceSchema = z
   })
 export type BookingInvoiceInput = z.input<typeof bookingInvoiceSchema>
 export type BookingInvoiceOutput = z.output<typeof bookingInvoiceSchema>
+
+/**
+ * "Update" on a booking's invoice: money received after the invoice was made. It adds a line to Payments
+ * received and makes the next invoice; the earlier one is kept as it was.
+ */
+export const bookingInvoicePaymentSchema = z.object({
+  /** Rupees received this time (not the total so far). */
+  amount: amountSchema,
+  paidOn: dateSchema.refine((v) => v <= todayIST(), 'Payment date cannot be in the future'),
+  method: z.enum(PAYMENT_METHODS, { error: 'Select how it was received' }),
+})
+export type BookingInvoicePaymentInput = z.input<typeof bookingInvoicePaymentSchema>
+export type BookingInvoicePaymentOutput = z.output<typeof bookingInvoicePaymentSchema>
 
 /** A booking's current invoice (cancelled invoices don't count). */
 export interface BookingInvoiceDto {

@@ -1,10 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common'
 import type { FaceEvent, FaceMatch, Prisma } from '@prisma/client'
 import {
+  allocateByLook,
   allocateFaces,
+  FACE_MORE_AGAIN_MAX,
   FACE_MORE_MAX,
   FACE_SURE_DISTANCE,
   faceDistance,
+  LOOK_BYTES,
+  LOOK_FACE_MAX,
   pickMoreFaces,
   type FaceConfirm,
   type FaceCoverDto,
@@ -79,13 +83,14 @@ export class FacePeopleService {
   /**
    * The guests who can be looked for: those with a face read from the photo they registered with. With
    * `more`, also some of their faces already found in this event's photos (sure ones, or ones the studio
-   * confirmed): what they look like here is a better guide than their registration photo alone.
+   * confirmed): what they look like here is a better guide than their registration photo alone. When
+   * looking again, up to FACE_MORE_AGAIN_MAX of them, spread across all of the guest's found photos.
    */
-  private async samples(db: Tx, faceEventId: string, more = false) {
+  private async samples(db: Tx, faceEventId: string, more = false, again = false) {
     const rows = await db.faceGuest.findMany({ where: { faceEventId }, select: { id: true, selfieKey: true, face: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
     const found = more
       ? await db.faceMatch.findMany({
-          where: { guest: { faceEventId }, removed: false, doubtful: false, descriptor: { not: null }, OR: [{ confirmed: true }, { distance: { lte: FACE_SURE_DISTANCE } }] },
+          where: { guest: { faceEventId }, removed: false, doubtful: false, basis: 'face', descriptor: { not: null }, OR: [{ confirmed: true }, { distance: { lte: FACE_SURE_DISTANCE } }] },
           select: { faceGuestId: true, descriptor: true, distance: true, confirmed: true },
           orderBy: { distance: 'asc' },
           take: 4000,
@@ -95,7 +100,7 @@ export class FacePeopleService {
       if (!g.face || g.face.selfieKey !== g.selfieKey) return []
       const descriptors = [g.face.descriptor, g.face.descriptor2].flatMap((d) => (d ? [toNumbers(d)] : []))
       if (!descriptors.length) return []
-      const mine = pickMoreFaces(found.filter((m) => m.faceGuestId === g.id), FACE_MORE_MAX).map((m) => toNumbers(m.descriptor!))
+      const mine = pickMoreFaces(found.filter((m) => m.faceGuestId === g.id), again ? FACE_MORE_AGAIN_MAX : FACE_MORE_MAX).map((m) => toNumbers(m.descriptor!))
       return [{ id: g.id, key: g.selfieKey, descriptors, more: mine }]
     })
   }
@@ -203,11 +208,15 @@ export class FacePeopleService {
   async addPhoto(studioId: string, projectId: string, b: FacePeopleScan): Promise<FacePeopleScanResult> {
     const e = await this.event(studioId, projectId)
     if (!(await this.prisma.photo.findFirst({ where: { ...this.faces.scanWhere(e), id: b.photoId }, select: { id: true } }))) throw notFound('Photo')
-    const found = b.faces.map((f) => ({ box: [...f.box, b.aspect], low: f.low, descriptor: fromBase64(f.descriptor) }))
+    const found = b.faces.map((f) => ({ box: [...f.box, b.aspect], low: f.low, descriptor: fromBase64(f.descriptor), look: f.look ? Buffer.from(f.look, 'base64') : null }))
     if (found.some((f) => f.descriptor.some((n) => !Number.isFinite(n)))) throw badRequest('Invalid face data')
-    const result: FacePeopleScanResult = { ok: true, taken: [], learned: 0, added: 0 }
+    if (found.some((f) => f.look && f.look.length !== LOOK_BYTES)) throw badRequest('Invalid look data')
+    // Look again: the second step after Find guests. It compares with more of each guest's found photos, and
+    // also looks at what the guest wears where their face is not clear.
+    const again = b.again === true
+    const result: FacePeopleScanResult = { ok: true, taken: [], learned: 0, added: 0, ...(again ? { byLook: 0 } : {}) }
     await this.change(e.id, async (tx) => {
-      const guests = await this.samples(tx, e.id, true)
+      const guests = await this.samples(tx, e.id, true, again)
       // Nobody to look for yet: not recorded, so it is read once someone registers.
       if (!guests.length) return
       const key = { faceEventId: e.id, photoId: b.photoId }
@@ -224,9 +233,14 @@ export class FacePeopleService {
         if (i < 0) continue
         taken.add(i)
         const mine = guests.find((g) => g.id === r.faceGuestId)
-        if (r.descriptor || !mine) continue
+        // What they wear is kept with their sure photos, to find them where their face is not clear.
+        const lookData = !r.look && found[i].look ? { look: found[i].look } : {}
+        if (r.descriptor || !mine) {
+          if (lookData.look) await tx.faceMatch.update({ where: { id: r.id }, data: lookData })
+          continue
+        }
         const own = Math.min(...mine.descriptors.map((d) => faceDistance(found[i].descriptor, d)))
-        await tx.faceMatch.update({ where: { id: r.id }, data: { descriptor: toBytes(found[i].descriptor), distance: own } })
+        await tx.faceMatch.update({ where: { id: r.id }, data: { descriptor: toBytes(found[i].descriptor), distance: own, ...lookData } })
         if (r.confirmed || own <= FACE_SURE_DISTANCE) result.learned++
       }
 
@@ -242,13 +256,14 @@ export class FacePeopleService {
       if (drop.length) await tx.faceMatch.deleteMany({ where: { id: { in: drop } } })
       for (const a of all) {
         const i = candidates[a.face].i
-        const data = { box: found[i].box, descriptor: toBytes(found[i].descriptor), distance: a.own }
+        // Matched by the face (a photo first found by what the guest wears is now confirmed by the face).
+        const data = { box: found[i].box, descriptor: toBytes(found[i].descriptor), distance: a.own, basis: 'face', ...(found[i].look ? { look: found[i].look } : {}) }
         const old = maybe.get(a.guest)
         if (!old) {
-          await tx.faceMatch.create({ data: { faceGuestId: a.guest, photoId: b.photoId, source: 'ai', doubtful: a.doubtful, ...data } })
+          await tx.faceMatch.create({ data: { faceGuestId: a.guest, photoId: b.photoId, source: 'ai', doubtful: a.doubtful, ...(again ? { again: true } : {}), ...data } })
           touched.add(a.guest)
         } else if (old.doubtful && !a.doubtful) {
-          await tx.faceMatch.update({ where: { id: old.id }, data: { ...data, doubtful: false } })
+          await tx.faceMatch.update({ where: { id: old.id }, data: { ...data, doubtful: false, ...(again ? { again: true } : {}) } })
           touched.add(a.guest)
         } else {
           await tx.faceMatch.update({ where: { id: old.id }, data })
@@ -257,6 +272,33 @@ export class FacePeopleService {
           taken.add(i)
           if (!old || old.doubtful) result.added++
           if (a.own <= FACE_SURE_DISTANCE) result.learned++
+        }
+      }
+
+      // Look again: a face no guest could be told from by its face may still be a guest by what they wear (the
+      // colours of their hair and clothes in their sure photos). Only a "possible match": it waits for the studio.
+      if (again && found.some((f) => f.look)) {
+        const claimed = new Set([...taken, ...all.map((a) => candidates[a.face].i)])
+        const allocated = new Set(all.map((a) => a.guest))
+        const open = new Set(pool.map((g) => g.id).filter((id) => !allocated.has(id) && !maybe.has(id)))
+        const looks = await tx.faceMatch.findMany({
+          where: { guest: { faceEventId: e.id }, removed: false, look: { not: null }, photoId: { not: b.photoId }, OR: [{ doubtful: false }, { confirmed: true }] },
+          select: { faceGuestId: true, look: true },
+          take: 6000,
+        })
+        const lookGuests = guests
+          .map((g) => ({ id: g.id, looks: looks.filter((m) => m.faceGuestId === g.id).map((m) => Array.from(m.look!)), open: open.has(g.id) }))
+          .filter((g) => g.looks.length)
+        const lookFaces = found.map((f, i) => ({ look: f.look ? Array.from(f.look) : null, open: !claimed.has(i) }))
+        for (const a of allocateByLook(lookFaces, lookGuests)) {
+          const f = found[a.face]
+          const own = Math.min(...guests.find((g) => g.id === a.guest)!.descriptors.map((d) => faceDistance(f.descriptor, d)))
+          if (own > LOOK_FACE_MAX) continue
+          await tx.faceMatch.create({
+            data: { faceGuestId: a.guest, photoId: b.photoId, source: 'ai', doubtful: true, basis: 'look', again: true, box: f.box, descriptor: toBytes(f.descriptor), distance: own, look: f.look },
+          })
+          touched.add(a.guest)
+          result.byLook = (result.byLook ?? 0) + 1
         }
       }
 
@@ -296,7 +338,7 @@ export class FacePeopleService {
       guest: row.dto,
       photos: row.mine.map((m) => {
         const p = row.photo(m.photoId)
-        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful }
+        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful, basis: m.basis === 'look' ? ('look' as const) : ('face' as const), again: m.again }
       }),
     }
   }

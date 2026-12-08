@@ -117,7 +117,8 @@ function useScanner(projectId: string) {
 
   /**
    * `originals`: the folder on this computer to read from instead of the smaller stored copies.
-   * `again`: read every photo again, not only the new ones (the guests' found photos now help find more).
+   * `again`: only the second step (the Look again button): every photo is read again, not only the new ones.
+   * Find guests (not `again`) is step 1; when it has read photos it goes straight on to step 2 by itself.
    */
   const run = useCallback(
     async (photos: boolean, originals?: DirEntryHandle, again = false) => {
@@ -127,46 +128,72 @@ function useScanner(projectId: string) {
       try {
         setProgress({ text: 'Getting the face finder ready…', done: 0, total: 0 })
         await loadFaceEngine()
-        let data = await api.get<FacePeopleDto>(peopleBase(projectId))
-        let failed = await readNewSelfies(projectId, data.selfies, (i, n) => setProgress({ text: `Reading guest photo ${i + 1} of ${n}`, done: i, total: n }))
+        const first = await api.get<FacePeopleDto>(peopleBase(projectId))
+        const selfiesFailed = await readNewSelfies(projectId, first.selfies, (i, n) => setProgress({ text: `Reading guest photo ${i + 1} of ${n}`, done: i, total: n }))
         if (!photos) return
-        data = await api.get<FacePeopleDto>(again ? `${peopleBase(projectId)}?all=1` : peopleBase(projectId))
-        if (data.guests.every((g) => g.selfieUnclear)) return void toast.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
-        if (!data.pending.length) return void toast.success('No new photos to read')
-        const looked = createRun()
-        let found = new Map<string, FileEntryHandle>()
-        if (originals) {
-          setProgress({ text: 'Finding the originals…', done: 0, total: 0 })
-          found = await findOriginals(originals, data.pending)
-          if (found.size < data.pending.length) toast.info(`${nf.format(data.pending.length - found.size)} originals not found: their stored copies are read instead.`)
-        }
-        let row = 0
-        let lastRefresh = Date.now()
-        for (const [i, p] of data.pending.entries()) {
-          if (stop.current) break
-          setProgress({ text: `Reading photo ${nf.format(i + 1)} of ${nf.format(data.pending.length)}`, done: i, total: data.pending.length })
-          try {
-            const handle = found.get(p.photoId)
-            const stored = () => fetchPicture(p.url).then((b) => readPhoto(projectId, p.photoId, b, looked))
-            // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
-            if (handle) await handle.getFile().then((f) => readPhoto(projectId, p.photoId, f, looked)).catch(stored)
-            else await stored()
-            row = 0
-          } catch (e) {
-            failed++
-            if (++row >= MAX_FAILS) throw e
+
+        /** One pass over the photos. `second`: step 2 (Look again), over every photo. Null when there was nothing to do. */
+        const pass = async (second: boolean) => {
+          const data = await api.get<FacePeopleDto>(second ? `${peopleBase(projectId)}?all=1` : peopleBase(projectId))
+          if (data.guests.every((g) => g.selfieUnclear)) return void toast.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
+          if (!data.pending.length) return void toast.success('No new photos to read')
+          const looked = createRun(second)
+          let found = new Map<string, FileEntryHandle>()
+          if (originals) {
+            setProgress({ text: 'Finding the originals…', done: 0, total: 0 })
+            found = await findOriginals(originals, data.pending)
+            if (found.size < data.pending.length) toast.info(`${nf.format(data.pending.length - found.size)} originals not found: their stored copies are read instead.`)
           }
-          if (Date.now() - lastRefresh > 8000) {
-            lastRefresh = Date.now()
-            refresh()
+          let failed = 0
+          let row = 0
+          let lastRefresh = Date.now()
+          for (const [i, p] of data.pending.entries()) {
+            if (stop.current) break
+            setProgress({
+              text: second ? `Looking again for missed photos… ${nf.format(i + 1)} of ${nf.format(data.pending.length)}` : `Reading photo ${nf.format(i + 1)} of ${nf.format(data.pending.length)}`,
+              done: i,
+              total: data.pending.length,
+            })
+            try {
+              const handle = found.get(p.photoId)
+              const stored = () => fetchPicture(p.url).then((b) => readPhoto(projectId, p.photoId, b, looked))
+              // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
+              if (handle) await handle.getFile().then((f) => readPhoto(projectId, p.photoId, f, looked)).catch(stored)
+              else await stored()
+              row = 0
+            } catch (e) {
+              failed++
+              if (++row >= MAX_FAILS) throw e
+            }
+            if (Date.now() - lastRefresh > 8000) {
+              lastRefresh = Date.now()
+              refresh()
+            }
           }
+          // Everything read is now known: the faces not taken yet are looked at once more.
+          if (!stop.current) {
+            const text = second ? 'Looking again for missed photos' : 'Checking the photos once more with the guests found'
+            await lookAgain(projectId, looked, (i, n) => setProgress({ text: `${text}: ${nf.format(i + 1)} of ${nf.format(n)}`, done: i, total: n }), () => stop.current)
+          }
+          return { read: data.pending.length, failed, added: looked.added, byLook: looked.byLook }
         }
-        // Everything read is now known: the faces not taken yet are looked at once more.
-        if (!stop.current) await lookAgain(projectId, looked, (i, n) => setProgress({ text: `Checking the photos once more with the guests found: ${nf.format(i + 1)} of ${nf.format(n)}`, done: i, total: n }), () => stop.current)
+
+        const one = await pass(again)
+        if (!one) return
+        let { failed, added, byLook } = one
+        // Step 1 is finished for every registered guest: step 2 starts by itself, with no click.
+        if (!again && one.read > 0 && !stop.current) {
+          refresh()
+          const two = await pass(true)
+          if (two) ({ failed, added, byLook } = { failed: two.failed, added: one.added + two.added, byLook: two.byLook })
+        }
+        failed += selfiesFailed
         if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)
         else if (stop.current) toast.success('Stopped. What was read is saved.')
-        else if (again) toast.success(looked.added ? `${count(looked.added)} more found for your guests` : 'No more photos found')
-        else toast.success('Done')
+        else {
+          const guess = byLook ? ` ${count(byLook)} found only by what the guest wears: please check ${byLook === 1 ? 'it' : 'them'}.` : ''
+          toast.success((added ? `${count(added)} more found for your guests.` : 'No more photos found.') + guess)
+        }
       } catch (e) {
         toast.error(message(e, 'Could not read the photos'))
       } finally {
@@ -245,7 +272,9 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
         </div>
         {check ? (
           <>
-            <p className="muted">These might be {g.name}. They are not sent until you say yes.</p>
+            <p className="muted">
+              These might be {g.name}. They are not sent until you say yes. A photo marked “Possible match” was found only by the colours of their clothes and hair, because their face was not clear: look at it carefully.
+            </p>
             <div className="fr-person-actions">
               <button type="button" className="btn btn-ghost" onClick={() => onPick(g.guestId)}>
                 Back to {g.name}’s photos
@@ -294,6 +323,15 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
             {shown.map((ph, i) => (
               <figure key={ph.photoId} className="fr-photo">
                 <img src={fileUrl(ph.thumbUrl)} alt="" loading="lazy" title="Double-click to see it larger" onDoubleClick={() => setZoom(i)} />
+                {ph.basis === 'look' && ph.doubtful ? (
+                  <span className="fr-photo-tag look" data-testid="match-possible" title="Found by the colours of their clothes and hair, not by their face. Check it carefully.">
+                    Possible match · clothes &amp; hair
+                  </span>
+                ) : ph.again && !ph.doubtful ? (
+                  <span className="fr-photo-tag" data-testid="match-confirmed" title="Found by Look again, by their face.">
+                    Confirmed match · face
+                  </span>
+                ) : null}
                 <button type="button" className="fr-photo-zoom" title="See it larger" aria-label="View larger" onClick={() => setZoom(i)}>
                   <i className="bi bi-zoom-in" aria-hidden="true" />
                 </button>
@@ -437,7 +475,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
           </div>
         )}
         {!progress && data!.scanned > 0 && (
-          <p className="muted">Look again reads every photo once more. It uses each guest’s found photos to find the ones that were missed.</p>
+          <p className="muted">Look again reads every photo once more. It uses all of each guest’s found photos, by their faces and by the colours of their clothes and hair, to find the ones that were missed. It starts by itself when Find guests finishes.</p>
         )}
       </Card>
       <Card title={`Registered guests (${nf.format(guests.length)})`}>

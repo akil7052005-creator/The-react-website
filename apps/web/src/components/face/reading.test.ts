@@ -8,7 +8,7 @@ import { readFaces } from './engine'
 import { createRun, lookAgain, readPhoto } from './reading'
 
 const post = vi.mocked(api.post)
-const face = (name: string, low = false) => ({ box: [0.1, 0.1, 0.2, 0.3] as [number, number, number, number], size: 1, low, descriptor: name })
+const face = (name: string, low = false) => ({ box: [0.1, 0.1, 0.2, 0.3] as [number, number, number, number], size: 1, low, descriptor: name, look: undefined as string | undefined })
 const result = (taken: number[], learned = 0, added = 0) => ({ ok: true, taken, learned, added })
 const bodyOf = (call: number) => post.mock.calls[call][1] as { photoId: string; faces: { descriptor: string; low?: boolean }[] }
 
@@ -70,6 +70,30 @@ describe('reading photos, then looking again with what was learned', () => {
     post.mockResolvedValue(result([], 1, 0))
     await lookAgain('p1', run)
     expect(post).toHaveBeenCalledTimes(1 + 3)
+  })
+
+  it('sends what each person wears with their face; only Look again says so, and it keeps saying so when it re-sends', async () => {
+    // Step 1 (Find guests): the look goes along, the Look-again flag does not.
+    const one = createRun()
+    vi.mocked(readFaces).mockResolvedValueOnce({ aspect: 1.5, faces: [{ ...face('a'), look: 'LOOK-A' }, face('b')] })
+    post.mockResolvedValueOnce(result([], 0, 0))
+    await readPhoto('p1', 'photo-1', new Blob(['x']), one)
+    expect(bodyOf(0).faces.map((f) => (f as { look?: string }).look)).toEqual(['LOOK-A', undefined])
+    expect(post.mock.calls[0][1]).not.toHaveProperty('again')
+
+    // Step 2 (Look again): flagged, counts the photos found by clothes, and the second look is flagged too.
+    const two = createRun(true)
+    expect(two.again).toBe(true)
+    vi.mocked(readFaces).mockResolvedValueOnce({ aspect: 1.5, faces: [{ ...face('c'), look: 'LOOK-C' }] })
+    post.mockResolvedValueOnce({ ...result([], 1, 0), byLook: 2 })
+    await readPhoto('p1', 'photo-2', new Blob(['x']), two)
+    expect(post.mock.calls[1][1]).toMatchObject({ again: true })
+    expect(two.byLook).toBe(2)
+    post.mockResolvedValue({ ...result([], 0, 0), byLook: 1 })
+    await lookAgain('p1', two)
+    expect(post.mock.calls[2][1]).toMatchObject({ photoId: 'photo-2', again: true })
+    expect((post.mock.calls[2][1] as { faces: { look?: string }[] }).faces[0].look).toBe('LOOK-C')
+    expect(two.byLook).toBe(3)
   })
 
   it('skips a photo that fails the second time, and stops when asked', async () => {

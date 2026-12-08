@@ -9,6 +9,7 @@ import {
   financialYearStart,
   formatInvoiceNumber,
   invoiceIncludedGst,
+  type PaymentMethod,
   revisedPaidPaise,
   supplyTypeFor,
   todayIST,
@@ -37,6 +38,82 @@ export async function replacedInvoices(db: PrismaService | Tx, studioId: string)
 
 /** Days between two dates (never negative). */
 const days = (from: Date, to: Date) => Math.max(0, Math.round((to.getTime() - from.getTime()) / 86_400_000))
+
+/** The booking's newest invoice that is not cancelled or deleted, with what it is made of. */
+export function latestBookingInvoice(tx: Tx, studioId: string, bookingId: string) {
+  return tx.bookingInvoice
+    .findFirst({
+      where: { studioId, bookingId, invoice: current },
+      orderBy: [{ createdAt: 'desc' }, { invoice: { number: 'desc' } }],
+      include: { invoice: { include: { items: { orderBy: { position: 'asc' } }, payments: { orderBy: [{ paidOn: 'asc' }, { createdAt: 'asc' }] } } } },
+    })
+    .then((link) => link?.invoice ?? null)
+}
+export type LatestBookingInvoice = NonNullable<Awaited<ReturnType<typeof latestBookingInvoice>>>
+
+/**
+ * The invoice's next version with one more payment: the same items and totals, every earlier payment kept as
+ * it was (that is the "Payments received" history), and the new one added. It takes the next number; the
+ * earlier version is not touched. `prev` is the booking's newest invoice, read inside the same transaction.
+ */
+export async function addPaymentVersion(
+  tx: Tx,
+  studioId: string,
+  bookingId: string,
+  prev: LatestBookingInvoice,
+  payment: { amountPaise: number; method: PaymentMethod; paidOn: Date },
+): Promise<{ id: string; number: string }> {
+  const today = todayIST()
+  const issueDate = toDate(today)
+  const dueDate = toIso(prev.dueDate) >= today ? prev.dueDate : new Date(issueDate.getTime() + days(prev.issueDate, prev.dueDate) * 86_400_000)
+  const paid = prev.amountPaid + payment.amountPaise
+  const fullyPaid = prev.total > 0 && paid >= prev.total
+  const fy = financialYearStart(today)
+
+  const seq = await nextSequence(tx, studioId, `INV-${fy}`, 1)
+  const invoice = await tx.invoice.create({
+    data: {
+      studioId,
+      number: formatInvoiceNumber(fy, seq),
+      clientId: prev.clientId,
+      eventId: prev.eventId,
+      issueDate,
+      dueDate,
+      placeOfSupply: prev.placeOfSupply,
+      supplierState: prev.supplierState,
+      subtotal: prev.subtotal,
+      cgst: prev.cgst,
+      sgst: prev.sgst,
+      igst: prev.igst,
+      total: prev.total,
+      amountPaid: paid,
+      ...(fullyPaid ? { status: 'PAID' as const, paidAt: new Date() } : {}),
+      notes: prev.notes,
+      items: {
+        create: prev.items.map((it) => ({
+          position: it.position,
+          description: it.description,
+          sac: it.sac,
+          qty: it.qty,
+          rate: it.rate,
+          gstRate: it.gstRate,
+          taxable: it.taxable,
+          tax: it.tax,
+          total: it.total,
+        })),
+      },
+      payments: {
+        create: [
+          ...prev.payments.map((p) => ({ amount: p.amount, method: p.method, paidOn: p.paidOn, reference: p.reference })),
+          { amount: payment.amountPaise, method: payment.method, paidOn: payment.paidOn, reference: null },
+        ],
+      },
+    },
+    select: { id: true, number: true },
+  })
+  await tx.bookingInvoice.create({ data: { studioId, bookingId, invoiceId: invoice.id } })
+  return invoice
+}
 
 /**
  * Makes the booking invoice's next version from the booking's new price and received amount, inside the

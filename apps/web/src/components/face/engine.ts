@@ -4,6 +4,7 @@
 // The detector looks at its own small copy of whatever it is given, then reads each face it finds from the
 // full picture handed to it. So the bigger that picture (the original), the more detail each face has.
 
+import { lookFromRegions, lookRegions, type LookRect } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 import { brightnessAndSharpness } from './selfie'
@@ -106,6 +107,28 @@ export function faceQuality(canvas: HTMLCanvasElement, box: Box) {
   return brightnessAndSharpness(gray, w, h)
 }
 
+/** The colours of a part of the picture, read from a small copy of it. */
+const LOOK_SIDE = 12
+function pixelsOf(canvas: HTMLCanvasElement, r: LookRect | null) {
+  if (!r) return null
+  const c = Object.assign(document.createElement('canvas'), { width: LOOK_SIDE, height: LOOK_SIDE })
+  const ctx = c.getContext('2d', { willReadFrequently: true })!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(canvas, r.x, r.y, r.width, r.height, 0, 0, LOOK_SIDE, LOOK_SIDE)
+  return ctx.getImageData(0, 0, LOOK_SIDE, LOOK_SIDE).data
+}
+
+/**
+ * What the person beside this face wears: the colours of their hair above the face and of their clothes below
+ * it (base64), or undefined when the picture ends too close to the face to see the clothes. Only colours are
+ * kept, never pictures. Look again uses it where a face is too small or blurry to be told apart.
+ */
+export function faceLook(canvas: HTMLCanvasElement, box: Box): string | undefined {
+  const { hair, torso } = lookRegions(box, canvas.width, canvas.height)
+  const look = lookFromRegions(pixelsOf(canvas, hair), pixelsOf(canvas, torso))
+  return look ? btoa(String.fromCharCode(...look)) : undefined
+}
+
 /** 128 floats (little-endian) as base64, as the server expects them. */
 function encode(d: Float32Array) {
   const view = new DataView(new ArrayBuffer(d.length * 4))
@@ -140,6 +163,7 @@ export async function readFaces(source: Blob, maxFaces = 100) {
         size: box.width * box.height,
         low: Math.min(box.width, box.height) < LOW_FACE_PX || faceQuality(canvas, box).sharpness < LOW_SHARPNESS,
         descriptor: encode(descriptor),
+        look: faceLook(canvas, box),
       })),
   }
 }

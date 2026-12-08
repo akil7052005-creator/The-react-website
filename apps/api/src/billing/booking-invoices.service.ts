@@ -1,16 +1,23 @@
 import { Injectable } from '@nestjs/common'
 import {
+  bookingDue,
   bookingInvoiceRatePaise,
   computeLine,
+  formatINR,
   supplyTypeFor,
   todayIST,
   toPaise,
   type BookingInvoiceDto,
   type BookingInvoiceOutput,
+  type BookingInvoicePaymentOutput,
+  type InvoiceDetailDto,
   type InvoiceDto,
 } from '@weddyzone/shared'
 import { badRequest, conflict, notFound } from '../common/errors'
+import { toDate } from '../common/util'
+import { UsageService } from '../core/usage.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { addPaymentVersion, latestBookingInvoice } from './booking-invoice-versions'
 import { InvoicesService, invoiceStatus } from './invoices.service'
 
 /** A booking's current invoice: not deleted and not cancelled. */
@@ -26,6 +33,7 @@ export class BookingInvoicesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly invoices: InvoicesService,
+    private readonly usage: UsageService,
   ) {}
 
   /** The current invoice of each of these bookings (bookings without one are left out). */
@@ -83,5 +91,40 @@ export class BookingInvoicesService {
     if (!input.received) return invoice
     // What the customer already paid, so the invoice shows the right balance.
     return this.invoices.recordPayment(studioId, invoice.id, { amount: input.received, method: input.receivedMethod, paidOn: todayIST(), reference: 'Received with the booking' })
+  }
+
+  /**
+   * "Update" on a booking's invoice: money received after it was made. The payment joins the invoice's
+   * Payments received, the totals are worked out again, and the next invoice number is used; the earlier
+   * invoice stays exactly as it was. The booking's own payments get the same entry, so its balance and its
+   * payment reminders agree with the invoice (never more than the booking's order price, in case the
+   * invoice has GST on top of it).
+   */
+  async addPayment(studioId: string, userId: string, bookingId: string, input: BookingInvoicePaymentOutput): Promise<InvoiceDetailDto> {
+    await this.usage.assertWritable(studioId)
+    if (!(await this.prisma.booking.findFirst({ where: { id: bookingId, studioId, deletedAt: null }, select: { id: true } }))) throw notFound('Booking')
+    const amount = toPaise(input.amount)
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      // Locked, so two updates at once can't both use the same balance or make the same number twice.
+      await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${bookingId}::uuid FOR UPDATE`
+      const prev = await latestBookingInvoice(tx, studioId, bookingId)
+      if (!prev) throw conflict('This booking has no invoice yet. Create it first.')
+      const balance = prev.total - prev.amountPaid
+      if (balance <= 0) throw conflict(`Invoice ${prev.number} is already fully paid`)
+      if (amount > balance) throw badRequest('Payment is more than the balance due', { amount: `The balance due is ${formatINR(balance)}` })
+
+      const paidOn = toDate(input.paidOn)
+      const made = await addPaymentVersion(tx, studioId, bookingId, prev, { amountPaise: amount, method: input.method, paidOn })
+
+      const booking = await tx.booking.findUniqueOrThrow({ where: { id: bookingId }, select: { orderPricePaise: true, paidPaise: true } })
+      const share = Math.min(amount, bookingDue(booking.orderPricePaise, booking.paidPaise))
+      if (share > 0) {
+        await tx.bookingPayment.create({ data: { studioId, bookingId, amountPaise: share, paidOn, isAdvance: false, createdById: userId } })
+        await tx.booking.update({ where: { id: bookingId }, data: { paidPaise: { increment: share } } })
+      }
+      return made
+    })
+    return this.invoices.detail(studioId, created.id)
   }
 }

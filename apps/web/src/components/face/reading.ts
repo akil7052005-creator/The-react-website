@@ -17,11 +17,11 @@ const MAX_KEPT_FACES = 20_000
 const MAX_LOOKS = 3
 
 type ReadFace = Awaited<ReturnType<typeof readFaces>>['faces'][number]
-type SentFace = Pick<ReadFace, 'box' | 'descriptor'> & { low?: true }
+type SentFace = Pick<ReadFace, 'box' | 'descriptor'> & { low?: true; look?: string }
 
 /** One run of reading photos: what is held for the second look, and what the server made of the photos. */
-export function createRun() {
-  return { left: new Map<string, { aspect: number; faces: SentFace[] }>(), kept: 0, learned: 0, added: 0 }
+export function createRun(again = false) {
+  return { left: new Map<string, { aspect: number; faces: SentFace[] }>(), kept: 0, learned: 0, added: 0, byLook: 0, again }
 }
 export type Run = ReturnType<typeof createRun>
 
@@ -29,6 +29,7 @@ export type Run = ReturnType<typeof createRun>
 function remember(run: Run, photoId: string, aspect: number, faces: SentFace[], result: FacePeopleScanResult) {
   run.learned += result.learned
   run.added += result.added
+  run.byLook += result.byLook ?? 0
   run.kept -= run.left.get(photoId)?.faces.length ?? 0
   const rest = faces.filter((_, i) => !result.taken.includes(i))
   if (rest.length && run.kept + rest.length <= MAX_KEPT_FACES) {
@@ -40,7 +41,8 @@ function remember(run: Run, photoId: string, aspect: number, faces: SentFace[], 
 }
 
 async function send(projectId: string, photoId: string, aspect: number, faces: SentFace[], run?: Run) {
-  const result = await api.post<FacePeopleScanResult>(`${peopleBase(projectId)}/photo`, { photoId, aspect, faces })
+  // Look again (the second step) says so, so the server compares with more of each guest's photos and by what they wear.
+  const result = await api.post<FacePeopleScanResult>(`${peopleBase(projectId)}/photo`, { photoId, aspect, faces, ...(run?.again ? { again: true } : {}) })
   if (run) remember(run, photoId, aspect, faces, result)
 }
 
@@ -82,7 +84,7 @@ export async function readNewSelfies(projectId: string, selfies: FacePeopleDto['
 /** One photo's faces, read from `picture` (the original when we have it), sent to be compared. */
 export async function readPhoto(projectId: string, photoId: string, picture: Blob, run?: Run) {
   const found = await readFaces(picture)
-  await send(projectId, photoId, found.aspect, found.faces.map(({ box, descriptor, low }) => ({ box, descriptor, ...(low ? { low: true as const } : {}) })), run)
+  await send(projectId, photoId, found.aspect, found.faces.map(({ box, descriptor, low, look }) => ({ box, descriptor, ...(low ? { low: true as const } : {}), ...(look ? { look } : {}) })), run)
 }
 
 export interface UploadReading {

@@ -1688,6 +1688,12 @@ model FaceMatch {
   distance    Float?
   /// People page: the studio said "Yes, this is them".
   confirmed   Boolean  @default(false)
+  /// Look again: colours of the hair and clothes beside the face (44 bytes), to find the guest where the face is not clear.
+  look        Bytes?
+  /// face | look. look = a "possible match" found only by what the guest wears; it waits for the studio's "Yes".
+  basis       String   @default("face")
+  /// Found by Look again (the second step after Find guests).
+  again       Boolean  @default(false)
   createdAt   DateTime @default(now()) @map("created_at")
 
   guest FaceGuest @relation(fields: [faceGuestId], references: [id], onDelete: Cascade)

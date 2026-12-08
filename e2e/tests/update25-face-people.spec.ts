@@ -257,8 +257,12 @@ test('studio: guests are found in the originals while a folder uploads', async (
   await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 90_000 })
   await page.getByLabel(/Read from the original photos/).check()
   await expect(page.getByRole('button', { name: 'Find guests' })).toBeEnabled({ timeout: 90_000 })
+  // Find guests is step 1; when it finishes, step 2 (Look again, every photo read once more) starts by itself.
+  const secondStep = page.waitForRequest((r) => /\/people\?all=1/.test(r.url()), { timeout: 300_000 })
   await page.getByRole('button', { name: 'Find guests' }).click()
+  await secondStep
   await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read', { timeout: 300_000 })
+  await expect(page.getByText(/more found for your guests|No more photos found/)).toBeVisible({ timeout: 400_000 })
   const after = await guestsOf(page, p.id)
   expect(after.map((g) => g.number)).toEqual([1, 2, 3])
   expect(after[2]).toMatchObject({ name: 'Elena' })
