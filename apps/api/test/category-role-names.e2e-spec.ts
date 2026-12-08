@@ -3,7 +3,7 @@ import './shared-categories-flag-on'
 import './team-flag-on'
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { backfillAllRoleNames, ROLE_BACKFILL_V2_KEY, undoAllRoleNames } from '../src/shared-categories/backfill-role-names'
+import { backfillAllRoleNames, CAPTAIN_SERVICE_CLEANUP_KEY, removeCaptainServices, ROLE_BACKFILL_V2_KEY, undoAllRoleNames } from '../src/shared-categories/backfill-role-names'
 import { restoreCqFlag } from './cq-flag'
 import { restoreSharedCategoriesFlag } from './shared-categories-flag'
 import { restoreTeamFlag } from './team-flag'
@@ -60,6 +60,9 @@ describe('Category role names for every service', () => {
       ['TV', 2],
       ['Photo booth', 1],
       ['Drone photography', 1],
+      // Not services: the Captain role, and a role name typed instead of its service.
+      ['Captain', 1],
+      ['Candid photographer', 1],
     ])
     // B: "TV" was added in Assign team (a role only), and quoted as "tv"; "Helper" is a role that sells nothing.
     await list(B)
@@ -140,6 +143,28 @@ describe('Category role names for every service', () => {
     const before = (await list(A)).length
     await A.agent.post('/api/v1/customer-quotations').send({ ...body, descriptions: [{ label: 'crane', quantity: 1 }] }).expect(201)
     expect((await list(A)).length).toBe(before)
+  })
+
+  it('Captain (or a role name) typed into a quotation is not a service; a "Captain operator" the fix made is removed once', async () => {
+    const before = (await list(A)).length
+    await A.agent
+      .post('/api/v1/customer-quotations')
+      .send({ customerName: 'Divya', phone: '98402 55555', event: 'Wedding', eventDate: isoDaysFromToday(60), location: 'Chennai', title: 'Wedding', price: 50000, descriptions: [{ label: 'Captain', quantity: 1 }, { label: 'Traditional photographer', quantity: 1 }] })
+      .expect(201)
+    expect((await list(A)).length).toBe(before)
+
+    // As live had it: v2 made "Captain operator" for a typed "Captain". C made a "Captain" service itself: kept.
+    const bad = await prisma.studioCategory.create({ data: { studioId: A.studioId, name: 'Captain operator', nameKey: 'captain operator', roleName: 'Captain operator', serviceName: 'Captain', serviceKey: 'captain', isRoleOnly: false } })
+    const own = await prisma.studioCategory.create({ data: { studioId: C.studioId, name: 'Captain operator', nameKey: 'captain operator', roleName: 'Captain operator', serviceName: 'Captain', serviceKey: 'captain', isRoleOnly: false } })
+    const v2 = await prisma.platformSetting.findUniqueOrThrow({ where: { key: ROLE_BACKFILL_V2_KEY } })
+    await prisma.platformSetting.update({ where: { key: ROLE_BACKFILL_V2_KEY }, data: { value: [...(v2.value as object[]), { studioId: A.studioId, categoryId: bad.id, action: 'created', from: null, to: 'Captain operator', service: 'Captain' }] } })
+    await prisma.platformSetting.deleteMany({ where: { key: CAPTAIN_SERVICE_CLEANUP_KEY } })
+
+    expect(await removeCaptainServices(prisma)).toEqual([{ studioId: A.studioId, categoryId: bad.id, name: 'Captain operator' }])
+    expect(await prisma.studioCategory.findUnique({ where: { id: bad.id } })).toBeNull()
+    expect(await prisma.studioCategory.findUnique({ where: { id: own.id } })).not.toBeNull()
+    expect((await list(A)).filter((c) => c.roleName === 'Captain')).toHaveLength(1)
+    expect(await removeCaptainServices(prisma)).toBeNull()
   })
 
   it('"+ Add new category" in a quotation still suggests the role; a role added in Assign team stays a role only', async () => {

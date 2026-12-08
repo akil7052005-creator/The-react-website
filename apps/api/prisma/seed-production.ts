@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
 import { cleanupSelectionTemplates } from '../src/default-templates/cleanup-selection-templates'
-import { backfillAllRoleNames, backfillRoleNames } from '../src/shared-categories/backfill-role-names'
+import { backfillAllRoleNames, backfillRoleNames, removeCaptainServices } from '../src/shared-categories/backfill-role-names'
 import { seedReference } from './seed/reference'
 
 // Production seed: only the reference data the app needs (plans, WhatsApp templates, FAQs).
@@ -30,6 +30,16 @@ async function main() {
       }
     } catch (e) {
       console.error('Role-name backfill v2 failed:', e)
+    }
+    // Once: "Captain" is a role, not a service; a "Captain operator" category made by v2 is removed. Never stops the app.
+    try {
+      const removed = await removeCaptainServices(prisma)
+      if (removed) {
+        console.log(`Captain service clean-up: ${removed.length} category row(s) removed.`)
+        for (const r of removed) console.log(`Captain service clean-up: removed ${r.name} (studio ${r.studioId}, category ${r.categoryId})`)
+      }
+    } catch (e) {
+      console.error('Captain service clean-up failed:', e)
     }
     // One-time clean-up of the admin's Photo selection templates (names, copies, timings). Never stops the app.
     try {

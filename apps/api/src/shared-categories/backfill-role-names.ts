@@ -6,7 +6,7 @@
 // v2 (backfillAllRoleNames, below) does the same for every service, not only Drone ("TV" → "TV operator").
 
 import type { Prisma, PrismaClient, StudioCategory } from '@prisma/client'
-import { studioCategoryKey, suggestRoleName } from '@weddyzone/shared'
+import { STUDIO_CAPTAIN_CATEGORY, studioCategoryKey, suggestRoleName } from '@weddyzone/shared'
 import type { PrismaService } from '../prisma/prisma.service'
 import { SharedCategoriesService, type CategoryRoleChange } from './shared-categories.service'
 
@@ -134,6 +134,25 @@ export async function backfillAllRoleNames(prisma: PrismaClient): Promise<Catego
   }
   await prisma.platformSetting.create({ data: { key: ROLE_BACKFILL_V2_KEY, value: changes as unknown as Prisma.InputJsonValue } })
   return changes
+}
+
+export const CAPTAIN_SERVICE_CLEANUP_KEY = 'cleanup_captain_service_v1'
+
+/**
+ * Once: v2 turned "Captain" typed into a quotation's Description into a "Captain operator" category. Captain is a
+ * role, not a service, so that category is removed again. Only categories v2 itself made are removed (never one
+ * a studio made). Teams and quotations save names as text, so nothing saved changes. The removed rows are kept
+ * in platform_settings. Null when it had already run.
+ */
+export async function removeCaptainServices(prisma: PrismaClient): Promise<{ studioId: string; categoryId: string; name: string }[] | null> {
+  if (await prisma.platformSetting.findUnique({ where: { key: CAPTAIN_SERVICE_CLEANUP_KEY } })) return null
+  const v2 = await prisma.platformSetting.findUnique({ where: { key: ROLE_BACKFILL_V2_KEY } })
+  const made = ((v2?.value ?? []) as unknown as CategoryRoleChange[]).filter((c) => c.action === 'created').map((c) => c.categoryId)
+  const captainKey = studioCategoryKey(STUDIO_CAPTAIN_CATEGORY)
+  const rows = made.length ? await prisma.studioCategory.findMany({ where: { id: { in: made }, serviceKey: captainKey, role: null } }) : []
+  if (rows.length) await prisma.studioCategory.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } })
+  await prisma.platformSetting.create({ data: { key: CAPTAIN_SERVICE_CLEANUP_KEY, value: rows as unknown as Prisma.InputJsonValue } })
+  return rows.map((r) => ({ studioId: r.studioId, categoryId: r.id, name: r.roleName ?? r.name }))
 }
 
 /** Puts back what backfillAllRoleNames changed (made categories removed, changed ones as they were). */

@@ -160,6 +160,9 @@ export class SharedCategoriesService {
     const out: CategoryRoleChange[] = []
     for (const [key, typed] of wanted) {
       if (rows.some((r) => r.serviceKey === key)) continue
+      // Not a service: the Captain (a role with its own row in Assign team), or a role that already has its
+      // service ("Candid photographer" typed instead of "Candid photography").
+      if (key === studioCategoryKey(STUDIO_CAPTAIN_CATEGORY) || rows.some((r) => r.nameKey === key && (r.role === CAPTAIN || r.serviceName))) continue
       const roleKey = studioCategoryKey(suggestRoleName(typed))
       const same = rows.find((r) => r.role !== CAPTAIN && !r.serviceName && (r.nameKey === key || r.nameKey === roleKey))
       // A category named like the service keeps its own spelling ("TV", not a quotation's "tv").
