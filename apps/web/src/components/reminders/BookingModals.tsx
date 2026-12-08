@@ -99,7 +99,20 @@ function RecordPayment({ booking }: { booking: BookingDetailDto }) {
   )
 }
 
-function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking: BookingDetailDto | null; onClose: () => void; prefill?: QuotationPrefill; customerQuotation?: CustomerQuotationPrefill }) {
+function BookingForm({
+  booking,
+  onClose,
+  prefill,
+  customerQuotation,
+  onCreated,
+}: {
+  booking: BookingDetailDto | null
+  onClose: () => void
+  prefill?: QuotationPrefill
+  customerQuotation?: CustomerQuotationPrefill
+  /** A new booking was saved (not called for edits). */
+  onCreated?: (b: BookingDetailDto) => void
+}) {
   const refresh = useRefreshReminders()
   const dtLive = useDtLive()
   // Quotations on: Add booking can be filled from a customer's quotation response (only when the studio confirms).
@@ -186,6 +199,7 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
       if (b.newInvoice) await Promise.all(['invoices', 'invoices-summary', 'invoice'].map((key) => qc.invalidateQueries({ queryKey: [key] })))
       toast.success(booking ? (b.newInvoice ? `Booking saved · new invoice ${b.newInvoice.number} made` : 'Booking saved') : `Booking added for ${b.customerName}`)
       onClose()
+      if (!booking) onCreated?.(b)
     },
     onError: (e) => applyApiErrors(form, e),
   })
@@ -234,9 +248,22 @@ function BookingForm({ booking, onClose, prefill, customerQuotation }: { booking
 }
 
 /** Add booking (no id) or Edit booking with Record payment (loads the booking first). */
-export function BookingFormModal({ bookingId, onClose, quotationPrefill: prefill, customerQuotation }: { bookingId: string | null; onClose: () => void; quotationPrefill?: QuotationPrefill; customerQuotation?: CustomerQuotationPrefill }) {
+export function BookingFormModal({
+  bookingId,
+  onClose,
+  quotationPrefill: prefill,
+  customerQuotation,
+  onCreated,
+}: {
+  bookingId: string | null
+  onClose: () => void
+  quotationPrefill?: QuotationPrefill
+  customerQuotation?: CustomerQuotationPrefill
+  /** Add booking only: called once the new booking is saved. */
+  onCreated?: (b: BookingDetailDto) => void
+}) {
   const detail = useBooking(bookingId)
-  if (!bookingId) return <BookingForm booking={null} onClose={onClose} prefill={prefill} customerQuotation={customerQuotation} />
+  if (!bookingId) return <BookingForm booking={null} onClose={onClose} prefill={prefill} customerQuotation={customerQuotation} onCreated={onCreated} />
   if (detail.isPending || detail.isError)
     return (
       <Modal open onClose={onClose} title="Edit booking" icon="calendar-plus" size="lg" className="rm-modal">

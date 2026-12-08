@@ -59,3 +59,17 @@ export async function login(page: Page, email = DEMO.email, password = DEMO.pass
   await panel.getByRole('button', { name: 'Log in' }).click()
   await expect(page).not.toHaveURL(/\/login/)
 }
+
+/**
+ * After Add booking saves a booking, its new invoice pops up once (when the studio has a state set). Closes it
+ * with "Not now"; carries on when it does not appear.
+ */
+export async function closeNewInvoicePopup(page: Page) {
+  const notNow = page.getByRole('dialog', { name: /is ready$/ }).getByRole('button', { name: 'Not now' })
+  try {
+    await notNow.waitFor({ timeout: 8000 })
+    await notNow.click()
+  } catch {
+    // No popup: nothing to close.
+  }
+}

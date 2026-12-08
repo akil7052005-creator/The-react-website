@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { closeNewInvoicePopup, login, uniqueTag } from './helpers'
 
 // Customer quotations (CUSTOMER_QUOTATIONS_ENABLED=true on the API; skipped when it is off): the tab on
 // Quotations (the default one when ENQUIRY_FORMS_UI_HIDDEN hides "My quotations"), a quotation with items and
@@ -212,6 +212,7 @@ test('Add booking: Customer name suggests the quotation; Yes fills it (its final
   await expect(dialog.locator('#bk-advance')).toHaveValue('')
   await dialog.getByRole('button', { name: 'Add booking' }).click()
   await expect(page.getByText(`Booking added for ${first}`)).toBeVisible()
+  await closeNewInvoicePopup(page)
   await page.goto('/quotations?tab=customer')
   const row = page.getByTestId('cq-table').getByRole('row', { name: new RegExp(first) })
   await expect(row).toContainText('Accepted')

@@ -1,11 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type BookingInvoiceDto, type InvoiceDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useBookingInvoices } from '../components/billing/bookingInvoiceApi'
 import { BookingInvoiceModal } from '../components/billing/BookingInvoiceModal'
 import { BookingInvoiceUpdateModal } from '../components/billing/BookingInvoiceUpdateModal'
-import { InvoiceDetailModal, RecordPaymentModal } from '../components/billing/InvoiceDialogs'
+import { useMe } from '../auth/AuthProvider'
+import { makeFirstInvoice } from '../components/billing/firstBookingInvoice'
+import { InvoiceDetailModal, RecordPaymentModal, refreshInvoices } from '../components/billing/InvoiceDialogs'
 import { useConfirm } from '../components/Modal'
 import { BookingFormModal, BookingRemindersModal, BookingStatusPill } from '../components/reminders/BookingModals'
 import { RemindersBanner } from '../components/reminders/RemindersBanner'
@@ -51,6 +53,17 @@ function CustomerReminders() {
   const [viewingInvoice, setViewingInvoice] = useState<string | null>(null)
   const [paying, setPaying] = useState<InvoiceDto | null>(null)
   const [updating, setUpdating] = useState<{ booking: BookingDto; invoice: BookingInvoiceDto } | null>(null)
+  // Add booking: the new booking's first invoice is made at once and shown once, ready to send (never again after).
+  const { studio } = useMe()
+  const qc = useQueryClient()
+  const [freshInvoice, setFreshInvoice] = useState<string | null>(null)
+  const invoiceNewBooking = async (b: BookingDto) => {
+    const inv = await makeFirstInvoice(b, studio.stateCode)
+    // Not enough to make a valid invoice (no studio state, no price) or it failed: as before, Create stays in the table.
+    if (!inv) return
+    refreshInvoices(qc)
+    setFreshInvoice(inv.id)
+  }
   const from = (page - 1) * limit + 1
   const filtered = Boolean(url.search || url.status)
 
@@ -265,7 +278,7 @@ function CustomerReminders() {
         </Card>
       )}
 
-      {editing && <BookingFormModal bookingId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <BookingFormModal bookingId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onCreated={(b) => void invoiceNewBooking(b)} />}
       {reminding && <BookingRemindersModal booking={rows.find((b) => b.id === reminding.id) ?? reminding} onClose={() => setReminding(null)} teamAssigned={team.assigned.has(reminding.id)} />}
       {assigning && <AssignTeamModal booking={assigning} assigned={team.assigned.has(assigning.id)} onClose={() => setAssigning(null)} />}
       {invoicing && (
@@ -290,6 +303,7 @@ function CustomerReminders() {
         />
       )}
       <InvoiceDetailModal id={viewingInvoice} onClose={() => setViewingInvoice(null)} onPay={setPaying} />
+      <InvoiceDetailModal id={freshInvoice} onClose={() => setFreshInvoice(null)} onPay={setPaying} fresh />
       <RecordPaymentModal invoice={paying} onClose={() => setPaying(null)} />
     </div>
   )

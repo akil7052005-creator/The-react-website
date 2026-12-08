@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { closeNewInvoicePopup, login, uniqueTag } from './helpers'
 
 // Default reminder templates (DEFAULT_TEMPLATES_ENABLED=true on the API; skipped when it is off).
 // Admin manages the templates; a studio sees them, makes its own copy, and a new booking gets its
@@ -102,6 +102,7 @@ test('studio: a new booking gets its automatic reminders; a picked template fill
   await form.getByLabel(/Advance paid/).fill('20000')
   await page.getByRole('dialog').getByRole('button', { name: /Add booking$/ }).click()
   await expect(page.getByText(`Booking added for ${customer}`)).toBeVisible()
+  await closeNewInvoicePopup(page)
 
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await row.getByRole('button', { name: `Reminders for ${customer}` }).click()

@@ -17,6 +17,7 @@ import { formatDate, formatMoney } from '../../utils/format'
 import { applyApiErrors, SelectField, SubmitButton, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal, useConfirm } from '../Modal'
 import { CardSkeleton, ErrorState, StatusPill } from '../ui'
+import { downloadInvoicePdf } from './firstBookingInvoice'
 import { InvoiceSendModal } from './InvoiceSendModal'
 
 const methodOptions = PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))
@@ -141,7 +142,12 @@ export function useInvoiceActions(onPay: (inv: InvoiceDto) => void) {
   return { print, whatsapp, sendDialog, markPaid, cancel, pay: onPay }
 }
 
-export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; onClose: () => void; onPay: (inv: InvoiceDto) => void }) {
+/**
+ * `fresh`: shown once, right after Add booking made this invoice: Send on WhatsApp, Download PDF or Not now
+ * instead of the usual actions. Viewing it later (View in the bookings table, Billing) shows the usual dialog.
+ */
+export function InvoiceDetailModal({ id, onClose, onPay, fresh = false }: { id: string | null; onClose: () => void; onPay: (inv: InvoiceDto) => void; fresh?: boolean }) {
+  const [pdfBusy, setPdfBusy] = useState(false)
   // Another version picked in this dialog (forgotten when a different invoice is opened).
   const [picked, setPicked] = useState<{ from: string; id: string } | null>(null)
   const shown = id && picked?.from === id ? picked.id : id
@@ -162,12 +168,34 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
     <Modal
       open
       onClose={onClose}
-      title={inv ? `Invoice ${inv.number}` : 'Invoice'}
+      title={inv ? (fresh ? `Invoice ${inv.number} is ready` : `Invoice ${inv.number}`) : 'Invoice'}
       subtitle={inv ? `${inv.client.name}${inv.event ? ` · ${inv.event.title}` : ''}` : undefined}
       icon="receipt"
       size="lg"
       footer={
-        inv && (
+        inv &&
+        (fresh ? (
+          <>
+            <button className="btn btn-ghost" style={{ marginRight: 'auto' }} onClick={onClose}>
+              Not now
+            </button>
+            <button
+              className="btn btn-ghost"
+              disabled={pdfBusy}
+              onClick={() => {
+                setPdfBusy(true)
+                downloadInvoicePdf(inv)
+                  .catch(() => toast.error('Could not make the PDF. Please try again.'))
+                  .finally(() => setPdfBusy(false))
+              }}
+            >
+              <i className="bi bi-file-earmark-pdf" /> {pdfBusy ? 'Making the PDF…' : 'Download PDF'}
+            </button>
+            <button className="btn btn-primary" onClick={() => actions.whatsapp(inv)}>
+              <i className="bi bi-whatsapp" /> Send on WhatsApp
+            </button>
+          </>
+        ) : (
           <>
             {!inv.replacedBy && inv.status !== 'CANCELLED' && inv.status !== 'PAID' && inv.amountPaidPaise === 0 && (
               <button className="btn btn-ghost" style={{ marginRight: 'auto', color: 'var(--danger)' }} onClick={() => actions.cancel(inv)}>
@@ -193,7 +221,7 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
               </>
             )}
           </>
-        )
+        ))
       }
     >
       {q.isPending ? (
@@ -203,6 +231,12 @@ export function InvoiceDetailModal({ id, onClose, onPay }: { id: string | null; 
       ) : (
         inv && (
           <div className="stack" style={{ gap: 18 }}>
+            {fresh && (
+              <p className="notice" data-testid="invoice-ready-note">
+                <i className="bi bi-check2-circle" aria-hidden="true" />
+                <span>Booking saved and its invoice made. Send it to the customer now, or later from View in the bookings table.</span>
+              </p>
+            )}
             {inv.versions && inv.versions.length > 0 && (
               <div className="field">
                 <label htmlFor="invoice-version">Invoice versions for this booking</label>

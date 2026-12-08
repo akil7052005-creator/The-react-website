@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { closeNewInvoicePopup, login, uniqueTag } from './helpers'
 
 // Reminders: the sidebar group, bookings (payments → Due/Status), booking reminders from a template
 // (scheduled, and Send now through the studio's WhatsApp), staff duty reminders, templates, and the
@@ -48,6 +48,7 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
   await form.getByLabel(/Advance paid/).fill('75000')
   await page.getByRole('dialog').getByRole('button', { name: /Add booking$/ }).click()
   await expect(page.getByText(`Booking added for ${customer}`)).toBeVisible()
+  await closeNewInvoicePopup(page)
 
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await expect(row).toContainText('Partly paid')

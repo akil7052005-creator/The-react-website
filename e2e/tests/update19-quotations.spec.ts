@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { closeNewInvoicePopup, login, uniqueTag } from './helpers'
 
 // Quotations (QUOTATIONS_ENABLED=true on the API; skipped when it is off): the sidebar item, creating
 // and sharing a quotation, the customer's form, Responses, and Add booking filled from a response.
@@ -120,6 +120,7 @@ test('studio: the response is listed and notified; Add booking fills from it and
   await expect(bform.getByLabel(/Order price/)).toHaveValue('81000')
   await page.getByRole('button', { name: 'Add booking' }).last().click()
   await expect(page.getByText(`Booking added for ${customer}`)).toBeVisible()
+  await closeNewInvoicePopup(page)
 
   await page.goto('/quotations?tab=responses')
   await expect(page.getByTestId('qt-responses-table').getByRole('row', { name: new RegExp(customer) })).toContainText('Booked')
