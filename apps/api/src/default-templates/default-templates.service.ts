@@ -3,6 +3,7 @@ import { Prisma, type Booking, type DefaultTemplate, type StudioTemplateOverride
 import {
   DT_SEED,
   DT_SEED_FIRST_KEYS,
+  DT_SELECTION_TIMINGS,
   dtAutoOk,
   dtAutoSendAt,
   dtHasDays,
@@ -34,7 +35,7 @@ import { PrismaService } from '../prisma/prisma.service'
 const SETTINGS_KEY = 'default_templates'
 const DAY = 86_400_000
 const SELECTION_BATCH = 1000
-const DT_SELECTION_TIMING_LIST = ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED']
+const DT_SELECTION_TIMING_LIST = DT_SELECTION_TIMINGS
 
 export interface DtSettings {
   autoSendingEnabled: boolean
@@ -425,10 +426,10 @@ export class DefaultTemplatesService {
           deletedAt: null,
           status: { in: ['SENT', 'IN_PROGRESS', 'SUBMITTED', 'DELIVERED'] },
           ...(own ? {} : { studioId: { in: movedStudios } }),
-          OR: [{ sharedAt: { gte: since } }, { submittedAt: { gte: since } }],
+          OR: [{ sharedAt: { gte: since } }, { submittedAt: { gte: since } }, { deliveredAt: { gte: since } }],
           reminders: { none: { defaultTemplateId: t.id, source: 'auto' } },
         },
-        select: { id: true, studioId: true, status: true, sharedAt: true, submittedAt: true, deadline: true, event: { select: { client: { select: { name: true, phone: true } } } } },
+        select: { id: true, studioId: true, status: true, sharedAt: true, submittedAt: true, deliveredAt: true, deadline: true, event: { select: { client: { select: { name: true, phone: true } } } } },
         orderBy: { updatedAt: 'desc' },
         take: SELECTION_BATCH,
       })
@@ -438,9 +439,16 @@ export class DefaultTemplatesService {
         const e = await effective(sel.studioId, t.id)
         if (!e || !e.active || e.sendingMode !== 'AUTO' || !dtIsSelectionTiming(e.timingType)) continue
         const done = sel.status === 'SUBMITTED' || sel.status === 'DELIVERED'
-        // "After the customer submits" needs a submitted selection; the others only while it is still open.
-        if (e.timingType === 'AFTER_SUBMITTED' ? !done || !sel.submittedAt || sel.submittedAt < since : done || !sel.sharedAt || sel.sharedAt < since) continue
-        const at = dtSelectionSendAt(e, { sharedAt: sel.sharedAt, submittedAt: sel.submittedAt, deadline: toIso(sel.deadline) }, now)
+        // "After submission" needs a submitted selection, "After delivery" a delivered one; the others ("Before
+        // selection", before the gallery closes) only while the customer has not submitted yet.
+        const ready =
+          e.timingType === 'AFTER_SUBMITTED'
+            ? done && sel.submittedAt && sel.submittedAt >= since
+            : e.timingType === 'AFTER_DELIVERED'
+              ? sel.status === 'DELIVERED' && sel.deliveredAt && sel.deliveredAt >= since
+              : !done && sel.sharedAt && sel.sharedAt >= since
+        if (!ready) continue
+        const at = dtSelectionSendAt(e, { sharedAt: sel.sharedAt, submittedAt: sel.submittedAt, deliveredAt: sel.deliveredAt, deadline: toIso(sel.deadline) }, now)
         if (!at || (e.timingType === 'BEFORE_DEADLINE' && at.getTime() > now.getTime() + DAY)) continue
         const ok = await this.prisma.reminder
           .create({
@@ -450,7 +458,7 @@ export class DefaultTemplatesService {
               refId: sel.id,
               selectionId: sel.id,
               body: e.message,
-              ...(e.timingType === 'AFTER_SUBMITTED' ? { vars: { phase: 'after' } } : {}),
+              ...(e.timingType === 'AFTER_SUBMITTED' || e.timingType === 'AFTER_DELIVERED' ? { vars: { phase: 'after' } } : {}),
               toName: sel.event.client.name,
               phone,
               sendAt: at,

@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
+import { cleanupSelectionTemplates } from '../src/default-templates/cleanup-selection-templates'
 import { backfillRoleNames } from '../src/shared-categories/backfill-role-names'
 import { seedReference } from './seed/reference'
 
@@ -19,6 +20,16 @@ async function main() {
       }
     } catch (e) {
       console.error('Role-name backfill failed:', e)
+    }
+    // One-time clean-up of the admin's Photo selection templates (names, copies, timings). Never stops the app.
+    try {
+      const fixed = await cleanupSelectionTemplates(prisma)
+      if (fixed) {
+        console.log(`Photo selection templates clean-up: ${fixed.length} change(s).`)
+        for (const c of fixed) console.log(`Photo selection templates clean-up: ${c.action} ${c.from} -> ${c.to}`)
+      }
+    } catch (e) {
+      console.error('Photo selection templates clean-up failed:', e)
     }
     const [plans, templates, faqs, users] = await Promise.all([
       prisma.plan.count(),

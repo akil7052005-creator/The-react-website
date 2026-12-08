@@ -70,11 +70,11 @@ test('admin: Photo selection templates can be timed from the photos being sent a
   await page.goto('/admin/reminder-templates')
   await page.getByRole('tab', { name: 'Photo selection' }).click()
   const table = page.getByTestId('dt-admin-table')
-  await expect(table.getByRole('row', { name: /Photos sent/ })).toContainText('When photos are sent')
+  await expect(table.getByRole('row', { name: /Photos sent/ })).toContainText('Before selection: when photos are sent')
   await expect(table.getByRole('row', { name: /Photos sent/ })).toContainText('Auto')
   await expect(table.getByRole('row', { name: /Gallery closing soon/ })).toContainText('2 days before the gallery closes')
-  await expect(table.getByRole('row', { name: /Selection received/ })).toContainText('When the customer submits')
-  await expect(table.getByRole('row', { name: /Editing update/ })).toContainText('7 days after the customer submits')
+  await expect(table.getByRole('row', { name: /Selection received/ })).toContainText('After submission: right away')
+  await expect(table.getByRole('row', { name: /Editing update/ })).toContainText('After submission: 7 days later')
   // Selection pending keeps its booking timing and can't be Auto.
   await expect(table.getByRole('row', { name: /Selection pending/ })).toContainText('Manual')
 
@@ -86,6 +86,8 @@ test('admin: Photo selection templates can be timed from the photos being sent a
   await form.getByLabel(/^Message/).fill('Hi {name}, your {event} album is almost ready! – {studio}')
   // The photo timings are offered only for this type.
   await expect(form.getByLabel('Timing').locator('option[value="AFTER_SUBMITTED"]')).toHaveCount(1)
+  // Triggered by the selection itself, not by the event date.
+  await expect(form.getByLabel('Timing').locator('optgroup[label="Photo selection"] option')).toHaveText(['Before selection (photos sent, not yet submitted)', 'Before the gallery closes', 'After submission', 'After delivery'])
   await form.getByLabel('Timing').selectOption('AFTER_SUBMITTED')
   await expect(form.getByText('0 = right away')).toBeVisible()
   // A Customer template can't use a photo timing: it goes back to a booking one, and the option is gone.
@@ -97,7 +99,7 @@ test('admin: Photo selection templates can be timed from the photos being sent a
   await form.locator('.dt-mode-card', { hasText: 'Made for every project' }).click()
   await page.getByRole('button', { name: 'Save template' }).click()
   const row = table.getByRole('row', { name: new RegExp(name) })
-  await expect(row).toContainText('21 days after the customer submits')
+  await expect(row).toContainText('After submission: 21 days later')
   await expect(row.getByRole('button', { name: `${name}: Auto. Change` })).toBeVisible()
   await row.getByRole('button', { name: `Delete template ${name}` }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
@@ -115,8 +117,8 @@ test('studio: defaults on the Templates tab; Edit makes a copy, Reset brings the
   // The photo selection reminders are their own section, not mixed into the customer ones.
   await expect(page.getByRole('heading', { name: 'Photo selection reminders' })).toBeVisible()
   const photo = page.getByTestId('dt-studio-selection-table')
-  await expect(photo.getByRole('row', { name: /Photos sent/ })).toContainText('When photos are sent')
-  await expect(photo.getByRole('row', { name: /Editing update/ })).toContainText('7 days after the customer submits')
+  await expect(photo.getByRole('row', { name: /Photos sent/ })).toContainText('Before selection: when photos are sent')
+  await expect(photo.getByRole('row', { name: /Editing update/ })).toContainText('After submission: 7 days later')
   await expect(photo.getByRole('row', { name: /Payment due/ })).toHaveCount(0)
   await expect(table.getByRole('row', { name: /Photos sent/ })).toHaveCount(0)
   // The unedited seeded copy isn't listed twice.

@@ -115,7 +115,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
     </option>,
   ]
   /** After sent / submitted: 0 days means right when it happens. */
-  const zeroIsNow = v.timingType === 'AFTER_SENT' || v.timingType === 'AFTER_SUBMITTED'
+  const zeroIsNow = v.timingType === 'AFTER_SENT' || v.timingType === 'AFTER_SUBMITTED' || v.timingType === 'AFTER_DELIVERED'
   const f = (k: string) => `dtf-${k}`
 
   const submit = async (e: FormEvent) => {
@@ -186,9 +186,10 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
             <select id={f('timing')} value={v.timingType} onChange={(e) => set('timingType', e.target.value as DtTiming)}>
               {photoType && (
                 <optgroup label="Photo selection">
-                  <option value="AFTER_SENT">After photos are sent to the customer</option>
+                  <option value="AFTER_SENT">Before selection (photos sent, not yet submitted)</option>
                   <option value="BEFORE_DEADLINE">Before the gallery closes</option>
-                  <option value="AFTER_SUBMITTED">After the customer submits</option>
+                  <option value="AFTER_SUBMITTED">After submission</option>
+                  <option value="AFTER_DELIVERED">After delivery</option>
                 </optgroup>
               )}
               {photoType ? <optgroup label="Booking">{bookingOptions}</optgroup> : bookingOptions}
@@ -226,7 +227,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <span className="pill pill-neutral" title="Auto coming later">
                     Manual
                   </span>{' '}
-                  {photoType ? 'Auto needs a Photo selection timing (after photos are sent, before the gallery closes, after the customer submits).' : 'Auto sending is for Customer templates and Photo selection templates.'}
+                  {photoType ? 'Auto needs a Photo selection timing (before selection, before the gallery closes, after submission or after delivery).' : 'Auto sending is for Customer templates and Photo selection templates.'}
                 </p>
               )}
             </fieldset>

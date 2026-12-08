@@ -1,5 +1,5 @@
 // Admin-managed default reminder templates (DEFAULT_TEMPLATES_ENABLED, off by default): templates every
-// studio gets, with a timing (booking day / event day / days before or after the event; for Photo selection: when the photos are sent, before the gallery closes, after the customer submits) and a default time, and for
+// studio gets, with a timing (booking day / event day / days before or after the event; for Photo selection: before selection, before the gallery closes, after submission, after delivery) and a default time, and for
 // Customer templates an Auto / Manual sending mode. Studios can make their own copy, switch Auto/Manual,
 // turn one off for themselves, or reset to the admin's latest version. Times are India time ("HH:MM").
 
@@ -12,13 +12,15 @@ export const DT_TYPES = ['CUSTOMER', 'STAFF', 'PHOTO_SELECTION', 'FACE_RECOGNITI
 export type DtType = (typeof DT_TYPES)[number]
 export const DT_TYPE_LABELS: Record<DtType, string> = { CUSTOMER: 'Customer', STAFF: 'Staff', PHOTO_SELECTION: 'Photo selection', FACE_RECOGNITION: 'Face recognition' }
 
-export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT', 'AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED'] as const
+export const DT_TIMINGS = ['BOOKING_DAY', 'EVENT_DAY', 'BEFORE_EVENT', 'AFTER_EVENT', 'AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED', 'AFTER_DELIVERED'] as const
 export type DtTiming = (typeof DT_TIMINGS)[number]
 /**
- * Photo selection timings: N days after the photos are sent to the customer (0 = right when they are
- * sent), N days before the gallery closes, N days after the customer submits (0 = right when they submit).
+ * Photo selection timings, each following what happens to the customer's selection (not the event date):
+ * "Before selection" = N days after the photos are sent, only while the customer has not submitted (0 = right
+ * when they are sent); N days before the gallery closes; "After submission" = N days after the customer
+ * submits (0 = right when they submit); "After delivery" = N days after the photos are marked delivered.
  */
-export const DT_SELECTION_TIMINGS = ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED'] as const
+export const DT_SELECTION_TIMINGS = ['AFTER_SENT', 'BEFORE_DEADLINE', 'AFTER_SUBMITTED', 'AFTER_DELIVERED'] as const
 export const dtIsSelectionTiming = (timing: DtTiming) => (DT_SELECTION_TIMINGS as readonly string[]).includes(timing)
 /** Whether the timing takes a number of days. */
 export const dtHasDays = (timing: DtTiming) => timing === 'BEFORE_EVENT' || timing === 'AFTER_EVENT' || dtIsSelectionTiming(timing)
@@ -40,14 +42,15 @@ export const dtCanAuto = (type: DtType) => type === 'CUSTOMER' || type === 'PHOT
 /** Whether this type with this timing can be sent automatically: Customer with a booking or event timing, Photo selection with a selection timing. */
 export const dtAutoOk = (type: DtType, timing: DtTiming) => (type === 'CUSTOMER' && !dtIsSelectionTiming(timing)) || (type === 'PHOTO_SELECTION' && dtIsSelectionTiming(timing))
 
-/** "On booking day" / "On event day" / "7 days before event" / "1 day after event" / "When photos are sent" / "3 days before the gallery closes" / "2 days after the customer submits". */
+/** "On booking day" / "On event day" / "7 days before event" / "1 day after event" / "Before selection: when photos are sent" / "3 days before the gallery closes" / "After submission: 2 days later" / "After delivery: right away". */
 export function dtTimingLabel(timing: DtTiming, days: number): string {
   if (timing === 'BOOKING_DAY') return 'On booking day'
   if (timing === 'EVENT_DAY') return 'On event day'
   const d = `${days} day${days === 1 ? '' : 's'}`
-  if (timing === 'AFTER_SENT') return days === 0 ? 'When photos are sent' : `${d} after photos are sent`
+  if (timing === 'AFTER_SENT') return days === 0 ? 'Before selection: when photos are sent' : `Before selection: ${d} after photos are sent`
   if (timing === 'BEFORE_DEADLINE') return days === 0 ? 'When the gallery closes' : `${d} before the gallery closes`
-  if (timing === 'AFTER_SUBMITTED') return days === 0 ? 'When the customer submits' : `${d} after the customer submits`
+  if (timing === 'AFTER_SUBMITTED') return days === 0 ? 'After submission: right away' : `After submission: ${d} later`
+  if (timing === 'AFTER_DELIVERED') return days === 0 ? 'After delivery: right away' : `After delivery: ${d} later`
   return timing === 'BEFORE_EVENT' ? `${d} before event` : `${d} after event`
 }
 
@@ -297,6 +300,8 @@ export interface DtSelectionTimes {
   submittedAt: Date | null
   /** The gallery's closing day, "YYYY-MM-DD". */
   deadline: string
+  /** When the photos were marked delivered. */
+  deliveredAt?: Date | null
 }
 
 /**
@@ -310,7 +315,7 @@ export function dtSelectionSendAt(t: { timingType: DtTiming; days: number; defau
     const at = istDateTime(addDays(times.deadline, -t.days), t.defaultTime)
     return at.getTime() > now.getTime() ? at : null
   }
-  const from = t.timingType === 'AFTER_SENT' ? times.sharedAt : t.timingType === 'AFTER_SUBMITTED' ? times.submittedAt : null
+  const from = t.timingType === 'AFTER_SENT' ? times.sharedAt : t.timingType === 'AFTER_SUBMITTED' ? times.submittedAt : t.timingType === 'AFTER_DELIVERED' ? (times.deliveredAt ?? null) : null
   if (!from) return null
   if (t.days === 0) return now.getTime() - from.getTime() <= DAY_MS ? now : null
   const at = istDateTime(addDays(toIstParts(from).date, t.days), t.defaultTime)

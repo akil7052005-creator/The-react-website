@@ -4,6 +4,7 @@ import {
   DT_SEED_FIRST_KEYS,
   defaultTemplateSchema,
   dtAutoOk,
+  dtIsSelectionTiming,
   dtAutoSendAt,
   dtBookingDaySlot,
   dtEffective,
@@ -92,8 +93,17 @@ describe('timing → date and time', () => {
 })
 
 describe('photo selection timings', () => {
-  const t = (timingType: 'AFTER_SENT' | 'BEFORE_DEADLINE' | 'AFTER_SUBMITTED', days: number, defaultTime = '10:00') => ({ timingType, days, defaultTime })
-  const times = (over: Partial<{ sharedAt: Date | null; submittedAt: Date | null; deadline: string }> = {}) => ({ sharedAt: null, submittedAt: null, deadline: '2027-02-10', ...over })
+  const t = (timingType: 'AFTER_SENT' | 'BEFORE_DEADLINE' | 'AFTER_SUBMITTED' | 'AFTER_DELIVERED', days: number, defaultTime = '10:00') => ({ timingType, days, defaultTime })
+  const times = (over: Partial<{ sharedAt: Date | null; submittedAt: Date | null; deliveredAt: Date | null; deadline: string }> = {}) => ({ sharedAt: null, submittedAt: null, deadline: '2027-02-10', ...over })
+  it('after delivery follows the delivery, not the event or the submission', () => {
+    const now = ist('2027-02-01', '15:20')
+    expect(dtSelectionSendAt(t('AFTER_DELIVERED', 0), times({ submittedAt: ist('2027-01-20', '10:00'), deliveredAt: ist('2027-02-01', '15:00') }), now)).toEqual(now)
+    expect(parts(dtSelectionSendAt(t('AFTER_DELIVERED', 1, '11:00'), times({ deliveredAt: ist('2027-02-01', '15:00') }), now))).toEqual({ date: '2027-02-02', time: '11:00' })
+    // Submitted but not delivered: nothing yet.
+    expect(dtSelectionSendAt(t('AFTER_DELIVERED', 0), times({ submittedAt: ist('2027-02-01', '15:00') }), now)).toBeNull()
+    expect(dtIsSelectionTiming('AFTER_DELIVERED')).toBe(true)
+    expect(dtAutoOk('PHOTO_SELECTION', 'AFTER_DELIVERED')).toBe(true)
+  })
   it('0 days after sent / submitted is right now, only if it just happened', () => {
     const now = ist('2027-02-01', '15:20')
     expect(dtSelectionSendAt(t('AFTER_SENT', 0), times({ sharedAt: ist('2027-02-01', '15:19') }), now)).toEqual(now)
@@ -112,11 +122,13 @@ describe('photo selection timings', () => {
     expect(dtSelectionSendAt(t('BEFORE_DEADLINE', 12), times(), now)).toBeNull()
   })
   it('labels, days, and who can be Auto', () => {
-    expect(dtTimingLabel('AFTER_SENT', 0)).toBe('When photos are sent')
-    expect(dtTimingLabel('AFTER_SENT', 2)).toBe('2 days after photos are sent')
+    expect(dtTimingLabel('AFTER_SENT', 0)).toBe('Before selection: when photos are sent')
+    expect(dtTimingLabel('AFTER_SENT', 2)).toBe('Before selection: 2 days after photos are sent')
     expect(dtTimingLabel('BEFORE_DEADLINE', 1)).toBe('1 day before the gallery closes')
-    expect(dtTimingLabel('AFTER_SUBMITTED', 0)).toBe('When the customer submits')
-    expect(dtTimingLabel('AFTER_SUBMITTED', 7)).toBe('7 days after the customer submits')
+    expect(dtTimingLabel('AFTER_SUBMITTED', 0)).toBe('After submission: right away')
+    expect(dtTimingLabel('AFTER_SUBMITTED', 7)).toBe('After submission: 7 days later')
+    expect(dtTimingLabel('AFTER_DELIVERED', 0)).toBe('After delivery: right away')
+    expect(dtTimingLabel('AFTER_DELIVERED', 1)).toBe('After delivery: 1 day later')
     expect(dtAutoOk('PHOTO_SELECTION', 'AFTER_SENT')).toBe(true)
     expect(dtAutoOk('PHOTO_SELECTION', 'BOOKING_DAY')).toBe(false)
     expect(dtAutoOk('CUSTOMER', 'BEFORE_EVENT')).toBe(true)

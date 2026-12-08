@@ -110,7 +110,7 @@ export function StudioDefaults({ audiences, photo = false }: { audiences: Remind
                         {t.sendingMode === 'AUTO' ? 'Auto' : 'Manual'}
                       </button>
                     ) : (
-                      <span className="pill pill-neutral dt-pill-off" title={t.type === 'PHOTO_SELECTION' ? 'Auto needs a photo timing: after photos are sent, before the gallery closes, or after the customer submits' : 'Auto coming later'}>
+                      <span className="pill pill-neutral dt-pill-off" title={t.type === 'PHOTO_SELECTION' ? 'Auto needs a photo timing: before selection, before the gallery closes, after submission or after delivery' : 'Auto coming later'}>
                         Manual
                       </span>
                     )}
