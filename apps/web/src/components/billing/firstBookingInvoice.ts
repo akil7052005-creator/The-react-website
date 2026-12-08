@@ -1,4 +1,4 @@
-import { bookingInvoiceDescription, DEFAULT_SAC, todayIST, type BookingDto, type BookingInvoiceInput, type InvoiceDetailDto, type InvoiceDto } from '@weddyzone/shared'
+import { bookingInvoiceDescription, bookingInvoiceRatePaise, computeLine, DEFAULT_SAC, todayIST, type BookingDto, type BookingInvoiceInput, type InvoiceDetailDto, type InvoiceDto } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { invoiceFileName, renderInvoicePdf } from './invoicePdf'
 
@@ -15,6 +15,10 @@ function addDays(iso: string, n: number) {
 /** The Create invoice form's starting values for this booking; null when no valid invoice can be made from it. */
 export function firstInvoiceBody(b: BookingDto, stateCode: string | null | undefined, today = todayIST()): BookingInvoiceInput | null {
   if (!stateCode || !(b.orderPricePaise > 0)) return null
+  // With GST inside the price, the invoice total can come out a paisa under it (₹1,050 → ₹1,049.99): what was
+  // received is never recorded as more than the total, or a fully paid booking's invoice would be refused.
+  const total = computeLine({ qty: 1, ratePaise: bookingInvoiceRatePaise(b.orderPricePaise, 18, true, 'INTRA'), gstRate: 18 }, 'INTRA').totalPaise
+  const received = Math.min(b.paidPaise, b.orderPricePaise, total)
   return {
     bookingId: b.id,
     issueDate: today,
@@ -25,7 +29,7 @@ export function firstInvoiceBody(b: BookingDto, stateCode: string | null | undef
     amount: b.orderPricePaise / 100,
     gstRate: 18,
     priceIncludesGst: true,
-    ...(b.paidPaise > 0 ? { received: Math.min(b.paidPaise, b.orderPricePaise) / 100, receivedMethod: 'UPI' as const } : {}),
+    ...(received > 0 ? { received: received / 100, receivedMethod: 'UPI' as const } : {}),
     notes: '',
   }
 }

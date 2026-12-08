@@ -20,6 +20,12 @@ describe('a new booking’s first invoice', () => {
     expect(bookingInvoiceSchema.safeParse(body).success).toBe(true)
   })
 
+  it('a fully paid booking records no more than the invoice total (₹1,050 with GST inside is ₹1,049.99)', () => {
+    const body = firstInvoiceBody(booking({ orderPricePaise: 105_000, paidPaise: 105_000 }), '33', '2026-12-08')!
+    expect(body.received).toBe(1049.99)
+    expect(firstInvoiceBody(booking({ orderPricePaise: 10_000_000, paidPaise: 10_000_000 }), '33', '2026-12-08')!.received).toBe(100000)
+  })
+
   it('is not made without the studio’s state (it decides the GST) or without a price', () => {
     expect(firstInvoiceBody(booking(), null)).toBeNull()
     expect(firstInvoiceBody(booking(), '')).toBeNull()

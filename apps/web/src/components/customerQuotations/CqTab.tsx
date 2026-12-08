@@ -6,6 +6,7 @@ import { useUrlState } from '../../hooks/useUrlState'
 import { api } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { formatDate } from '../../utils/format'
+import { useNewBookingInvoice } from '../billing/NewBookingInvoice'
 import { useConfirm } from '../Modal'
 import { BookingFormModal } from '../reminders/BookingModals'
 import { Card, EmptyState, ErrorState, Pagination, Spinner, TableSkeleton } from '../ui'
@@ -37,6 +38,8 @@ export function CqTab() {
   const [form, setForm] = useState<CustomerQuotationDetailDto | 'new' | null>(null)
   const [sending, setSending] = useState<CustomerQuotationDetailDto | null>(null)
   const [booking, setBooking] = useState<CustomerQuotationDto | null>(null)
+  // Create booking: the new booking's first invoice pops up, as after Add booking on the Bookings page.
+  const newInvoice = useNewBookingInvoice()
   const [working, setWorking] = useState<string | null>(null)
   const rows = list.data?.data ?? []
   const filtered = Boolean(url.cq || url.cqStatus || url.cqFrom || url.cqTo)
@@ -292,8 +295,10 @@ export function CqTab() {
             setBooking(null)
             void refresh()
           }}
+          onCreated={(b) => void newInvoice.show(b)}
         />
       )}
+      {newInvoice.modals}
     </Card>
   )
 }

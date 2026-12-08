@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { login, uniqueTag } from './helpers'
 
-// Add booking: once the booking is saved, its first invoice is made and shown once, with Send on WhatsApp,
-// Download PDF and Not now. It does not come back on View, nor on Update. WA_SHOTS=<folder> keeps screenshots.
+// Add booking (Bookings page, or Create booking on a quotation): once the booking is saved, its first invoice
+// is made and shown once, with Send on WhatsApp, Download PDF and Not now; when it can't be made by itself, the
+// Create invoice form opens. It does not come back on View, nor on Update. WA_SHOTS=<folder> keeps screenshots.
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Runs on one screen size'))
@@ -117,4 +118,58 @@ test('Not now keeps the booking and its invoice; the popup never comes back on V
   await page.getByRole('dialog').getByRole('button', { name: /Save/ }).click()
   await expect(page.getByText(/Booking saved/)).toBeVisible()
   await expect(page.getByRole('dialog', { name: /is ready$/ })).toHaveCount(0)
+})
+
+test('Create booking on a customer quotation shows the new booking’s invoice too', async ({ page }) => {
+  await login(page)
+  const features = (await (await page.request.get('/api/v1/auth/me')).json()).features ?? {}
+  test.skip(features.customerQuotations !== true, 'CUSTOMER_QUOTATIONS_ENABLED is off')
+  const customer = `Kavya ${tag}`
+  const made = await page.request.post('/api/v1/customer-quotations', {
+    data: { customerName: customer, phone: phone(), event: 'Wedding', eventDate: iso(40), location: 'Chennai', title: 'Wedding photography', descriptions: [{ label: 'Candid photography' }], price: 59500 },
+  })
+  expect(made.ok()).toBe(true)
+  const q = (await made.json()) as { id: string; number: string }
+  expect((await page.request.patch(`/api/v1/customer-quotations/${q.id}/status`, { data: { status: 'ACCEPTED' } })).ok()).toBe(true)
+
+  await page.goto('/quotations?tab=customer')
+  await page.getByRole('button', { name: `Create booking from ${q.number}` }).click()
+  const form = page.getByRole('dialog', { name: 'Add booking' })
+  await expect(form.locator('#bk-orderPrice')).toHaveValue('59500')
+  await form.getByRole('button', { name: 'Add booking' }).click()
+  await expect(page.getByText(`Booking added for ${customer}`)).toBeVisible()
+
+  const popup = page.getByRole('dialog', { name: /^Invoice INV-\d{4}-\d{4} is ready$/ })
+  await expect(popup).toBeVisible()
+  await expect(popup).toContainText(customer)
+  await expect(popup.locator('.invoice-totals')).toContainText('₹59,500')
+  await expect(popup.getByRole('button', { name: 'Send on WhatsApp' })).toBeVisible()
+  await popup.getByRole('button', { name: 'Not now' }).click()
+  await expect(popup).toHaveCount(0)
+  // The quotation is booked, and the booking has its invoice.
+  await expect(page.getByTestId('cq-table').getByRole('row', { name: new RegExp(customer) })).toContainText('Booked')
+  await page.goto('/reminders/customers')
+  await expect(page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) }).getByRole('button', { name: new RegExp(`View invoice INV-\\d{4}-\\d{4} for ${customer}`) })).toBeVisible()
+})
+
+test('when the invoice can’t be made by itself, the Create invoice form opens instead (never nothing)', async ({ page }) => {
+  await login(page)
+  // The server refuses the first try.
+  let refused = false
+  await page.route('**/api/v1/booking-invoices', async (route) => {
+    if (route.request().method() !== 'POST' || refused) return route.continue()
+    refused = true
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ statusCode: 409, message: 'Not now' }) })
+  })
+  const customer = `Meena ${tag}`
+  await addBooking(page, customer)
+  const create = page.getByRole('dialog', { name: 'Create invoice' })
+  await expect(create).toBeVisible()
+  await expect(create).toContainText(customer)
+  await create.getByRole('button', { name: 'Create invoice' }).click()
+  const popup = page.getByRole('dialog', { name: /^Invoice INV-\d{4}-\d{4} is ready$/ })
+  await expect(popup).toBeVisible()
+  await expect(popup).toContainText(customer)
+  await popup.getByRole('button', { name: 'Not now' }).click()
+  await expect(page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) }).getByRole('button', { name: new RegExp(`View invoice INV-\\d{4}-\\d{4} for ${customer}`) })).toBeVisible()
 })

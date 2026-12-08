@@ -6,6 +6,7 @@ import { useUrlState } from '../../hooks/useUrlState'
 import { api } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { formatDate } from '../../utils/format'
+import { useNewBookingInvoice } from '../billing/NewBookingInvoice'
 import { Modal, useConfirm } from '../Modal'
 import { BookingFormModal } from '../reminders/BookingModals'
 import { Card, EmptyState, ErrorState, Pagination, TableSkeleton } from '../ui'
@@ -93,6 +94,8 @@ export function ResponsesTab({ quotations }: { quotations: QuotationDto[] }) {
   const confirm = useConfirm()
   const [viewing, setViewing] = useState<QuotationResponseDto | null>(null)
   const [booking, setBooking] = useState<QuotationPrefill | null>(null)
+  // Create booking: the new booking's first invoice pops up, as after Add booking on the Bookings page.
+  const newInvoice = useNewBookingInvoice()
   const rows = list.data?.data ?? []
   const filtered = Boolean(url.q || url.status || url.quotation || url.from || url.to)
 
@@ -288,8 +291,10 @@ export function ResponsesTab({ quotations }: { quotations: QuotationDto[] }) {
             setBooking(null)
             void refresh()
           }}
+          onCreated={(b) => void newInvoice.show(b)}
         />
       )}
+      {newInvoice.modals}
     </Card>
   )
 }
