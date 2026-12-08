@@ -16,6 +16,7 @@ import {
   type CustomerQuotationDetailDto,
   type CustomerQuotationInput,
 } from '@weddyzone/shared'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState, type DragEvent } from 'react'
 import { useFieldArray, useWatch, type FieldErrors } from 'react-hook-form'
 import { Link } from 'react-router-dom'
@@ -25,7 +26,7 @@ import { formatDate } from '../../utils/format'
 import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { SuggestField } from '../form/SuggestField'
 import { Modal } from '../Modal'
-import { useStudioCategories } from '../categories/categoriesApi'
+import { categoryKeys, useStudioCategories } from '../categories/categoriesApi'
 import { CategoryManager, NewServiceForm } from '../categories/ServiceCategories'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
 import { fetchPreview, generateCq, useCqDefaults, useCustomerSuggestions, useRefreshCq, type CustomerSuggestion } from './cqApi'
@@ -310,6 +311,7 @@ function Items({ form }: { form: Form }) {
 
 function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: CustomerQuotationDetailDto | null; defaults: CqDefaultsDto; onClose: () => void; onGenerated: (q: CustomerQuotationDetailDto) => void }) {
   const refresh = useRefreshCq()
+  const qc = useQueryClient()
   const [saved, setSaved] = useState(quotation)
   const form = useZodForm(customerQuotationSchema, { defaultValues: initialValues(quotation, defaults) })
   const [price, discountType, discountValue, offerText, offerValidTill, eventDate] = useWatch({ control: form.control, name: ['price', 'discountType', 'discountValue', 'offerText', 'offerValidTill', 'eventDate'] })
@@ -335,6 +337,8 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
     setSaved(q)
     form.reset(form.getValues())
     await refresh()
+    // A service typed into a description may now be a category of its own ("TV" → "TV operator").
+    await qc.invalidateQueries({ queryKey: categoryKeys.all })
     return q
   }
 

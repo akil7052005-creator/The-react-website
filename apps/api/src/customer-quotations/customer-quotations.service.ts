@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
-import { Injectable, type CanActivate } from '@nestjs/common'
+import { Injectable, Logger, type CanActivate } from '@nestjs/common'
 import { Prisma, type CustomerQuotation, type CustomerQuotationItem } from '@prisma/client'
 import {
   CQ_DEFAULT_BRAND,
@@ -41,6 +41,7 @@ import { config } from '../config'
 import { UsageService } from '../core/usage.service'
 import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
+import { SharedCategoriesService } from '../shared-categories/shared-categories.service'
 import sharp from 'sharp'
 import { jpegToPdf } from './quote-pdf'
 
@@ -143,10 +144,13 @@ export function readCqFileToken(token: string): { key: string; type: string; nam
 
 @Injectable()
 export class CustomerQuotationsService {
+  private readonly log = new Logger('CustomerQuotations')
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly usage: UsageService,
     private readonly storage: StorageService,
+    private readonly categories: SharedCategoriesService,
   ) {}
 
   // ---------------------------------------------------------------- branding (Settings → Studio details)
@@ -322,7 +326,22 @@ export class CustomerQuotationsService {
     const q = await this.withNextNumber(studioId, (seq, number) =>
       this.prisma.customerQuotation.create({ data: { studioId, seq, number, ...columns(input), items: { create: this.itemRows(input) } } }),
     )
+    await this.categoriesFor(studioId, input)
     return this.detail(studioId, q.id)
+  }
+
+  /**
+   * Shared categories: a service typed into a description (not picked from Category) becomes a category with its
+   * role ("TV" → "TV operator"), as "+ Add new category" would make it, so Assign team can fill it in. The
+   * quotation is saved either way.
+   */
+  private async categoriesFor(studioId: string, input: CustomerQuotationOutput) {
+    if (!config().SHARED_CATEGORIES_ENABLED) return
+    try {
+      await this.categories.ensureServices(studioId, input.descriptions.map((d) => d.label))
+    } catch (e) {
+      this.log.warn(`Categories for quotation services not added: ${(e as Error).message}`)
+    }
   }
 
   /** Saves the changes. For a quotation that already has an image, the app then makes the new version's image. */
@@ -345,6 +364,7 @@ export class CustomerQuotationsService {
       }
       await tx.customerQuotationItem.deleteMany({ where: { quotationId: id, id: { notIn: [...keep] } } })
     })
+    await this.categoriesFor(studioId, input)
     return this.detail(studioId, id)
   }
 

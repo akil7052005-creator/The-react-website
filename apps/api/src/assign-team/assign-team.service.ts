@@ -200,7 +200,8 @@ export class AssignTeamService {
 
   /**
    * The member rows a new team starts with: one per unit of each service in the booking's linked quotation.
-   * Shared categories only; no linked quotation = no rows.
+   * Shared categories only; no linked quotation = no rows. A service typed into the quotation that has no
+   * category yet gets one first, with its suggested role ("TV" → "TV operator"), so no row is left blank.
    */
   async suggestion(studioId: string, bookingId: string): Promise<{ categoryId: string }[]> {
     await this.booking(studioId, bookingId)
@@ -211,6 +212,7 @@ export class AssignTeamService {
       select: { items: { where: { kind: 'description' }, orderBy: { position: 'asc' }, select: { label: true, quantity: true } } },
     })
     if (!quotation) return []
+    await this.shared.ensureServices(studioId, quotation.items.map((i) => i.label))
     return teamRowsFromQuotation(quotation.items, await this.shared.list(studioId), TEAM_MEMBERS_MAX)
   }
 

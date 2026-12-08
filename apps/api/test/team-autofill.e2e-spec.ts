@@ -35,7 +35,7 @@ describe('Assign team from a quotation', () => {
     expect((await A.agent.get(url('/suggestion')).expect(200)).body).toEqual([])
   })
 
-  it('one row per unit of each service, with its role; an unknown service has none', async () => {
+  it('one row per unit of each service, with its role; a service with no category gets one ("Drone operator")', async () => {
     const items = [
       ['Traditional photography', 2],
       ['Traditional videography', 1],
@@ -61,7 +61,7 @@ describe('Assign team from a quotation', () => {
     })
     const rows = (await A.agent.get(url('/suggestion')).expect(200)).body as { categoryId: string }[]
     const names = await roles()
-    expect(rows.map((r) => names.get(r.categoryId) ?? '')).toEqual(['Traditional photographer', 'Traditional photographer', 'Traditional videographer', 'Candid photographer', 'Candid photographer', ''])
+    expect(rows.map((r) => names.get(r.categoryId) ?? '')).toEqual(['Traditional photographer', 'Traditional photographer', 'Traditional videographer', 'Candid photographer', 'Candid photographer', 'Drone operator'])
     await B.agent.get(url('/suggestion')).expect(404)
   })
 

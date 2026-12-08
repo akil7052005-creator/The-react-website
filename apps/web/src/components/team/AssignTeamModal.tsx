@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { formatDate } from '../../utils/format'
-import { useCategoryActions, useSharedCategoriesLive, useStudioCategories } from '../categories/categoriesApi'
+import { categoryKeys, useCategoryActions, useSharedCategoriesLive, useStudioCategories } from '../categories/categoriesApi'
 import { SubmitButton } from '../form/form'
 import { Modal } from '../Modal'
 import { CardSkeleton, ErrorState } from '../ui'
@@ -47,10 +47,17 @@ export function AssignTeamModal({ booking, assigned: assignedAtOpen, onClose }: 
   const cats = shared ? sharedCats : ownCats
   const list: StudioCategoryDto[] = shared ? (sharedCats.data ?? []) : (ownCats.data ?? []).map((c) => ({ ...c, roleName: c.name, serviceName: null, isRoleOnly: true, isCaptain: false }))
   const title = `Assign team · ${booking.customerName} – ${booking.eventName}, ${formatDate(booking.eventDate)}`
-  // A new team starts with the rows of the booking's linked quotation (none without one).
+  // A new team starts with the rows of the booking's linked quotation (none without one). A service typed into
+  // the quotation may have just been given its category ("TV operator"): the list is loaded again first.
+  const qc = useQueryClient()
   const suggestion = useQuery({
     queryKey: ['team-suggestion', booking.id],
-    queryFn: () => api.get<{ categoryId: string }[]>(`/bookings/${booking.id}/team/suggestion`),
+    queryFn: async () => {
+      const rows = await api.get<{ categoryId: string }[]>(`/bookings/${booking.id}/team/suggestion`)
+      const known = new Set((qc.getQueryData<StudioCategoryDto[]>(categoryKeys.all) ?? []).map((c) => c.id))
+      if (rows.some((r) => r.categoryId && !known.has(r.categoryId))) await qc.refetchQueries({ queryKey: categoryKeys.all })
+      return rows
+    },
     enabled: shared && !assigned,
     staleTime: 0,
     gcTime: 0,

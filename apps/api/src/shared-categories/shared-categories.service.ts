@@ -5,8 +5,10 @@ import {
   STUDIO_CAPTAIN_CATEGORY,
   STUDIO_CATEGORIES_MAX,
   STUDIO_CATEGORY_MESSAGES,
+  STUDIO_CATEGORY_NAME_MAX,
   STUDIO_DEFAULT_PAIRS,
   studioCategoryKey,
+  suggestRoleName,
   type StudioCategoryDto,
   type StudioCategoryOutput,
 } from '@weddyzone/shared'
@@ -17,6 +19,17 @@ import { PrismaService } from '../prisma/prisma.service'
 
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
 const CAPTAIN = 'CAPTAIN'
+
+/** A category given a role name (or made) for a service; `before` is the row as it was, for undoing. */
+export interface CategoryRoleChange {
+  studioId: string
+  categoryId: string
+  action: 'filled' | 'updated' | 'created'
+  from: string | null
+  to: string
+  service?: string
+  before?: Pick<StudioCategory, 'name' | 'nameKey' | 'roleName' | 'serviceName' | 'serviceKey' | 'isRoleOnly'>
+}
 
 /** 404 while SHARED_CATEGORIES_ENABLED is off: the app is exactly as before. */
 export function assertSharedCategoriesOn() {
@@ -124,6 +137,54 @@ export class SharedCategoriesService {
     if (!firstTime) return
     const added = STUDIO_DEFAULT_PAIRS.filter((p) => /videography$/i.test(p.serviceName) && !services.has(studioCategoryKey(p.serviceName)))
     await this.prisma.studioCategory.createMany({ data: added.map((p) => ({ studioId, ...columns(p.roleName, p.serviceName), isDefault: true })), skipDuplicates: true })
+  }
+
+  /**
+   * Services sold in quotations that have no category yet get one, with the suggested role: "TV" → "TV
+   * operator", "Drone photography" → "Drone photographer". This covers a service typed into a quotation's
+   * Description box instead of picked from Category, and a role added in Assign team under the service's own
+   * name (it becomes that service's category). Called when a quotation is saved and when Assign team starts
+   * from one, so a typed service is never left without a role. Returns what it changed.
+   */
+  async ensureServices(studioId: string, labels: readonly string[]): Promise<CategoryRoleChange[]> {
+    const wanted = new Map<string, string>()
+    for (const label of labels) {
+      const name = label.trim().replace(/\s+/g, ' ')
+      const key = studioCategoryKey(name)
+      if (name && name.length <= STUDIO_CATEGORY_NAME_MAX && !wanted.has(key)) wanted.set(key, name)
+    }
+    if (!wanted.size) return []
+    await this.list(studioId)
+    const read = () => this.prisma.studioCategory.findMany({ where: { studioId } })
+    let rows = await read()
+    const out: CategoryRoleChange[] = []
+    for (const [key, typed] of wanted) {
+      if (rows.some((r) => r.serviceKey === key)) continue
+      const roleKey = studioCategoryKey(suggestRoleName(typed))
+      const same = rows.find((r) => r.role !== CAPTAIN && !r.serviceName && (r.nameKey === key || r.nameKey === roleKey))
+      // A category named like the service keeps its own spelling ("TV", not a quotation's "tv").
+      const name = same && same.nameKey === key ? (same.roleName ?? same.name) : typed
+      const role = suggestRoleName(name)
+      try {
+        if (same) {
+          // "TV" added in Assign team becomes "TV operator" for the service TV (unless that name is taken).
+          const rename = same.nameKey !== roleKey && !rows.some((x) => x.id !== same.id && x.nameKey === roleKey)
+          const from = same.roleName ?? same.name
+          const before = { name: same.name, nameKey: same.nameKey, roleName: same.roleName, serviceName: same.serviceName, serviceKey: same.serviceKey, isRoleOnly: same.isRoleOnly }
+          await this.prisma.studioCategory.update({ where: { id: same.id }, data: rename ? columns(role, name) : { serviceName: name, serviceKey: key, isRoleOnly: false } })
+          out.push({ studioId, categoryId: same.id, action: 'updated', from, to: rename ? role : from, service: name, before })
+        } else {
+          // The role name belongs to another service's category, or the list is full: left as it is.
+          if (rows.some((r) => r.nameKey === roleKey) || rows.length >= STUDIO_CATEGORIES_MAX) continue
+          const made = await this.prisma.studioCategory.create({ data: { studioId, ...columns(role, name) } })
+          out.push({ studioId, categoryId: made.id, action: 'created', from: null, to: role, service: name })
+        }
+      } catch (e) {
+        if (!isUnique(e)) throw e // made at the same moment by another request
+      }
+      rows = await read()
+    }
+    return out
   }
 
   private async own(studioId: string, id: string): Promise<StudioCategory> {

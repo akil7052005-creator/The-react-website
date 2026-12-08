@@ -65,6 +65,33 @@ test('Assign team opens with the quotation’s rows, numbered; the Captain can b
   await expect(sendTable.locator('tbody tr')).toHaveCount(3)
 })
 
+test('a service typed into a quotation (TV ×2) fills Assign team as "TV operator" and joins the Category list', async ({ page }) => {
+  await login(page)
+  const features = (await (await page.request.get('/api/v1/auth/me')).json()).features ?? {}
+  test.skip(!(features.sharedCategories && features.assignTeam && features.customerQuotations), 'The switches for this are off')
+  const customer = `Akil ${tag}`
+  const service = `TV ${tag}`
+  const booking = await (await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: '98404 55555', eventName: 'Wedding', eventDate: iso(30), orderPrice: 200000, advance: 0 } })).json()
+  // Typed into the Description box, never picked from Category or added as a category.
+  const quotation = await page.request.post('/api/v1/customer-quotations', {
+    data: { customerName: customer, phone: '98404 55555', event: 'Wedding', eventDate: iso(30), location: 'Madurai', title: 'Wedding package', price: 200000, descriptions: [{ label: 'Traditional photography', quantity: 1 }, { label: service, quantity: 2 }] },
+  })
+  expect(quotation.status(), await quotation.text()).toBe(201)
+  expect((await page.request.post(`/api/v1/customer-quotations/${(await quotation.json()).id}/link`, { data: { bookingId: booking.id } })).ok()).toBe(true)
+
+  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.getByRole('button', { name: `Assign team for ${customer}` }).click()
+  const rows = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer}`) }).getByTestId('team-form').getByRole('group', { name: /^Team member \d+$/ })
+  await expect(rows).toHaveCount(3)
+  await expect(rows.locator('select option:checked')).toHaveText(['Traditional photographer', `${service} operator 1`, `${service} operator 2`])
+  await page.keyboard.press('Escape')
+
+  // The quotation form's Category dropdown now offers it, like any other service.
+  await page.goto('/quotations?tab=customer')
+  await page.getByRole('button', { name: 'New customer quotation' }).first().click()
+  await expect(page.getByRole('combobox', { name: 'Category 1' }).locator('option', { hasText: service })).toHaveCount(1)
+})
+
 test('editing the advance makes a new invoice; the dialog shows the latest and keeps the earlier one', async ({ page }) => {
   await login(page)
   const customer = `Bala ${tag}`

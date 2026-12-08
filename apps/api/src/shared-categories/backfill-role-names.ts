@@ -3,11 +3,12 @@
 //     upgrade.
 //  2. A service sold in quotations with no role ("Drone" typed into a description) gets one: "Drone operator".
 // Nothing else about any category changes. What was changed is kept in platform_settings (for undoing it).
+// v2 (backfillAllRoleNames, below) does the same for every service, not only Drone ("TV" → "TV operator").
 
 import type { Prisma, PrismaClient, StudioCategory } from '@prisma/client'
 import { studioCategoryKey, suggestRoleName } from '@weddyzone/shared'
 import type { PrismaService } from '../prisma/prisma.service'
-import { SharedCategoriesService } from './shared-categories.service'
+import { SharedCategoriesService, type CategoryRoleChange } from './shared-categories.service'
 
 export const ROLE_BACKFILL_KEY = 'backfill_role_names_v1'
 /** The service every new quotation starts with that has no category of its own. */
@@ -79,4 +80,71 @@ export async function backfillRoleNames(prisma: PrismaClient): Promise<RoleBackf
   for (const s of studios) changes.push(...(await fixStudio(prisma, s.studioId)))
   await prisma.platformSetting.create({ data: { key: ROLE_BACKFILL_KEY, value: changes as unknown as Prisma.InputJsonValue } })
   return changes
+}
+
+// ---------------------------------------------------------------- v2: every service, not only Drone
+
+export const ROLE_BACKFILL_V2_KEY = 'backfill_role_names_v2'
+
+const service = (prisma: PrismaClient) => new SharedCategoriesService(prisma as unknown as PrismaService, null as never)
+
+/**
+ * Rows with no role name get one. Empty or blank: the row's own name (always the role's name), else the role
+ * suggested for its service; nothing else on the row changes. Not set at all (a list from before roles): the
+ * list's own upgrade, as the app does on first use.
+ */
+async function fillBlank(prisma: PrismaClient, studioId: string): Promise<CategoryRoleChange[]> {
+  const rows = await prisma.studioCategory.findMany({ where: { studioId } })
+  const keep = (r: StudioCategory) => ({ name: r.name, nameKey: r.nameKey, roleName: r.roleName, serviceName: r.serviceName, serviceKey: r.serviceKey, isRoleOnly: r.isRoleOnly })
+  const out: CategoryRoleChange[] = []
+  for (const r of rows.filter((x) => x.roleName !== null && !x.roleName.trim())) {
+    const to = r.name.trim() || suggestRoleName(r.serviceName ?? '')
+    if (!to) continue
+    await prisma.studioCategory.update({ where: { id: r.id }, data: { roleName: to } })
+    out.push({ studioId, categoryId: r.id, action: 'filled', from: r.roleName, to, ...(r.serviceName ? { service: r.serviceName } : {}), before: keep(r) })
+  }
+  const unset = rows.filter((r) => r.roleName === null)
+  if (unset.length) {
+    await service(prisma).list(studioId)
+    const after = new Map((await prisma.studioCategory.findMany({ where: { studioId } })).map((r) => [r.id, r]))
+    for (const r of unset) {
+      const a = after.get(r.id)
+      out.push({ studioId, categoryId: r.id, action: 'filled', from: null, to: a?.roleName ?? r.name, ...(a?.serviceName ? { service: a.serviceName } : {}), before: keep(r) })
+    }
+  }
+  return out
+}
+
+/**
+ * The same fix as above for EVERY service, not only Drone (runs once): category rows with an empty role name
+ * get one, and every service typed into a quotation without a category of its own gets one with its
+ * suggested role ("TV" → "TV operator", "… photography" → "… photographer"). Every studio with a category list
+ * or a customer quotation. What changed (with each row as it was) is kept in platform_settings for
+ * undoAllRoleNames. Null when it had already run.
+ */
+export async function backfillAllRoleNames(prisma: PrismaClient): Promise<CategoryRoleChange[] | null> {
+  if (await prisma.platformSetting.findUnique({ where: { key: ROLE_BACKFILL_V2_KEY } })) return null
+  const withList = await prisma.studioCategory.findMany({ distinct: ['studioId'], select: { studioId: true } })
+  const quoting = await prisma.customerQuotation.findMany({ where: { deletedAt: null }, distinct: ['studioId'], select: { studioId: true } })
+  const changes: CategoryRoleChange[] = []
+  for (const studioId of new Set([...withList, ...quoting].map((s) => s.studioId))) {
+    changes.push(...(await fillBlank(prisma, studioId)))
+    const sold = await prisma.customerQuotationItem.findMany({ where: { kind: 'description', quotation: { studioId, deletedAt: null } }, select: { label: true }, distinct: ['label'] })
+    changes.push(...(await service(prisma).ensureServices(studioId, sold.map((s) => s.label))))
+  }
+  await prisma.platformSetting.create({ data: { key: ROLE_BACKFILL_V2_KEY, value: changes as unknown as Prisma.InputJsonValue } })
+  return changes
+}
+
+/** Puts back what backfillAllRoleNames changed (made categories removed, changed ones as they were). */
+export async function undoAllRoleNames(prisma: PrismaClient): Promise<number> {
+  const saved = await prisma.platformSetting.findUnique({ where: { key: ROLE_BACKFILL_V2_KEY } })
+  if (!saved) return 0
+  const changes = saved.value as unknown as CategoryRoleChange[]
+  for (const c of [...changes].reverse()) {
+    if (c.action === 'created') await prisma.studioCategory.deleteMany({ where: { id: c.categoryId, studioId: c.studioId } })
+    else if (c.before) await prisma.studioCategory.updateMany({ where: { id: c.categoryId, studioId: c.studioId }, data: c.before })
+  }
+  await prisma.platformSetting.delete({ where: { key: ROLE_BACKFILL_V2_KEY } })
+  return changes.length
 }

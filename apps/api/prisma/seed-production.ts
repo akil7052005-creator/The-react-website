@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
 import { cleanupSelectionTemplates } from '../src/default-templates/cleanup-selection-templates'
-import { backfillRoleNames } from '../src/shared-categories/backfill-role-names'
+import { backfillAllRoleNames, backfillRoleNames } from '../src/shared-categories/backfill-role-names'
 import { seedReference } from './seed/reference'
 
 // Production seed: only the reference data the app needs (plans, WhatsApp templates, FAQs).
@@ -20,6 +20,16 @@ async function main() {
       }
     } catch (e) {
       console.error('Role-name backfill failed:', e)
+    }
+    // The same for every service typed into a quotation, not only Drone ("TV" -> "TV operator"). Once; never stops the app.
+    try {
+      const changes = await backfillAllRoleNames(prisma)
+      if (changes) {
+        console.log(`Role-name backfill v2: ${changes.length} category row(s) changed.`)
+        for (const c of changes) console.log(`Role-name backfill v2: ${c.action} ${c.from ?? '(none)'} -> ${c.to}${c.service ? ` for service "${c.service}"` : ''} (studio ${c.studioId}, category ${c.categoryId})`)
+      }
+    } catch (e) {
+      console.error('Role-name backfill v2 failed:', e)
     }
     // One-time clean-up of the admin's Photo selection templates (names, copies, timings). Never stops the app.
     try {
