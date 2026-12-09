@@ -135,6 +135,31 @@ describe('"Team assigned" Team template', () => {
     expect(await fromTemplate(quiet.id)).toHaveLength(0)
   })
 
+  it('Reminders → Team → Add reminder: a one-off to someone in the team, now or scheduled (cancellable); not to anyone else', async () => {
+    const b = await newBooking('Revathi M')
+    await assign(b.id, { captain, members: [suresh()] })
+    const url = `/api/v1/bookings/${b.id}/team/reminders`
+    await A.agent.post(url).send({ phone: '98400 99999', body: 'Hi', sendNow: true }).expect(400) // not in this team
+    await A.agent.post(url).send({ phone: '98400 33333', body: 'Hi', sendNow: false, date: isoDaysFromToday(-1), time: '10:00' }).expect(400) // past
+    await A.agent.post(url).send({ phone: '98400 33333', body: 'Hi', sendNow: false }).expect(400) // no date or time
+    const now = (await A.agent.post(url).send({ phone: '98400 33333', body: 'Hi {member_name}, report by 6 AM as {role} for {name}. – {studio}', sendNow: true }).expect(201)).body as Msg
+    expect(now).toMatchObject({ kind: 'MEMBER', toName: 'Suresh', status: 'READY', source: 'template' })
+    expect(now.message).toMatch(/^Hi Suresh, report by 6 AM as Traditional photographer for Revathi M\. – .+$/)
+    const later = (await A.agent.post(url).send({ phone: '98400 22222', body: 'Hi {member_name}, tomorrow’s plan', sendNow: false, date: isoDaysFromToday(1), time: '09:00' }).expect(201)).body as Msg
+    expect(later).toMatchObject({ kind: 'CAPTAIN', toName: 'Karthik', status: 'SCHEDULED', message: 'Hi Karthik, tomorrow’s plan' })
+    // Listed with the team's messages; stored like the template ones but from no template.
+    const team = (await A.agent.get(`/api/v1/bookings/${b.id}/team`).expect(200)).body as { messages: Msg[] }
+    expect(team.messages.filter((m) => m.id === now.id || m.id === later.id)).toHaveLength(2)
+    expect(await prisma.reminder.findUniqueOrThrow({ where: { id: now.id } })).toMatchObject({ type: 'STAFF', eventBookingId: b.id, bookingId: null, source: 'manual', defaultTemplateId: null })
+    // A scheduled one can be cancelled before it goes; a ready one is sent with Send.
+    await A.agent.delete(`/api/v1/reminders/${later.id}`).expect(204)
+    expect(((await A.agent.get(`/api/v1/bookings/${b.id}/team`).expect(200)).body as { messages: Msg[] }).messages.find((m) => m.id === later.id)).toBeUndefined()
+    await A.agent.post(`/api/v1/reminders/${now.id}/send`).expect(201)
+    // A booking with no team: nothing to remind.
+    const lone = await newBooking('Hema P')
+    await A.agent.post(`/api/v1/bookings/${lone.id}/team/reminders`).send({ phone: '98400 33333', body: 'Hi', sendNow: true }).expect(404)
+  })
+
   it('a deleted booking’s unsent ones are cancelled and can’t be sent', async () => {
     const b = await newBooking('Divya R')
     await assign(b.id, { captain, members: [] })

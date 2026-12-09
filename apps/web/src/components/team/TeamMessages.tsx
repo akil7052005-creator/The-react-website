@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { TEAM_RECIPIENT_LABELS, type BookingDto, type TeamMessageDto } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { isApiError } from '../../lib/api'
+import { api, isApiError } from '../../lib/api'
 import { toastError } from '../../lib/query'
 import { istDateLabel, istTimeLabel } from '../reminders/remindersApi'
 import { sendTeamMessage, useBookingTeam } from './teamApi'
@@ -29,6 +29,20 @@ export function TeamMessagesList({ messages, live }: { messages: TeamMessageDto[
       if (isApiError(e) && e.code === 'INSUFFICIENT_CREDITS') {
         toast.error('Not enough WhatsApp credit', { action: { label: 'Buy credit', onClick: () => window.location.assign('/whatsapp-credit') } })
       } else toastError(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  // A scheduled team reminder (added on Reminders → Team) can be cancelled before it goes.
+  const cancel = async (m: TeamMessageDto) => {
+    setBusy(m.id)
+    try {
+      await api.delete(`/reminders/${m.id}`)
+      toast.success(`Reminder to ${m.toName} cancelled`)
+      await qc.invalidateQueries({ queryKey: ['reminders'] })
+    } catch (e) {
+      toastError(e)
     } finally {
       setBusy(null)
     }
@@ -67,6 +81,11 @@ export function TeamMessagesList({ messages, live }: { messages: TeamMessageDto[
                 {m.status === 'READY' && (
                   <button type="button" className="btn btn-sm btn-primary" onClick={() => void send(m)} disabled={busy !== null} aria-label={`Send on WhatsApp to ${m.toName}`}>
                     <i className="bi bi-whatsapp" aria-hidden="true" /> Send
+                  </button>
+                )}
+                {m.status === 'SCHEDULED' && m.source === 'template' && (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cancel(m)} disabled={busy !== null} aria-label={`Cancel reminder to ${m.toName}`}>
+                    Cancel
                   </button>
                 )}
               </td>

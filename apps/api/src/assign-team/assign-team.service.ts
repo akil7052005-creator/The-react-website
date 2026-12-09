@@ -12,6 +12,7 @@ import {
   TEAM_DEFAULT_CATEGORIES,
   TEAM_DEFAULT_MESSAGES,
   TEAM_MESSAGE_KINDS,
+  TEAM_CAPTAIN_ROLE,
   TEAM_MEMBERS_MAX,
   teamAssignedRecipients,
   teamAssignedValues,
@@ -27,6 +28,7 @@ import {
   type TeamMessageDto,
   type TeamMessageKind,
   type TeamOutput,
+  type TeamReminderOutput,
   type TeamSaveResultDto,
   type TeamTemplateDto,
 } from '@weddyzone/shared'
@@ -70,7 +72,7 @@ function messageDto(m: BookingTeamMessage): TeamMessageDto {
   }
 }
 
-/** A "Team assigned" message (a reminder made from a Team template), shown with the team's messages. */
+/** A team reminder ("Team assigned" from a Team template, or one added on Reminders → Team), shown with the team's messages. */
 function templateMessageDto(r: Reminder): TeamMessageDto {
   const status = r.status === 'SENT' || r.status === 'READY' || r.status === 'CANCELLED' || r.status === 'FAILED' ? r.status : 'SCHEDULED'
   return {
@@ -401,6 +403,51 @@ export class AssignTeamService {
       creditBalance,
       notEnoughCredit: ready > 0 && creditBalance < ready * REMINDER_CREDIT_COST,
     }
+  }
+
+  /**
+   * Reminders → Team → Add reminder: a one-off reminder to someone in the booking's team (Captain or member),
+   * outside the Team templates. Kept like the "Team assigned" messages (a Staff reminder about this booking);
+   * "Send now" makes it Ready to send at once, a date and time schedules it.
+   */
+  async addReminder(studioId: string, userId: string, bookingId: string, input: TeamReminderOutput, now = new Date()): Promise<TeamMessageDto> {
+    await this.usage.assertWritable(studioId)
+    const b = await this.booking(studioId, bookingId)
+    const t = await this.liveTeam(studioId, bookingId)
+    if (!t) throw notFound('Team')
+    const captain = t.members.find((m) => m.role === 'CAPTAIN')!
+    const person = t.members.find((m) => m.phone === input.phone)
+    if (!person) throw badRequest('Choose someone in this team', { phone: 'Choose someone in this team' })
+    const isCaptain = person.phone === captain.phone
+    const p = { name: person.name, phone: person.phone, role: isCaptain ? TEAM_CAPTAIN_ROLE : (person.categoryName ?? ''), captain: isCaptain }
+    let sendAt = now
+    if (!input.sendNow) {
+      sendAt = new Date(`${input.date}T${input.time}:00+05:30`)
+      if (Number.isNaN(sendAt.getTime())) throw badRequest('Enter a valid date and time', { date: 'Enter a valid date and time' })
+      if (sendAt.getTime() <= now.getTime()) throw badRequest('Choose a time in the future, or Send now', { time: 'Choose a time in the future, or Send now' })
+    }
+    const studio = await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } })
+    const text = dtRenderTeam(input.body, teamAssignedValues(p, { customerName: b.customerName, customerPhone: b.phone, event: b.eventName, eventDate: toIso(b.eventDate), location: b.location, studio: studio.name, captain }))
+    const r = await this.prisma.reminder.create({
+      data: {
+        studioId,
+        type: 'STAFF',
+        refId: bookingId,
+        staffId: person.staffId,
+        eventBookingId: bookingId,
+        source: 'manual',
+        body: text,
+        renderedMessage: text,
+        vars: { team: true, role: p.role, captain: p.captain },
+        toName: p.name,
+        phone: p.phone,
+        sendAt,
+        nextAttemptAt: sendAt,
+        createdById: userId,
+      },
+    })
+    if (input.sendNow) await this.sender.process(r.id, now)
+    return templateMessageDto(await this.prisma.reminder.findUniqueOrThrow({ where: { id: r.id } }))
   }
 
   // ---------------------------------------------------------------- sending

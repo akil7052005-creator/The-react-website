@@ -25,7 +25,7 @@ test('Create, then View | Update: each update adds a payment and makes the next 
   const customer = `Kavin ${tag}`
   const res = await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: `98405 ${10000 + Math.floor(Math.random() * 89999)}`, eventName: 'Wedding', eventDate: iso(30), orderPrice: 100000, advance: 20000 } })
   expect(res.status()).toBe(201)
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await expect(row).toBeVisible()
 

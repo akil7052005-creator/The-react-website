@@ -146,7 +146,7 @@ test('studio: defaults on the Templates tab; Edit makes a copy, Reset brings the
 test('studio: a new booking gets its automatic reminders; a picked template fills the date and time', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'DEFAULT_TEMPLATES_ENABLED is off')
-  await page.goto('/reminders/customers')
+  await page.goto('/booking-quotation/booking')
   await page.getByRole('button', { name: 'Add booking' }).first().click()
   const form = page.getByTestId('booking-form')
   await form.getByLabel(/Customer name/).fill(customer)
@@ -159,6 +159,8 @@ test('studio: a new booking gets its automatic reminders; a picked template fill
   await expect(page.getByText(`Booking added for ${customer}`)).toBeVisible()
   await closeNewInvoicePopup(page)
 
+  // Its reminders are on Reminders → Customer.
+  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await row.getByRole('button', { name: `Reminders for ${customer}` }).click()
   const reminders = page.getByTestId('reminders-table').locator('tbody tr')

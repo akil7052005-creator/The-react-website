@@ -42,7 +42,7 @@ test('Assign team opens with the quotation’s rows, numbered; the Captain can b
   const linked = await page.request.post(`/api/v1/customer-quotations/${(await quotation.json()).id}/link`, { data: { bookingId: booking.id } })
   expect(linked.ok()).toBe(true)
 
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   await page.getByRole('button', { name: `Assign team for ${customer}` }).click()
   const dialog = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer}`) })
   const form = dialog.getByTestId('team-form')
@@ -79,7 +79,7 @@ test('a service typed into a quotation (TV ×2) fills Assign team as "TV operato
   expect(quotation.status(), await quotation.text()).toBe(201)
   expect((await page.request.post(`/api/v1/customer-quotations/${(await quotation.json()).id}/link`, { data: { bookingId: booking.id } })).ok()).toBe(true)
 
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   await page.getByRole('button', { name: `Assign team for ${customer}` }).click()
   const rows = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer}`) }).getByTestId('team-form').getByRole('group', { name: /^Team member \d+$/ })
   await expect(rows).toHaveCount(3)
@@ -103,7 +103,7 @@ test('editing the advance makes a new invoice; the dialog shows the latest and k
     })
   ).json()
 
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   await page.getByRole('button', { name: `Edit booking for ${customer}` }).click()
   const edit = page.getByRole('dialog', { name: 'Edit booking' })
   await edit.getByLabel(/^Advance/).fill('25000')

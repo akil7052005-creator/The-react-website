@@ -3,9 +3,9 @@ import { cqDateRange, type BookingDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { StudioDefaults } from '../../components/defaultTemplates/StudioDefaults'
-import { Modal } from '../../components/Modal'
+import { PickBookingModal } from '../../components/reminders/PickModals'
 import { RemindersBanner } from '../../components/reminders/RemindersBanner'
-import { BookingTeamSection } from '../../components/team/TeamMessages'
+import { TeamRemindersModal } from '../../components/team/TeamBookingReminders'
 import { useTeamAssignments, useTeamLive } from '../../components/team/teamApi'
 import { TeamTemplates } from '../../components/team/TeamTemplates'
 import { Card, EmptyState, ErrorState, PageHeader, Pagination, TableSkeleton } from '../../components/ui'
@@ -17,10 +17,10 @@ import { formatDate } from '../../utils/format'
 const LIMIT = 10
 
 /**
- * Reminders → Team (Assign team on): each booking's on-the-spot team messages, to the customer, the Captain
- * and the members, with Send on WhatsApp for those not sent yet. The same team section as in a booking's
- * Reminders popup, listed by booking. Templates: the Team templates (to the Captain and team members, with
- * On, Timing and Sending like the other tabs) and the team messages' wording.
+ * Reminders → Team (Assign team on): each booking with its team reminders (the messages to its Captain and
+ * members, Send on WhatsApp for those not sent yet), and Add reminder for a one-off one. Only what reminders
+ * need: who, which event and when (assigning the team is on Booking & Quotation → Booking). Templates: the Team
+ * templates (On, Timing and Sending like the other tabs) and the team messages' wording.
  */
 export default function TeamReminders() {
   const live = useTeamLive()
@@ -35,13 +35,26 @@ export default function TeamReminders() {
     enabled: live && !templatesTab,
   })
   const rows = list.data?.data ?? []
+  // Whether a booking has a team (its reminders need one); not shown as a column.
   const team = useTeamAssignments(rows.map((b) => b.id))
-  const [viewing, setViewing] = useState<BookingDto | null>(null)
+  const [viewing, setViewing] = useState<{ booking: BookingDto; adding?: boolean; assigned: boolean } | null>(null)
+  const [picking, setPicking] = useState(false)
   if (!live) return <Navigate to={REMINDERS.customer} replace />
 
   return (
     <div className="stack rm-page">
-      <PageHeader eyebrow={NAV_LABELS.reminders} title="Team reminders" subtitle="The messages sent to the customer, the Captain and the team when you assign a team to a booking." />
+      <PageHeader
+        eyebrow={NAV_LABELS.reminders}
+        title="Team reminders"
+        subtitle="Reminders to the Captain and the team of each booking, sent on WhatsApp."
+        actions={
+          templatesTab ? undefined : (
+            <button className="btn btn-primary" onClick={() => setPicking(true)}>
+              <i className="bi bi-bell" /> Add reminder
+            </button>
+          )
+        }
+      />
       <RemindersBanner />
       <div className="tabs rm-tabs" role="tablist" aria-label="Team reminders">
         <button role="tab" aria-selected={!templatesTab} className={!templatesTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
@@ -71,7 +84,7 @@ export default function TeamReminders() {
           ) : list.isError ? (
             <ErrorState error={list.error} onRetry={() => list.refetch()} />
           ) : rows.length === 0 ? (
-            <EmptyState icon="people" title={url.search ? 'No bookings match' : 'No bookings yet'} text={url.search ? 'Try another name or phone.' : 'Assign a team to a booking and its messages show here.'} />
+            <EmptyState icon="people" title={url.search ? 'No bookings match' : 'No bookings yet'} text={url.search ? 'Try another name or phone.' : 'Bookings show here once added; assign a team to send its reminders.'} />
           ) : (
             <div className="table-wrap">
               <table className="table rm-table" data-testid="team-reminders-table">
@@ -81,7 +94,7 @@ export default function TeamReminders() {
                     <th>Name</th>
                     <th>Event</th>
                     <th>Event Date</th>
-                    <th className="rm-c-act">Team</th>
+                    <th className="rm-c-act">Reminders</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -95,13 +108,9 @@ export default function TeamReminders() {
                       <td>{b.eventName}</td>
                       <td className="rm-nowrap">{b.endDate ? cqDateRange(b.eventDate, b.endDate) : formatDate(b.eventDate)}</td>
                       <td className="rm-c-act">
-                        {team.assigned.has(b.id) ? (
-                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setViewing(b)} aria-label={`Team messages for ${b.customerName}`}>
-                            <i className="bi bi-chat-dots" aria-hidden="true" /> Messages
-                          </button>
-                        ) : (
-                          <span className="muted">No team yet</span>
-                        )}
+                        <button className="btn btn-sm btn-ghost rm-bell" onClick={() => setViewing({ booking: b, assigned: team.assigned.has(b.id) })} aria-label={`Team reminders for ${b.customerName}`}>
+                          <i className="bi bi-bell" />
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -112,10 +121,17 @@ export default function TeamReminders() {
           <Pagination page={page} limit={LIMIT} total={list.data?.meta.total ?? 0} onPage={(p) => setUrl({ page: String(p) })} />
         </Card>
       )}
-      {viewing && (
-        <Modal open onClose={() => setViewing(null)} title={`Team messages · ${viewing.customerName}`} subtitle={`${viewing.eventName}, ${formatDate(viewing.eventDate)}`} icon="people" size="xl" className="rm-modal">
-          <BookingTeamSection booking={viewing} assigned />
-        </Modal>
+      {viewing && <TeamRemindersModal booking={viewing.booking} assigned={viewing.assigned} startAdding={viewing.adding} onClose={() => setViewing(null)} />}
+      {picking && (
+        <PickBookingModal
+          title="Add reminder · choose a booking"
+          needTeam
+          onClose={() => setPicking(false)}
+          onPick={(b) => {
+            setPicking(false)
+            setViewing({ booking: b, adding: true, assigned: true })
+          }}
+        />
       )}
     </div>
   )

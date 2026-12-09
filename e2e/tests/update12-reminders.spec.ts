@@ -33,6 +33,9 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
     await page.goto('/reminders/customers')
   }
   await expect(page.getByRole('heading', { name: 'Customer reminders' })).toBeVisible()
+  // Reminders → Customer is for reminders only: bookings are added on Booking & Quotation → Booking.
+  await expect(page.getByRole('button', { name: 'Add booking' })).toHaveCount(0)
+  await page.goto('/booking-quotation/booking')
 
   // Add booking.
   await page.getByRole('button', { name: 'Add booking' }).first().click()
@@ -60,8 +63,13 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
   await page.keyboard.press('Escape')
   await expect(row).toContainText('₹25,000')
 
-  // Reminders: the default template, filled with the booking's values.
-  await row.getByRole('button', { name: `Reminders for ${customer}` }).click()
+  // Reminders (on Reminders → Customer, which shows only who, the event and when): the default template, filled with the booking's values.
+  await expect(row.getByRole('button', { name: `Reminders for ${customer}` })).toHaveCount(0)
+  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  const rrow = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
+  await expect(rrow).not.toContainText('₹25,000')
+  await expect(rrow.getByRole('button', { name: `Edit booking for ${customer}` })).toHaveCount(0)
+  await rrow.getByRole('button', { name: `Reminders for ${customer}` }).click()
   await page.getByRole('button', { name: 'Add reminder' }).click()
   const rform = page.getByTestId('reminder-form')
   await expect(rform.getByLabel('Template')).toHaveValue(/[0-9a-f-]{36}/)

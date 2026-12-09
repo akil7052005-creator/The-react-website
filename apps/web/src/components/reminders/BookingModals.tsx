@@ -273,10 +273,10 @@ export function BookingFormModal({
   return <BookingForm key={detail.data.id} booking={detail.data} onClose={onClose} />
 }
 
-/** A booking's reminders, with "+ Add reminder" (and Edit for a scheduled one) below. */
-export function BookingRemindersModal({ booking, onClose, teamAssigned = false }: { booking: BookingDto; onClose: () => void; teamAssigned?: boolean }) {
+/** A booking's reminders, with "+ Add reminder" (and Edit for a scheduled one) below. `startAdding`: open with the form (the tab's Add reminder). */
+export function BookingRemindersModal({ booking, onClose, teamAssigned = false, startAdding = false }: { booking: BookingDto; onClose: () => void; teamAssigned?: boolean; startAdding?: boolean }) {
   const list = useQuery({ queryKey: ['reminders', 'booking-reminders', booking.id], queryFn: () => api.get<ReminderListDto>(`/bookings/${booking.id}/reminders`) })
-  const [form, setForm] = useState<'new' | ReminderDto | null>(null)
+  const [form, setForm] = useState<'new' | ReminderDto | null>(startAdding ? 'new' : null)
   /** Assign team on: who a new reminder goes to ("customer", or a team member's staff id). */
   const [sendTo, setSendTo] = useState('customer')
   const closeForm = () => {

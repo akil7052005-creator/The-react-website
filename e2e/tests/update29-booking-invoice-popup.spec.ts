@@ -27,7 +27,7 @@ const stubShareBox = (page: Page) =>
   })
 
 async function addBooking(page: Page, customer: string) {
-  await page.goto('/reminders/customers')
+  await page.goto('/booking-quotation/booking')
   await page.getByRole('button', { name: 'Add booking' }).first().click()
   const form = page.getByTestId('booking-form')
   await form.getByLabel(/Customer name/).fill(customer)
@@ -148,7 +148,7 @@ test('Create booking on a customer quotation shows the new booking’s invoice t
   await expect(popup).toHaveCount(0)
   // The quotation is booked, and the booking has its invoice.
   await expect(page.getByTestId('cq-table').getByRole('row', { name: new RegExp(customer) })).toContainText('Booked')
-  await page.goto('/reminders/customers')
+  await page.goto('/booking-quotation/booking')
   await expect(page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) }).getByRole('button', { name: new RegExp(`View invoice INV-\\d{4}-\\d{4} for ${customer}`) })).toBeVisible()
 })
 

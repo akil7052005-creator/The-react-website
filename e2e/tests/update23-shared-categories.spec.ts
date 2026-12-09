@@ -33,7 +33,7 @@ async function on(page: Page) {
 }
 
 async function openTeam(page: Page, name: string) {
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(name)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(name)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(name) })
   return { row }
 }
@@ -190,7 +190,7 @@ test('[phone] the category dropdown, its panels and Assign team rows fit the scr
   }
   const name = `Phone ${tag}`
   await page.request.post('/api/v1/bookings', { data: { customerName: name, phone: '98402 66666', eventName: 'Wedding', eventDate: iso(25), orderPrice: 50000, advance: 0 } })
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(name)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(name)}`)
   await page.getByRole('button', { name: `Assign team for ${name}` }).click()
   await page.getByTestId('team-form').getByRole('button', { name: 'Add member' }).click()
   await expect(page.getByTestId('team-form').getByRole('group', { name: /^Team member \d+$/ }).first()).toBeVisible()

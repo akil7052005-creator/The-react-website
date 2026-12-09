@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { BOOKING_PAY_STATUS_LABELS, BOOKING_PAY_STATUSES, cqDateRange, type BookingDto, type BookingInvoiceDto, type InvoiceDto, type Paginated } from '@weddyzone/shared'
 import { useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useBookingInvoices } from '../components/billing/bookingInvoiceApi'
 import { BookingInvoiceModal } from '../components/billing/BookingInvoiceModal'
@@ -10,6 +10,7 @@ import { InvoiceDetailModal, RecordPaymentModal } from '../components/billing/In
 import { useNewBookingInvoice } from '../components/billing/NewBookingInvoice'
 import { useConfirm } from '../components/Modal'
 import { BookingFormModal, BookingRemindersModal, BookingStatusPill } from '../components/reminders/BookingModals'
+import { PickBookingModal } from '../components/reminders/PickModals'
 import { RemindersBanner } from '../components/reminders/RemindersBanner'
 import { useRefreshReminders } from '../components/reminders/remindersApi'
 import { TemplatesTab } from '../components/reminders/TemplatesTab'
@@ -25,34 +26,41 @@ import { formatDate, formatMoney } from '../utils/format'
 const PAGE_SIZES = ['10', '25', '50', '100']
 
 /**
- * Bookings (customer, event, order price, payments) and their WhatsApp reminders: the same page under Booking &
- * Quotation → Booking (/booking-quotation/booking) and Reminders → Customer (/reminders/customers).
+ * Bookings: the same page under Booking & Quotation → Booking (/booking-quotation/booking) and Reminders → Customer
+ * (/reminders/customers), each showing only its own part. Booking: Add booking, payment status, Due, Order price,
+ * Team, Invoice, Edit and Delete (no reminders). Reminders → Customer: who, which event and when, with Reminders and
+ * Add reminder (nothing about money, team, invoices or editing the booking).
  */
 function CustomerReminders() {
   const inBookings = useLocation().pathname.startsWith(BOOKING_QUOTATION.booking)
+  const showBooking = inBookings
+  const showReminders = !inBookings
   const [url, setUrl] = useUrlState({ tab: '', search: '', status: '', page: '1', limit: '10' })
   const [search, setSearch] = useDebouncedUrlSearch(url.search, (v) => setUrl({ search: v }))
   const [editing, setEditing] = useState<string | 'new' | null>(null)
-  const [reminding, setReminding] = useState<BookingDto | null>(null)
+  const [reminding, setReminding] = useState<{ booking: BookingDto; adding?: boolean } | null>(null)
+  const [pickingBooking, setPickingBooking] = useState(false)
   const confirm = useConfirm()
   const refresh = useRefreshReminders()
   const page = Math.max(1, Number(url.page) || 1)
   const limit = PAGE_SIZES.includes(url.limit) ? Number(url.limit) : 10
   const templatesTab = url.tab === 'templates'
+  // The payment status filter belongs to the Booking tab.
+  const status = showBooking ? url.status : ''
 
   const list = useQuery({
-    queryKey: ['reminders', 'bookings', { search: url.search, status: url.status, page, limit }],
-    queryFn: () => api.get<Paginated<BookingDto>>('/bookings', { search: url.search, status: url.status, page, limit }),
+    queryKey: ['reminders', 'bookings', { search: url.search, status, page, limit }],
+    queryFn: () => api.get<Paginated<BookingDto>>('/bookings', { search: url.search, status, page, limit }),
     placeholderData: (prev) => prev,
     enabled: !templatesTab,
   })
   const rows = list.data?.data ?? []
   const total = list.data?.meta.total ?? 0
-  // Assign team (off unless ASSIGN_TEAM_ENABLED): the Team column, with Reminders before Edit and Delete.
+  // Assign team (off unless ASSIGN_TEAM_ENABLED): the Team column (Booking tab); the Reminders popup lists the team's messages.
   const team = useTeamAssignments(rows.map((b) => b.id))
   const [assigning, setAssigning] = useState<BookingDto | null>(null)
-  // The Invoice column (just before Reminders): create one from the booking, or view it.
-  const invoices = useBookingInvoices(rows.map((b) => b.id))
+  // The Invoice column (Booking tab): create one from the booking, or view it.
+  const invoices = useBookingInvoices(showBooking ? rows.map((b) => b.id) : [])
   const [invoicing, setInvoicing] = useState<BookingDto | null>(null)
   const [viewingInvoice, setViewingInvoice] = useState<string | null>(null)
   const [paying, setPaying] = useState<InvoiceDto | null>(null)
@@ -60,7 +68,7 @@ function CustomerReminders() {
   // Add booking: the new booking's first invoice is made at once and shown once, ready to send (never again after).
   const newInvoice = useNewBookingInvoice()
   const from = (page - 1) * limit + 1
-  const filtered = Boolean(url.search || url.status)
+  const filtered = Boolean(url.search || status)
 
   const remove = (b: BookingDto) =>
     confirm({
@@ -82,7 +90,7 @@ function CustomerReminders() {
 
   const remindersCell = (b: BookingDto) => (
     <td className="rm-c-act">
-      <button className="btn btn-sm btn-ghost rm-bell" onClick={() => setReminding(b)} aria-label={`Reminders for ${b.customerName}`}>
+      <button className="btn btn-sm btn-ghost rm-bell" onClick={() => setReminding({ booking: b })} aria-label={`Reminders for ${b.customerName}`}>
         <i className="bi bi-bell" />
         {b.scheduledReminders > 0 && <span className="rm-count">{b.scheduledReminders}</span>}
       </button>
@@ -125,14 +133,20 @@ function CustomerReminders() {
       <i className="bi bi-plus-lg" /> Add booking
     </button>
   )
+  // Reminders → Customer: a one-off reminder to a booking's customer (pick the booking first).
+  const addReminderButton = (
+    <button className="btn btn-primary" onClick={() => setPickingBooking(true)}>
+      <i className="bi bi-bell" /> Add reminder
+    </button>
+  )
 
   return (
     <div className="stack rm-page">
       <PageHeader
         eyebrow={inBookings ? NAV_LABELS.bookingQuotation : NAV_LABELS.reminders}
         title={inBookings ? 'Bookings' : 'Customer reminders'}
-        subtitle="Bookings and their payment and event reminders, sent on WhatsApp."
-        actions={templatesTab ? undefined : addButton}
+        subtitle={inBookings ? 'Your bookings: payments, team and invoices.' : 'Payment and event reminders to your customers, sent on WhatsApp.'}
+        actions={templatesTab ? undefined : showBooking ? addButton : addReminderButton}
       />
       <RemindersBanner />
 
@@ -159,16 +173,18 @@ function CustomerReminders() {
               <i className="bi bi-search" />
               <input type="search" placeholder="Search name or phone" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search name or phone" />
             </label>
-            <label className="rm-select">
-              <select aria-label="Status" value={url.status} onChange={(e) => setUrl({ status: e.target.value })}>
-                <option value="">All statuses</option>
-                {BOOKING_PAY_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {BOOKING_PAY_STATUS_LABELS[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {showBooking && (
+              <label className="rm-select">
+                <select aria-label="Status" value={url.status} onChange={(e) => setUrl({ status: e.target.value })}>
+                  <option value="">All statuses</option>
+                  {BOOKING_PAY_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {BOOKING_PAY_STATUS_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="rm-select">
               <select aria-label="Entries per page" value={String(limit)} onChange={(e) => setUrl({ limit: e.target.value })}>
                 {PAGE_SIZES.map((n) => (
@@ -197,8 +213,19 @@ function CustomerReminders() {
                   </button>
                 }
               />
-            ) : (
+            ) : showBooking ? (
               <EmptyState icon="calendar-heart" title="No bookings yet" text="Add a booking to send payment and event reminders on WhatsApp." action={addButton} />
+            ) : (
+              <EmptyState
+                icon="calendar-heart"
+                title="No bookings yet"
+                text="Add bookings in Booking & Quotation → Booking; their reminders show here."
+                action={
+                  <Link className="btn btn-ghost" to={BOOKING_QUOTATION.booking}>
+                    Go to Bookings
+                  </Link>
+                }
+              />
             )
           ) : (
             <div className="table-wrap">
@@ -210,16 +237,15 @@ function CustomerReminders() {
                     <th>Name</th>
                     <th>Event</th>
                     <th>Event Date</th>
-                    <th>Status</th>
-                    <th className="num">Due</th>
-                    <th className="num">Order Price</th>
-                    {team.live && <th className="rm-c-act">Team</th>}
-                    {team.live && <th className="rm-c-act">Invoice</th>}
-                    {team.live && <th className="rm-c-act">Reminders</th>}
-                    <th className="rm-c-act">Edit</th>
-                    <th className="rm-c-act">Delete</th>
-                    {!team.live && <th className="rm-c-act">Invoice</th>}
-                    {!team.live && <th className="rm-c-act">Reminders</th>}
+                    {showBooking && <th>Status</th>}
+                    {showBooking && <th className="num">Due</th>}
+                    {showBooking && <th className="num">Order Price</th>}
+                    {showBooking && team.live && <th className="rm-c-act">Team</th>}
+                    {showBooking && team.live && <th className="rm-c-act">Invoice</th>}
+                    {showReminders && <th className="rm-c-act">Reminders</th>}
+                    {showBooking && <th className="rm-c-act">Edit</th>}
+                    {showBooking && <th className="rm-c-act">Delete</th>}
+                    {showBooking && !team.live && <th className="rm-c-act">Invoice</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -236,12 +262,14 @@ function CustomerReminders() {
                         {b.location && <span className="rm-sub">{b.location}</span>}
                       </td>
                       <td className="rm-nowrap">{b.endDate ? cqDateRange(b.eventDate, b.endDate) : formatDate(b.eventDate)}</td>
-                      <td>
-                        <BookingStatusPill status={b.status} />
-                      </td>
-                      <td className="num rm-nowrap">{formatMoney(b.duePaise)}</td>
-                      <td className="num rm-nowrap">{formatMoney(b.orderPricePaise)}</td>
-                      {team.live && (
+                      {showBooking && (
+                        <td>
+                          <BookingStatusPill status={b.status} />
+                        </td>
+                      )}
+                      {showBooking && <td className="num rm-nowrap">{formatMoney(b.duePaise)}</td>}
+                      {showBooking && <td className="num rm-nowrap">{formatMoney(b.orderPricePaise)}</td>}
+                      {showBooking && team.live && (
                         <td className="rm-c-act">
                           {team.assigned.has(b.id) ? (
                             <button className="pill pill-success tm-assigned" onClick={() => setAssigning(b)} aria-label={`View assigned team for ${b.customerName}`}>
@@ -254,20 +282,23 @@ function CustomerReminders() {
                           )}
                         </td>
                       )}
-                      {team.live && invoiceCell(b)}
-                      {team.live && remindersCell(b)}
-                      <td className="rm-c-act">
-                        <button className="icon-btn" onClick={() => setEditing(b.id)} aria-label={`Edit booking for ${b.customerName}`}>
-                          <i className="bi bi-pencil" />
-                        </button>
-                      </td>
-                      <td className="rm-c-act">
-                        <button className="icon-btn rm-danger" onClick={() => void remove(b)} aria-label={`Delete booking for ${b.customerName}`}>
-                          <i className="bi bi-trash" />
-                        </button>
-                      </td>
-                      {!team.live && invoiceCell(b)}
-                      {!team.live && remindersCell(b)}
+                      {showBooking && team.live && invoiceCell(b)}
+                      {showReminders && remindersCell(b)}
+                      {showBooking && (
+                        <td className="rm-c-act">
+                          <button className="icon-btn" onClick={() => setEditing(b.id)} aria-label={`Edit booking for ${b.customerName}`}>
+                            <i className="bi bi-pencil" />
+                          </button>
+                        </td>
+                      )}
+                      {showBooking && (
+                        <td className="rm-c-act">
+                          <button className="icon-btn rm-danger" onClick={() => void remove(b)} aria-label={`Delete booking for ${b.customerName}`}>
+                            <i className="bi bi-trash" />
+                          </button>
+                        </td>
+                      )}
+                      {showBooking && !team.live && invoiceCell(b)}
                     </tr>
                   ))}
                 </tbody>
@@ -279,7 +310,25 @@ function CustomerReminders() {
       )}
 
       {editing && <BookingFormModal bookingId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onCreated={(b) => void newInvoice.show(b)} />}
-      {reminding && <BookingRemindersModal booking={rows.find((b) => b.id === reminding.id) ?? reminding} onClose={() => setReminding(null)} teamAssigned={team.assigned.has(reminding.id)} />}
+      {reminding && (
+        <BookingRemindersModal
+          booking={rows.find((b) => b.id === reminding.booking.id) ?? reminding.booking}
+          onClose={() => setReminding(null)}
+          // Add reminder (this tab's button): to the customer only, with the form open.
+          teamAssigned={reminding.adding ? false : team.assigned.has(reminding.booking.id)}
+          startAdding={reminding.adding}
+        />
+      )}
+      {pickingBooking && (
+        <PickBookingModal
+          title="Add reminder · choose a booking"
+          onClose={() => setPickingBooking(false)}
+          onPick={(b) => {
+            setPickingBooking(false)
+            setReminding({ booking: b, adding: true })
+          }}
+        />
+      )}
       {assigning && <AssignTeamModal booking={assigning} assigned={team.assigned.has(assigning.id)} onClose={() => setAssigning(null)} />}
       {invoicing && (
         <BookingInvoiceModal

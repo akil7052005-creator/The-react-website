@@ -25,11 +25,12 @@ test('studio: the Team column; assign a captain and members (with a new category
   await login(page)
   test.skip(!(await live(page)), 'ASSIGN_TEAM_ENABLED is off')
   await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: '98402 55555', eventName: 'Wedding', eventDate: iso(15), orderPrice: 90000, advance: 10000 } })
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await expect(row.getByRole('button', { name: `Assign team for ${customer}` })).toBeVisible()
   const headers = (await page.getByTestId('bookings-table').locator('thead th').allTextContents()).map((h) => h.trim())
-  expect(headers.slice(-6)).toEqual(['Order Price', 'Team', 'Invoice', 'Reminders', 'Edit', 'Delete'])
+  // Booking & Quotation → Booking: no Reminders column (that's on Reminders → Customer).
+  expect(headers.slice(-5)).toEqual(['Order Price', 'Team', 'Invoice', 'Edit', 'Delete'])
 
   await row.getByRole('button', { name: `Assign team for ${customer}` }).click()
   const dialog = page.getByRole('dialog', { name: new RegExp(`Assign team · ${customer} – Wedding`) })
@@ -84,7 +85,7 @@ test('studio: the Team column; assign a captain and members (with a new category
 test('studio: Update messages only who changed; the Reminders popup lists them and can remind a member', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'ASSIGN_TEAM_ENABLED is off')
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await row.getByRole('button', { name: `View assigned team for ${customer}` }).click()
   const form = page.getByTestId('team-form')
@@ -102,7 +103,8 @@ test('studio: Update messages only who changed; the Reminders popup lists them a
   await expect(sendTable.getByText(/^Customer · /)).toHaveCount(0)
   await page.getByRole('button', { name: 'Done' }).click()
 
-  await row.getByRole('button', { name: `Reminders for ${customer}` }).click()
+  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  await page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) }).getByRole('button', { name: `Reminders for ${customer}` }).click()
   await expect(page.getByTestId('team-messages-table')).toContainText('Vijay')
   await page.getByRole('button', { name: 'Add reminder' }).click()
   await page.getByLabel('Send to').selectOption({ label: `Captain · Karthik ${tag}` })

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { RemindersBanner } from '../../components/reminders/RemindersBanner'
 import { istDateLabel } from '../../components/reminders/remindersApi'
 import { SelectionAutoReminderCard, SelectionReminderButton, SelectionReminderModal } from '../../components/reminders/SelectionReminder'
+import { PickProjectModal } from '../../components/reminders/PickModals'
 import { TemplatesTab } from '../../components/reminders/TemplatesTab'
 import { SelectionStatusPill } from '../../components/selection/SelectionStatusPill'
 import { Card, EmptyState, ErrorState, PageHeader, Pagination, TableSkeleton } from '../../components/ui'
@@ -32,10 +33,23 @@ export default function PhotoSelectionReminders() {
   })
   const rows = list.data?.data ?? []
   const [open, setOpen] = useState<SelectionDto | null>(null)
+  const [picking, setPicking] = useState(false)
 
   return (
     <div className="stack rm-page">
-      <PageHeader eyebrow={NAV_LABELS.reminders} title="Photo Selection reminders" subtitle="Remind customers to select their photos, and send updates after they submit, on WhatsApp." />
+      <PageHeader
+        eyebrow={NAV_LABELS.reminders}
+        title="Photo Selection reminders"
+        subtitle="Remind customers to select their photos, and send updates after they submit, on WhatsApp."
+        actions={
+          templatesTab ? undefined : (
+            // A one-off reminder for a project: choose it, then the project's Reminder popup (its form and history).
+            <button className="btn btn-primary" onClick={() => setPicking(true)}>
+              <i className="bi bi-bell" /> Add reminder
+            </button>
+          )
+        }
+      />
       <RemindersBanner />
       <div className="tabs rm-tabs" role="tablist" aria-label="Photo Selection reminders">
         <button role="tab" aria-selected={!templatesTab} className={!templatesTab ? 'on' : ''} onClick={() => setUrl({ tab: '' })}>
@@ -110,6 +124,16 @@ export default function PhotoSelectionReminders() {
         </>
       )}
       {open && <SelectionReminderModal key={open.id} selection={open} onClose={() => setOpen(null)} />}
+      {picking && (
+        <PickProjectModal
+          title="Add reminder · choose a project"
+          onClose={() => setPicking(false)}
+          onPick={(s) => {
+            setPicking(false)
+            setOpen(s)
+          }}
+        />
+      )}
     </div>
   )
 }

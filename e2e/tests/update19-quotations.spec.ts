@@ -108,7 +108,7 @@ test('studio: the response is listed and notified; Add booking fills from it and
   const notes = await (await page.request.get('/api/v1/notifications')).json()
   expect(JSON.stringify(notes)).toContain(`from ${customer} (Wedding)`)
 
-  await page.goto('/reminders/customers')
+  await page.goto('/booking-quotation/booking')
   await page.getByRole('button', { name: 'Add booking' }).first().click()
   const bform = page.getByTestId('booking-form')
   await bform.getByRole('combobox', { name: /Customer name/ }).fill(customer.slice(0, 8))

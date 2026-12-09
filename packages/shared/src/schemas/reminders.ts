@@ -151,6 +151,20 @@ export const selectionReminderSchema = z
 export type SelectionReminderInput = z.input<typeof selectionReminderSchema>
 export type SelectionReminderOutput = z.output<typeof selectionReminderSchema>
 
+/**
+ * Reminders → Team: a one-off reminder to someone in a booking's team (the Captain or a member, by their number).
+ * The message may use the Team template values ({member_name}, {role}, {name}, {phone}, …), filled in for that person.
+ */
+export const teamReminderSchema = z
+  .object({
+    phone: phoneSchema,
+    body: messageSchema,
+    ...whenShape,
+  })
+  .superRefine(needsWhen)
+export type TeamReminderInput = z.input<typeof teamReminderSchema>
+export type TeamReminderOutput = z.output<typeof teamReminderSchema>
+
 /** Editing a scheduled reminder (only the fields its type uses are applied). */
 export const reminderUpdateSchema = z
   .object({

@@ -141,7 +141,8 @@ test('Assign team: the Captain and each member get "Team assigned" (Ready to sen
   const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 25 * 86_400_000))
   expect((await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: phones.customer, eventName: 'Wedding', eventDate: iso, orderPrice: 90000, advance: 10000 } })).status()).toBe(201)
 
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customer)}`)
+  // Assign team is on Booking & Quotation → Booking (Reminders → Customer shows only reminders).
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await row.getByRole('button', { name: `Assign team for ${customer}` }).click()
   const form = page.getByTestId('team-form')
@@ -189,12 +190,114 @@ test('Assign team: the Captain and each member get "Team assigned" (Ready to sen
   // Reminders → Team: the booking's messages list them, Suresh's as Sent.
   await page.goto('/reminders/team')
   await page.getByLabel('Search name or phone').fill(customer)
-  await page.getByTestId('team-reminders-table').getByRole('button', { name: `Team messages for ${customer}` }).click()
-  const list = page.getByRole('dialog', { name: new RegExp(`Team messages · ${customer}`) }).getByTestId('team-messages-table')
+  await page.getByTestId('team-reminders-table').getByRole('button', { name: `Team reminders for ${customer}` }).click()
+  const list = page.getByRole('dialog', { name: new RegExp(`Team reminders · ${customer}`) }).getByTestId('team-messages-table')
   await expect(list.locator('tbody tr')).toHaveCount(4)
   await expect(list.locator('tbody tr').filter({ hasText: 'Suresh' })).toContainText('Sent')
   await expect(list.locator('tbody tr').filter({ hasText: 'Vijay' })).toContainText('Ready to send')
   await expect(list.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })).toContainText("you've been assigned as Captain")
+})
+
+const headersOf = async (page: Page, testId: string) => (await page.getByTestId(testId).locator('thead th').allTextContents()).map((h) => h.trim())
+
+test('Customer tab: only who, the event and when, with Reminders; Add reminder picks a booking and opens its form; the Booking tab keeps its own columns without Reminders', async ({ page, context }) => {
+  await login(page)
+  const f = await features(page)
+  const customer = `Kavya ${tag}`
+  await page.goto('/reminders/customers')
+  await expect(page.getByRole('button', { name: 'Add booking' })).toHaveCount(0)
+  await expect(page.getByLabel('Status', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Search name or phone').fill(customer)
+  await expect(page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })).toBeVisible()
+  expect(await headersOf(page, 'bookings-table')).toEqual(['S.No', 'Date', 'Name', 'Event', 'Event Date', 'Reminders'])
+
+  // Add reminder → choose the booking → its Reminders popup with the form open (to the customer).
+  await page.getByRole('button', { name: 'Add reminder' }).click()
+  const pick = page.getByRole('dialog', { name: 'Add reminder · choose a booking' })
+  await pick.getByLabel('Search name or phone').fill(customer)
+  await pick.getByRole('button', { name: `Choose ${customer}` }).click()
+  const dialog = page.getByRole('dialog', { name: `Reminders · ${customer}` })
+  const rform = dialog.getByTestId('reminder-form')
+  await expect(rform).toBeVisible()
+  await expect(dialog.getByLabel('Send to')).toHaveCount(0)
+  await rform.getByLabel(/^Message/).fill(`Hi {name}, see you soon. ${tag}`)
+  await rform.getByText('Send now', { exact: true }).click()
+  const [wa] = await Promise.all([context.waitForEvent('page'), rform.getByRole('button', { name: 'Send now' }).click()])
+  await wa.close()
+  await expect(dialog.getByTestId('reminders-table')).toContainText(`see you soon. ${tag}`)
+  await page.keyboard.press('Escape')
+
+  // Booking & Quotation → Booking: everything it had, but no Reminders column.
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
+  await expect(page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })).toBeVisible()
+  const headers = await headersOf(page, 'bookings-table')
+  expect(headers).toEqual(expect.arrayContaining(['Status', 'Due', 'Order Price', 'Invoice', 'Edit', 'Delete', ...(f.assignTeam ? ['Team'] : [])]))
+  expect(headers).not.toContain('Reminders')
+  await expect(page.getByRole('button', { name: 'Add booking' }).first()).toBeVisible()
+})
+
+test('Team tab: only who, the event and when, with Reminders; Add reminder sends a one-off to a team member, or schedules one that can be cancelled', async ({ page, context }) => {
+  await login(page)
+  const f = await features(page)
+  test.skip(!f.assignTeam, 'ASSIGN_TEAM_ENABLED is off')
+  const customer = `Kavya ${tag}`
+  await page.goto('/reminders/team')
+  await page.getByLabel('Search name or phone').fill(customer)
+  await expect(page.getByTestId('team-reminders-table').getByRole('row', { name: new RegExp(customer) })).toBeVisible()
+  expect(await headersOf(page, 'team-reminders-table')).toEqual(['S.No', 'Name', 'Event', 'Event Date', 'Reminders'])
+
+  // Add reminder → a booking without a team can't be chosen; this one can.
+  await page.getByRole('button', { name: 'Add reminder' }).click()
+  const pick = page.getByRole('dialog', { name: 'Add reminder · choose a booking' })
+  await pick.getByLabel('Search name or phone').fill(customer)
+  await pick.getByRole('button', { name: `Choose ${customer}` }).click()
+  const dialog = page.getByRole('dialog', { name: new RegExp(`Team reminders · ${customer}`) })
+  const form = dialog.getByTestId('team-reminder-form')
+  await form.getByLabel('Send to').selectOption({ label: 'Traditional photographer · Suresh' })
+  await form.getByLabel(/^Message/).fill(`Hi {member_name}, please reach by 6 AM as {role}. ${tag}`)
+  await expect(form.getByTestId('dt-preview')).toContainText('Hi Suresh, please reach by 6 AM as Photographer')
+  await form.getByRole('button', { name: 'Add reminder' }).click()
+  const list = dialog.getByTestId('team-messages-table')
+  const now = list.locator('tbody tr').filter({ hasText: `please reach by 6 AM as Traditional photographer. ${tag}` })
+  await expect(now).toContainText('Ready to send')
+  const [wa] = await Promise.all([context.waitForEvent('page'), now.getByRole('button', { name: 'Send on WhatsApp to Suresh' }).click()])
+  await wa.waitForURL(/wa\.me|whatsapp/, { waitUntil: 'commit' }).catch(() => undefined)
+  expect(decodeURIComponent(wa.url())).toContain(`Hi Suresh, please reach by 6 AM as Traditional photographer. ${tag}`)
+  await wa.close()
+  await expect(now).toContainText('Sent')
+
+  // Scheduled for tomorrow, to the Captain; then cancelled.
+  await dialog.getByRole('button', { name: 'Add reminder' }).click()
+  const later = dialog.getByTestId('team-reminder-form')
+  await later.getByLabel(/^Message/).fill(`Hi {member_name}, tomorrow's plan. ${tag}`)
+  await later.getByText('Schedule', { exact: true }).click()
+  await later.locator('#tmr-date').fill(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + 86_400_000)))
+  await later.getByLabel('Hour').selectOption('9')
+  await later.getByLabel('Minute').selectOption('0')
+  await later.getByRole('group', { name: 'Time' }).getByRole('button', { name: 'AM', exact: true }).click()
+  await later.getByRole('button', { name: 'Schedule reminder' }).click()
+  const scheduled = list.locator('tbody tr').filter({ hasText: `tomorrow's plan. ${tag}` })
+  await expect(scheduled).toContainText('Scheduled')
+  await expect(scheduled).toContainText(`Karthik ${tag}`)
+  await scheduled.getByRole('button', { name: `Cancel reminder to Karthik ${tag}` }).click()
+  await expect(scheduled).toHaveCount(0)
+})
+
+test('Photo Selection tab: Projects keep only what identifies the project, with Reminder; Add reminder picks a project (photos sent) and opens its Reminder', async ({ page }) => {
+  await login(page)
+  await page.goto('/reminders/photo-selection')
+  await expect(page.getByRole('heading', { name: 'Selection reminders', exact: true })).toBeVisible()
+  if (await page.getByTestId('selection-reminders-table').count()) {
+    expect(await headersOf(page, 'selection-reminders-table')).toEqual(['S.No', 'Name', 'Event', 'Status', 'Last reminded', 'Reminder'])
+  }
+  await page.getByRole('button', { name: 'Add reminder' }).click()
+  const pick = page.getByRole('dialog', { name: 'Add reminder · choose a project' })
+  await expect(pick.getByTestId('pick-table').or(pick.getByText('No projects yet.'))).toBeVisible()
+  const choose = pick.getByRole('button', { name: /^Choose / })
+  if (await choose.count()) {
+    await choose.first().click()
+    await expect(page.getByRole('dialog', { name: /^Reminder · / }).getByTestId('reminder-form')).toBeVisible()
+  }
 })
 
 test('clean up the admin template', async ({ browser }) => {

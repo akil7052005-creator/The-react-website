@@ -18,7 +18,7 @@ const iso = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia
 async function bookingFor(page: Page, customerName: string, phone: string) {
   const res = await page.request.post('/api/v1/bookings', { data: { customerName, phone, eventName: 'Wedding', eventDate: iso(30), endDate: iso(32), orderPrice: 100000, advance: 10000 } })
   expect(res.status()).toBe(201)
-  await page.goto(`/reminders/customers?search=${encodeURIComponent(customerName)}`)
+  await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customerName)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customerName) })
   await expect(row).toBeVisible()
   return row
@@ -29,7 +29,9 @@ test('Invoice column before Reminders: create from the booking, see it, find it 
   const customer = `Nila ${tag}`
   const row = await bookingFor(page, customer, '98403 12121')
   const headers = (await page.getByTestId('bookings-table').locator('thead th').allTextContents()).map((h) => h.trim())
-  expect(headers[headers.indexOf('Reminders') - 1]).toBe('Invoice')
+  // Booking & Quotation → Booking: the Invoice column, and no Reminders column (that's on Reminders → Customer).
+  expect(headers).toContain('Invoice')
+  expect(headers).not.toContain('Reminders')
   await shot(page, 'bookings-table')
 
   await row.getByRole('button', { name: `Create invoice for ${customer}` }).click()

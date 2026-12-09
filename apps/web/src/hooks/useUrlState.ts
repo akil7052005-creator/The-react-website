@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 
 /**
  * Filters, tabs, search and page live in the query string so views can be
@@ -63,8 +63,10 @@ export function useDebouncedUrlSearch(urlValue: string, commit: (v: string) => v
     setText(urlValue)
   }
   const debounced = useDebounced(text, ms)
+  // The page this box is on: a search typed just before switching to another page (a tab) stays here, not in the next page's URL.
+  const { pathname } = useLocation()
   useEffect(() => {
-    if (debounced !== urlValue) commit(debounced)
+    if (debounced !== urlValue && window.location.pathname === pathname) commit(debounced)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debounced])
   return [text, setText] as const

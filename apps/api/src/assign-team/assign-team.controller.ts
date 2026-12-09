@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { TEAM_MESSAGE_KINDS, TEAM_MESSAGE_LABELS, teamCategorySchema, teamSchema, teamTemplateSchema } from '@weddyzone/shared'
+import { TEAM_MESSAGE_KINDS, TEAM_MESSAGE_LABELS, teamCategorySchema, teamReminderSchema, teamSchema, teamTemplateSchema } from '@weddyzone/shared'
 import type { Request } from 'express'
 import { z } from 'zod'
 import { AuthUser, CurrentUser, Roles, StudioId } from '../auth/auth.decorators'
@@ -56,6 +56,14 @@ export class BookingTeamController {
   update(@StudioId() studioId: string, @Param('bookingId', ParseUUIDPipe) bookingId: string, @Body(zod(teamSchema)) body: z.output<typeof teamSchema>) {
     assertAssignTeamOn()
     return this.teams.save(studioId, bookingId, body, 'update')
+  }
+
+  /** Reminders → Team → Add reminder: a one-off reminder to the Captain or a member of this booking's team. */
+  @Post('reminders')
+  @ApiZodBody(teamReminderSchema)
+  addReminder(@StudioId() studioId: string, @CurrentUser() user: AuthUser, @Param('bookingId', ParseUUIDPipe) bookingId: string, @Body(zod(teamReminderSchema)) body: z.output<typeof teamReminderSchema>) {
+    assertAssignTeamOn()
+    return this.teams.addReminder(studioId, user.userId, bookingId, body)
   }
 }
 

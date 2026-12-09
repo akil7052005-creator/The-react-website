@@ -107,7 +107,7 @@ test('the page: only Customer quotations when ENQUIRY_FORMS_UI_HIDDEN (no tab ba
   await expect(page.locator('#cq-eventDate')).toHaveValue(iso(45))
   await expect(page.locator('#cq-endDate')).toHaveValue(iso(46))
   // The bookings table shows the date range and the location.
-  await page.goto('/reminders/customers')
+  await page.goto('/booking-quotation/booking')
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(name) })
   await expect(row).toContainText('Anna Nagar, Chennai')
   await expect(row).toContainText(/\d+ – \d+ \w{3} \d{4}|\d+ \w{3} – \d+ \w{3} \d{4}/)
@@ -195,7 +195,7 @@ test('Add booking: Customer name suggests the quotation; Yes fills it (its final
   await expect(page.getByRole('listbox', { name: 'Customers found' }).getByRole('option', { name: new RegExp(first) })).toContainText(/Quotation [A-Z]{2,4}-\d{4}/)
 
   // Add booking: ₹70,000 with 15% off → ₹59,500 (the quotation's final price).
-  await page.goto('/reminders/customers')
+  await page.goto('/booking-quotation/booking')
   await page.getByRole('button', { name: 'Add booking' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Add booking' })
   await dialog.locator('#bk-customerName').fill(first.slice(0, 8))
