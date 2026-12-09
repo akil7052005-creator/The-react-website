@@ -373,8 +373,9 @@ export function UploadFoldersModal({
       if (outcome.cancelled) faceReader.current.stop()
       const r = await faceReader.current.done()
       if (!outcome.cancelled && r.queued) {
+        const guess = r.byLook ? `${r.byLook.toLocaleString('en-IN')} found only by what the guest wears: please check ${r.byLook === 1 ? 'it' : 'them'}. ` : ''
         toast.success(`Looked for guests in ${r.read.toLocaleString('en-IN')} photo${r.read === 1 ? '' : 's'}`, {
-          description: r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.',
+          description: guess + (r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.'),
           duration: 10_000,
         })
       }

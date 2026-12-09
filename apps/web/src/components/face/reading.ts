@@ -49,9 +49,11 @@ async function send(projectId: string, photoId: string, aspect: number, faces: S
 /**
  * The second look: the faces held back are sent again, as long as the guests' found photos have taught
  * the server something new. A photo that fails is skipped (its guests are still found by the first look).
+ * `always`: the first round is made even when this run learned nothing (the guests may have been learned from
+ * earlier uploads of the same event).
  */
-export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean) {
-  let known = 0
+export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean, always = false) {
+  let known = always ? -1 : 0
   for (let look = 0; look < MAX_LOOKS && run.learned !== known && run.left.size; look++) {
     known = run.learned
     const photos = [...run.left.entries()]
@@ -93,6 +95,9 @@ export interface UploadReading {
   failed: number
   /** The second look at the photos, once the upload is over. */
   checking?: { done: number; total: number }
+  /** Once it is over: photos found for the guests in this upload, and how many of those only by what the guest wears. */
+  added?: number
+  byLook?: number
 }
 
 /**
@@ -124,16 +129,25 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
         onChange({ ...state })
       })
     },
-    /** Resolves when everything pushed so far has been tried and looked at once more (or reading was stopped). */
+    /**
+     * Resolves when everything pushed so far has been tried and looked at once more (or reading was stopped).
+     * The second look is the strong one (as "Look again" on the People page): the server compares with more of
+     * each guest's found photos and, where a face is unclear, by what they wear. It uses the faces kept from the
+     * first look, so no photo is opened again; both steps are done within the first upload.
+     */
     async done() {
       await chain
       if (!stopped) {
+        run.again = true
         await lookAgain(
           projectId,
           run,
           (done, total) => onChange({ ...state, checking: { done, total } }),
           () => stopped,
+          true,
         )
+        state.added = run.added
+        state.byLook = run.byLook
         onChange({ ...state })
       }
       return { ...state }

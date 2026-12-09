@@ -5,7 +5,7 @@ vi.mock('./engine', () => ({ loadFaceEngine: vi.fn(), readFaces: vi.fn(), readSe
 
 import { api } from '../../lib/api'
 import { readFaces } from './engine'
-import { createRun, lookAgain, readPhoto } from './reading'
+import { createRun, createUploadReader, lookAgain, readPhoto } from './reading'
 
 const post = vi.mocked(api.post)
 const face = (name: string, low = false) => ({ box: [0.1, 0.1, 0.2, 0.3] as [number, number, number, number], size: 1, low, descriptor: name, look: undefined as string | undefined })
@@ -109,5 +109,64 @@ describe('reading photos, then looking again with what was learned', () => {
     // A failed (skipped), B was found, and it stopped before C.
     expect(post).toHaveBeenCalledTimes(3 + 2)
     expect(run.added).toBe(1)
+  })
+
+  it('"always" makes the first round even when this run learned nothing', async () => {
+    const run = createRun()
+    read([face('a')])
+    post.mockResolvedValueOnce(result([], 0, 0))
+    await readPhoto('p1', 'photo-A', new Blob(['x']), run)
+    post.mockResolvedValueOnce(result([0], 0, 1))
+    await lookAgain('p1', run, undefined, undefined, true)
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(bodyOf(1).photoId).toBe('photo-A')
+    expect(run.added).toBe(1)
+  })
+
+  describe('an upload: both steps are done within it', () => {
+    const upload = async (steps: { faces: ReturnType<typeof face>[]; reply: ReturnType<typeof result> & { byLook?: number } }[]) => {
+      vi.mocked(api.get).mockResolvedValue({ selfies: [] })
+      const reader = createUploadReader('p1', () => undefined)
+      for (const [i, step] of steps.entries()) {
+        read(step.faces)
+        post.mockResolvedValueOnce(step.reply)
+        reader.push(new Blob(['x']), `photo-${i}`)
+      }
+      return reader
+    }
+
+    it('reads each original as it uploads (step 1), then looks again, the strong way, with the faces it kept (step 2)', async () => {
+      const reader = await upload([{ faces: [{ ...face('a'), look: 'LOOK-A' }, face('b')], reply: result([1], 1, 1) }])
+      post.mockResolvedValueOnce({ ...result([0], 0, 1), byLook: 1 })
+      const out = await reader.done()
+      expect(post).toHaveBeenCalledTimes(2)
+      // Step 1: no Look-again flag. Step 2: flagged, only the face nobody took, with what that person wears.
+      expect(post.mock.calls[0][1]).not.toHaveProperty('again')
+      expect(post.mock.calls[1][1]).toMatchObject({ photoId: 'photo-0', again: true })
+      expect((post.mock.calls[1][1] as { faces: { descriptor: string; look?: string }[] }).faces).toEqual([{ box: [0.1, 0.1, 0.2, 0.3], descriptor: 'a', look: 'LOOK-A' }])
+      expect(out).toMatchObject({ queued: 1, read: 1, failed: 0, added: 2, byLook: 1 })
+      // No photo was opened a second time.
+      expect(vi.mocked(readFaces)).toHaveBeenCalledTimes(1)
+    })
+
+    it('makes the second look even when step 1 found no sure photo to learn from', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      post.mockResolvedValueOnce(result([], 0, 0))
+      await reader.done()
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(post.mock.calls[1][1]).toMatchObject({ photoId: 'photo-0', again: true })
+    })
+
+    it('does nothing more when every face was taken in step 1, and not at all when it was stopped', async () => {
+      const done = await upload([{ faces: [face('a')], reply: result([0], 1, 1) }])
+      await done.done()
+      expect(post).toHaveBeenCalledTimes(1)
+
+      post.mockReset()
+      const stopped = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      stopped.stop()
+      await stopped.done()
+      expect(post).not.toHaveBeenCalled()
+    })
   })
 })
