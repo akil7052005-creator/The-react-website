@@ -37,9 +37,16 @@ import { PageSkeleton } from './components/ui'
 import AppLayout from './layout/AppLayout'
 import AdminLayout from './layout/AdminLayout'
 import RouteError from './pages/RouteError'
+import { reloadForNewVersion } from './lib/staleVersion'
 // Pages made of other pages under shared tabs (small: loaded with the app).
 import { BookingQuotationIndex, BookingQuotationSection, MovedTo, QuotationTab, RemindersSection } from './pages/Sections'
 import { BOOKING_QUOTATION, REMINDERS, TEAM_MEMBERS } from './nav'
+
+// A tab opened before a deploy can't load a page's code (the file was replaced): get the newest version, once.
+// (The error is not swallowed: the page that asked shows "A new version is available" until the reload lands.)
+window.addEventListener('vite:preloadError', () => {
+  reloadForNewVersion()
+})
 
 // Each page is its own chunk, downloaded the first time it is opened. The layouts show a
 // skeleton (<Suspense> in Root and AppLayout) while a page's code loads.

@@ -21,4 +21,22 @@ describe('RouteError', () => {
     expect(container.textContent).not.toMatch(/kaboom|secretModule|at Boom/)
     expect(container.querySelector('pre')).toBeNull()
   })
+
+  it('a page file replaced by a deploy says a new version is available (and reloads itself once)', async () => {
+    window.sessionStorage.clear()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    function Gone(): never {
+      throw new TypeError('Failed to fetch dynamically imported module: https://www.wedmanage.com/assets/Expenses-abc.js')
+    }
+    const router = createMemoryRouter([{ path: '/', element: <Gone />, errorElement: <RouteError /> }])
+    render(<RouterProvider router={router} />)
+
+    expect(await screen.findByText('A new version is available')).toBeInTheDocument()
+    expect(screen.queryByText('Something went wrong')).toBeNull()
+    expect(reload).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
 })
