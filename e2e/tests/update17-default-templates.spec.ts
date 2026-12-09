@@ -164,8 +164,10 @@ test('studio: a new booking gets its automatic reminders; a picked template fill
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await row.getByRole('button', { name: `Reminders for ${customer}` }).click()
   const reminders = page.getByTestId('reminders-table').locator('tbody tr')
-  await expect(reminders).toHaveCount(3)
+  // Every Active Customer template made one: the 3 Auto ones say Automatic, the 3 Manual ones say Manual.
+  await expect(reminders).toHaveCount(6)
   await expect(page.getByTestId('reminders-table').getByText('Automatic')).toHaveCount(3)
+  await expect(page.getByTestId('reminders-table').getByText('Manual', { exact: true })).toHaveCount(3)
   await expect(page.getByTestId('reminders-table')).toContainText('10:00 AM')
 
   await page.getByRole('button', { name: 'Add reminder' }).click()
@@ -183,5 +185,5 @@ test('studio: a new booking gets its automatic reminders; a picked template fill
   await expect(rform.getByRole('group', { name: 'Time' }).getByRole('button', { name: 'PM', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await rform.getByRole('button', { name: 'Add reminder' }).click()
   await expect(page.getByText(/Reminder scheduled for .* at 6:00 PM/)).toBeVisible()
-  await expect(reminders).toHaveCount(4)
+  await expect(reminders).toHaveCount(7)
 })

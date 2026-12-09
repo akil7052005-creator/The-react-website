@@ -82,7 +82,9 @@ export default function AdminReminderTemplates() {
       message:
         next === 'AUTO'
           ? 'New bookings get this reminder automatically, for every studio that hasn’t chosen Manual for itself.'
-          : 'New bookings won’t get it automatically. Reminders already made are not changed.',
+          : t.type === 'CUSTOMER'
+            ? 'New bookings still get this reminder at its time, Ready to send: the studio taps Send. It isn’t sent automatically. Reminders already made are not changed.'
+            : 'New bookings won’t get it automatically. Reminders already made are not changed.',
       confirmLabel: next === 'AUTO' ? 'Make Auto' : 'Make Manual',
       onConfirm: () => save(t, { sendingMode: next }, `“${t.name}” is now ${next === 'AUTO' ? 'Auto' : 'Manual'}`),
     })

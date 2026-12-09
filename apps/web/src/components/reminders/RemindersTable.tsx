@@ -28,9 +28,11 @@ export function ReminderStatusCell({ r }: { r: ReminderDto }) {
     <div className="rm-status">
       <span className={`pill ${pill.tone}`}>{pill.label}</span>
       {r.auto && <span className="rm-sub">Automatic</span>}
+      {r.mode === 'MANUAL' && <span className="rm-sub">Manual</span>}
+      {r.status === 'OVERDUE' && <span className="rm-sub rm-error">Its time had already passed. Send it now, edit its time, or delete it.</span>}
       {(r.status === 'FAILED' || r.status === 'CANCELLED') && r.error && r.error !== 'Deleted' && <span className="rm-sub rm-error">{r.error}</span>}
       {r.status === 'SCHEDULED' && r.attempts > 0 && r.error && <span className="rm-sub rm-error">Retrying: {r.error}</span>}
-      {r.status === 'READY' && (
+      {(r.status === 'READY' || r.status === 'OVERDUE') && (
         <button type="button" className="btn btn-sm rm-wa-btn" onClick={() => void send()} disabled={busy} aria-label={`Send on WhatsApp to ${r.toName}`}>
           <i className="bi bi-whatsapp" /> Send on WhatsApp
         </button>
@@ -40,7 +42,7 @@ export function ReminderStatusCell({ r }: { r: ReminderDto }) {
 }
 
 /**
- * A booking's, staff member's or project's reminders. Edit / Delete only while Scheduled.
+ * A booking's, staff member's or project's reminders. Edit / Delete only while Scheduled (or Overdue).
  * Columns: customer → Due; staff → Event; photo selection → history (no Edit/Delete).
  */
 export function RemindersTable({ type, rows, onEdit }: { type: ReminderAudience; rows: ReminderDto[]; onEdit?: (r: ReminderDto) => void }) {
@@ -95,7 +97,7 @@ export function RemindersTable({ type, rows, onEdit }: { type: ReminderAudience;
         </thead>
         <tbody>
           {rows.map((r, i) => {
-            const scheduled = r.status === 'SCHEDULED'
+            const scheduled = r.status === 'SCHEDULED' || r.status === 'OVERDUE'
             const date = <td className="rm-nowrap">{istDateLabel(r.sentAt ?? r.sendAt)}</td>
             const time = <td className="rm-nowrap">{istTimeLabel(r.sentAt ?? r.sendAt)}</td>
             const message = (

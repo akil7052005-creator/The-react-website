@@ -1356,6 +1356,8 @@ enum ReminderStatus {
   CANCELLED
   /// An automatic reminder held while auto-sending is off (default templates).
   PAUSED
+  /// Made from an Active template for a booking whose time for it had already passed: never sent on its own.
+  OVERDUE
 }
 
 enum StaffRole {

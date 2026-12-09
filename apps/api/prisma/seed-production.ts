@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
+import { backfillBookingReminders } from '../src/default-templates/backfill-booking-reminders'
 import { cleanupSelectionTemplates } from '../src/default-templates/cleanup-selection-templates'
 import { backfillAllRoleNames, backfillRoleNames, removeCaptainServices } from '../src/shared-categories/backfill-role-names'
 import { seedReference } from './seed/reference'
@@ -50,6 +51,17 @@ async function main() {
       }
     } catch (e) {
       console.error('Photo selection templates clean-up failed:', e)
+    }
+    // Once: every existing booking gets the reminders it is missing for the studio's Active Customer templates
+    // (a time already past is made Overdue, not sent). Never stops the app.
+    try {
+      const done = await backfillBookingReminders(prisma)
+      if (done) {
+        console.log(`Booking reminders backfill: ${done.bookings} booking(s) checked, ${done.created} reminder(s) added (${done.overdue} overdue).`)
+        for (const b of done.perBooking.slice(0, 100)) console.log(`Booking reminders backfill: ${b.customerName} (booking ${b.bookingId}) +${b.added} (${b.overdue} overdue), ${b.total} reminder(s) now`)
+      }
+    } catch (e) {
+      console.error('Booking reminders backfill failed:', e)
     }
     const [plans, templates, faqs, users] = await Promise.all([
       prisma.plan.count(),

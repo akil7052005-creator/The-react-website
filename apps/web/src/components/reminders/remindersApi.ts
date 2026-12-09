@@ -55,6 +55,7 @@ const STATUS_TONE: Record<ReminderStatus, string> = {
   FAILED: 'pill-danger',
   CANCELLED: 'pill-neutral',
   PAUSED: 'pill-neutral',
+  OVERDUE: 'pill-danger',
 }
 
 export const reminderStatusPill = (s: ReminderStatus) => ({ tone: STATUS_TONE[s], label: REMINDER_STATUS_LABELS[s] })

@@ -180,13 +180,14 @@ export class ReminderSenderService implements OnApplicationBootstrap, OnModuleDe
   }
 
   /**
-   * "Send on WhatsApp" for a Ready reminder: charges the credit, logs the message and marks it Sent.
+   * "Send on WhatsApp" for a Ready (or Overdue) reminder: charges the credit, logs the message and marks it Sent.
    * Returns the text and number to open in the studio's WhatsApp.
    */
   async sendManually(studioId: string, userId: string, id: string) {
     const r = await this.prisma.reminder.findFirst({ where: { id, studioId, deletedAt: null }, include: { template: true } })
     if (!r) throw notFound('Reminder')
-    const locked = await this.prisma.reminder.updateMany({ where: { id, studioId, status: 'READY' }, data: { status: 'SENDING' } })
+    const before = r.status === 'OVERDUE' ? 'OVERDUE' : 'READY'
+    const locked = await this.prisma.reminder.updateMany({ where: { id, studioId, status: before }, data: { status: 'SENDING' } })
     if (locked.count === 0) throw conflict(r.status === 'SENT' ? 'This reminder was already sent.' : 'Only a reminder that is ready can be sent.')
     try {
       const ctx = await this.context.load(r)
@@ -205,7 +206,7 @@ export class ReminderSenderService implements OnApplicationBootstrap, OnModuleDe
       if (e instanceof AppError && e.code === ERROR_CODES.INSUFFICIENT_CREDITS) {
         await this.finish(r.id, { status: 'FAILED', error: NO_CREDIT_ERROR })
       } else if (!(e instanceof AppError)) {
-        await this.finish(r.id, { status: 'READY' }) // try again later
+        await this.finish(r.id, { status: before }) // try again later
       }
       throw e
     }

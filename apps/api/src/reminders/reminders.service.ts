@@ -41,7 +41,7 @@ import { readVars, ReminderContextService, type ReminderContext, type ReminderVa
 import { ReminderSenderService } from './reminder-sender.service'
 
 const DAY = 86_400_000
-const OPEN: Reminder['status'][] = ['SCHEDULED', 'READY']
+const OPEN: Reminder['status'][] = ['SCHEDULED', 'READY', 'OVERDUE']
 
 interface When {
   sendNow: boolean
@@ -449,6 +449,7 @@ export class RemindersService {
       attempts: r.attempts,
       sentAt: r.sentAt?.toISOString() ?? null,
       auto: r.auto || r.source === 'auto',
+      mode: r.source === 'auto' ? 'AUTOMATIC' : r.source === 'template' ? 'MANUAL' : null,
       createdAt: r.createdAt.toISOString(),
     }
   }
@@ -655,11 +656,11 @@ export class RemindersService {
     return this.reminderDto(r, await this.context.load(r))
   }
 
-  /** Edit: only while Scheduled. */
+  /** Edit: only while Scheduled (or Overdue: a new time makes it Scheduled again). */
   async updateReminder(studioId: string, id: string, input: ReminderUpdateOutput) {
     await this.usage.assertWritable(studioId)
     const r = await this.reminder(studioId, id)
-    if (r.status !== 'SCHEDULED') throw conflict('Only a scheduled reminder can be edited')
+    if (r.status !== 'SCHEDULED' && r.status !== 'OVERDUE') throw conflict('Only a scheduled reminder can be edited')
     let vars = readVars(r.vars)
     let eventBookingId = r.eventBookingId
     if (r.type === 'CUSTOMER') vars = this.customerVars(await this.booking(studioId, r.bookingId!), input.due)
@@ -672,21 +673,21 @@ export class RemindersService {
     const ctx = await this.context.load({ ...r, body: input.body, vars: vars as Prisma.JsonObject, eventBookingId })
     if (ctx.cancel) throw conflict(`This reminder can't be sent: ${ctx.cancel}`)
     this.assertRenderable(input.body, r.type, ctx)
-    // Only if it is still Scheduled (the scheduler may have just picked it up).
+    // Only if it is still Scheduled or Overdue (the scheduler may have just picked it up).
     const done = await this.prisma.reminder.updateMany({
-      where: { id, studioId, status: 'SCHEDULED' },
-      data: { body: input.body, vars: vars as Prisma.JsonObject, eventBookingId, sendAt, nextAttemptAt: sendAt, attempts: 0, error: null },
+      where: { id, studioId, status: r.status },
+      data: { body: input.body, vars: vars as Prisma.JsonObject, eventBookingId, status: 'SCHEDULED', sendAt, nextAttemptAt: sendAt, attempts: 0, error: null },
     })
     if (done.count === 0) throw conflict('Only a scheduled reminder can be edited')
     await this.afterCreate([id], input.sendNow)
     return this.one(studioId, id)
   }
 
-  /** Delete: only while Scheduled (soft delete). */
+  /** Delete: only while Scheduled or Overdue (soft delete). */
   async deleteReminder(studioId: string, id: string) {
     await this.usage.assertWritable(studioId)
     await this.reminder(studioId, id)
-    const done = await this.prisma.reminder.updateMany({ where: { id, studioId, status: 'SCHEDULED', deletedAt: null }, data: { deletedAt: new Date(), status: 'CANCELLED', error: 'Deleted' } })
+    const done = await this.prisma.reminder.updateMany({ where: { id, studioId, status: { in: ['SCHEDULED', 'OVERDUE'] }, deletedAt: null }, data: { deletedAt: new Date(), status: 'CANCELLED', error: 'Deleted' } })
     if (done.count === 0) throw conflict('Only a scheduled reminder can be deleted')
   }
 

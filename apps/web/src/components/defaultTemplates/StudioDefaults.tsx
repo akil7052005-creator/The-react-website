@@ -60,7 +60,9 @@ export function StudioDefaults({ types, section = 'default' }: { types: DtType[]
           : 'When you assign a team, this message is made Ready to send for each person; you tap Send.'
         : next === 'AUTO'
           ? `${t.type === 'PHOTO_SELECTION' ? 'Each project' : 'Each new booking'} gets this reminder automatically at its time. You can still edit or delete it before it goes.`
-          : `${t.type === 'PHOTO_SELECTION' ? 'Projects' : 'New bookings'} won’t get it automatically; pick it yourself in ${t.type === 'PHOTO_SELECTION' ? 'the project’s Reminder' : 'Add reminder'}. Reminders already made stay.`
+          : t.type === 'CUSTOMER'
+            ? 'New bookings still get this reminder at its time, Ready to send: you tap Send. It isn’t sent automatically. Reminders already made stay.'
+            : `${t.type === 'PHOTO_SELECTION' ? 'Projects' : 'New bookings'} won’t get it automatically; pick it yourself in ${t.type === 'PHOTO_SELECTION' ? 'the project’s Reminder' : 'Add reminder'}. Reminders already made stay.`
     return confirm({
       title: `Make “${t.name}” ${next === 'AUTO' ? 'Auto' : 'Manual'} for your studio?`,
       message,

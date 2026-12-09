@@ -6,7 +6,7 @@ import {
   DT_SELECTION_TIMINGS,
   DT_TEAM_TIMING,
   dtAutoOk,
-  dtAutoSendAt,
+  dtBookingReminderAt,
   dtHasDays,
   dtEffective,
   dtIsSelectionTiming,
@@ -38,12 +38,25 @@ import { PrismaService } from '../prisma/prisma.service'
 const SETTINGS_KEY = 'default_templates'
 const DAY = 86_400_000
 const SELECTION_BATCH = 1000
+const BACKFILL_BATCH = 200
 const DT_SELECTION_TIMING_LIST = DT_SELECTION_TIMINGS
 
 export interface DtSettings {
   autoSendingEnabled: boolean
   /** Automatic reminders are made only for bookings created after this. */
   autoSinceAt: Date
+  /** Reminders (Auto and Manual) are made for every booking created after this (older ones: the one-time backfill). */
+  remindersSinceAt: Date
+}
+
+export interface BookingBackfillReport {
+  bookings: number
+  created: number
+  overdue: number
+  /** Every reminder the backfill made (so it can be undone). */
+  ids: string[]
+  /** Bookings that got reminders: how many were added (and how many of those are Overdue), and how many the booking has now. */
+  perBooking: { bookingId: string; customerName: string; added: number; overdue: number; total: number }[]
 }
 
 const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002'
@@ -142,14 +155,14 @@ export class DefaultTemplatesService {
   }
 
   private readSettings(v: Prisma.JsonValue): DtSettings {
-    const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as { autoSendingEnabled?: boolean; autoSinceAt?: string }
-    return { autoSendingEnabled: o.autoSendingEnabled !== false, autoSinceAt: new Date(o.autoSinceAt ?? 0) }
+    const o = (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as { autoSendingEnabled?: boolean; autoSinceAt?: string; remindersSinceAt?: string }
+    return { autoSendingEnabled: o.autoSendingEnabled !== false, autoSinceAt: new Date(o.autoSinceAt ?? 0), remindersSinceAt: new Date(o.remindersSinceAt ?? o.autoSinceAt ?? 0) }
   }
 
   /** First time on: seed the defaults, auto-sending On from now (existing bookings get nothing). */
   private async setup(now = new Date()): Promise<DtSettings> {
     for (const s of DT_SEED) await this.createSeed(s)
-    const value = { autoSendingEnabled: true, autoSinceAt: now.toISOString(), seeded: DT_SEED.map((s) => s.seedKey) }
+    const value = { autoSendingEnabled: true, autoSinceAt: now.toISOString(), remindersSinceAt: now.toISOString(), seeded: DT_SEED.map((s) => s.seedKey) }
     const row = await this.prisma.platformSetting.upsert({ where: { key: SETTINGS_KEY }, update: {}, create: { key: SETTINGS_KEY, value } })
     this.log.log('Default reminder templates set up')
     return this.readSettings(row.value)
@@ -355,33 +368,55 @@ export class DefaultTemplatesService {
   }
 
   /**
-   * A booking's automatic reminders: made once for a new booking (created after auto-sending was turned
-   * on); moved when its event date changes. Returns how many were made.
+   * A booking's reminders from the Active Customer templates: made once for a new booking (Auto and Manual
+   * ones; an Auto one only while auto-sending is on); moved when its event date changes. Returns how many
+   * were made.
    */
   async syncOne(b: Booking, s: DtSettings, now: Date): Promise<number> {
     const sync = await this.prisma.bookingAutoSync.findUnique({ where: { bookingId: b.id } })
     if (!sync) {
-      if (!s.autoSendingEnabled || b.deletedAt || b.createdAt < s.autoSinceAt) return 0
-      const made = await this.createAuto(b, now)
+      if (b.deletedAt || b.createdAt < s.remindersSinceAt) return 0
+      const made = (await this.createForBooking(b, s, now)).length
       await this.prisma.bookingAutoSync.upsert({ where: { bookingId: b.id }, update: {}, create: { bookingId: b.id, studioId: b.studioId, eventDate: b.eventDate } })
       return made
     }
     if (b.deletedAt || toIso(sync.eventDate) === toIso(b.eventDate)) return 0
-    await this.moveAuto(b, sync.eventDate, now)
+    await this.moveAuto(b, sync.eventDate, s, now)
     await this.prisma.bookingAutoSync.update({ where: { bookingId: b.id }, data: { eventDate: b.eventDate, syncedAt: now } })
-    // A template whose time had passed may fit the new date (never a second one for the same template).
-    return s.autoSendingEnabled ? this.createAuto(b, now) : 0
+    // Unchanged from before: an Auto template whose time had passed may fit the new date (never a second one for the same template).
+    return s.autoSendingEnabled ? (await this.createForBooking(b, s, now, { autoOnly: true })).length : 0
   }
 
-  /** One reminder per active Auto Customer template whose time is still ahead. */
-  private async createAuto(b: Booking, now: Date): Promise<number> {
+  /**
+   * One reminder per Active Customer template, each at its own timing against the booking's real dates:
+   * Auto ones (source "auto", only while auto-sending is on, and, unless `backfill`, only for a booking
+   * created after it was turned on) and Manual ones (source "template", Ready to send for a tap). A time
+   * that has already passed is kept as Overdue at its true time, never sent on its own. A template that
+   * already has a reminder on the booking (made by it, deleted by the studio, or picked by hand from the
+   * studio's copy of the same default) is left alone.
+   */
+  async createForBooking(
+    b: Booking,
+    s: DtSettings,
+    now: Date,
+    opts: { backfill?: boolean; autoOnly?: boolean; templates?: { t: DefaultTemplate; e: DtEffective }[] } = {},
+  ): Promise<{ id: string; overdue: boolean }[]> {
     const dates = { bookingDate: toIso(b.bookingDate), eventDate: toIso(b.eventDate) }
-    let made = 0
-    for (const { t, e } of await this.effectiveFor(b.studioId, 'CUSTOMER')) {
-      if (!e.active || e.sendingMode !== 'AUTO') continue
-      const at = dtAutoSendAt(e, dates, now)
-      if (!at) continue
-      const ok = await this.prisma.reminder
+    const autoOk = s.autoSendingEnabled && (opts.backfill || b.createdAt >= s.autoSinceAt)
+    const have = await this.prisma.reminder.findMany({
+      where: { bookingId: b.id, OR: [{ defaultTemplateId: { not: null } }, { template: { defaultKey: { not: null } } }] },
+      select: { defaultTemplateId: true, template: { select: { defaultKey: true } } },
+    })
+    const taken = new Set(have.flatMap((r) => [r.defaultTemplateId, r.template?.defaultKey ? `key:${r.template.defaultKey}` : null]).filter((v): v is string => Boolean(v)))
+    const made: { id: string; overdue: boolean }[] = []
+    for (const { t, e } of opts.templates ?? (await this.effectiveFor(b.studioId, 'CUSTOMER'))) {
+      if (!e.active) continue
+      const auto = e.sendingMode === 'AUTO'
+      if ((auto && !autoOk) || (!auto && opts.autoOnly)) continue
+      if (taken.has(t.id) || (t.seedKey && taken.has(`key:${t.seedKey}`))) continue
+      const when = dtBookingReminderAt(e, dates, now)
+      if (!when) continue
+      const created = await this.prisma.reminder
         .create({
           data: {
             studioId: b.studioId,
@@ -391,21 +426,51 @@ export class DefaultTemplatesService {
             body: e.message,
             toName: b.customerName,
             phone: b.phone,
-            sendAt: at,
-            nextAttemptAt: at,
-            auto: true,
-            source: 'auto',
+            status: when.overdue ? 'OVERDUE' : 'SCHEDULED',
+            sendAt: when.at,
+            nextAttemptAt: when.at,
+            auto,
+            source: auto ? 'auto' : 'template',
             defaultTemplateId: t.id,
           },
         })
-        .then(() => true)
         .catch((err) => {
-          if (isUnique(err)) return false // already made (or deleted by the studio): never again
+          if (isUnique(err)) return null // already made (or deleted by the studio): never again
           throw err
         })
-      if (ok) made++
+      if (created) made.push({ id: created.id, overdue: when.overdue })
     }
     return made
+  }
+
+  /**
+   * One-time backfill (prisma/seed-production.ts): the missing reminders of every existing booking, for the
+   * studio's currently Active Customer templates. Each booking is then tracked like a new one (its event date
+   * is followed). Safe to run again: a template that already has a reminder on a booking is left alone.
+   */
+  async backfillBookings(now = new Date()): Promise<BookingBackfillReport> {
+    const s = await this.settings()
+    const report: BookingBackfillReport = { bookings: 0, created: 0, overdue: 0, ids: [], perBooking: [] }
+    const templates = new Map<string, { t: DefaultTemplate; e: DtEffective }[]>()
+    let cursor: string | undefined
+    for (;;) {
+      const rows = await this.prisma.booking.findMany({ where: { deletedAt: null }, orderBy: { id: 'asc' }, take: BACKFILL_BATCH, ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}) })
+      if (!rows.length) break
+      cursor = rows[rows.length - 1].id
+      for (const b of rows) {
+        let list = templates.get(b.studioId)
+        if (!list) templates.set(b.studioId, (list = await this.effectiveFor(b.studioId, 'CUSTOMER')))
+        const made = await this.createForBooking(b, s, now, { backfill: true, templates: list })
+        await this.prisma.bookingAutoSync.upsert({ where: { bookingId: b.id }, update: {}, create: { bookingId: b.id, studioId: b.studioId, eventDate: b.eventDate } })
+        const total = await this.prisma.reminder.count({ where: { bookingId: b.id, deletedAt: null, type: 'CUSTOMER' } })
+        report.bookings++
+        report.created += made.length
+        report.overdue += made.filter((m) => m.overdue).length
+        report.ids.push(...made.map((m) => m.id))
+        if (made.length) report.perBooking.push({ bookingId: b.id, customerName: b.customerName, added: made.length, overdue: made.filter((m) => m.overdue).length, total })
+      }
+    }
+    return report
   }
 
   // ---------------------------------------------------------------- Photo selection automatic reminders
@@ -495,19 +560,27 @@ export class DefaultTemplatesService {
     return made
   }
 
-  /** Event date changed: unsent automatic reminders move with it (a time now in the past is cancelled). */
-  private async moveAuto(b: Booking, oldDate: Date, now: Date) {
+  /**
+   * Event date changed: unsent reminders made from templates (Auto and Manual) move with it. A time now in the
+   * past is cancelled (an Overdue one stays Overdue at its new time); an Overdue one whose new time is ahead is
+   * Scheduled again (Paused when it is an Auto one and auto-sending is off).
+   */
+  private async moveAuto(b: Booking, oldDate: Date, s: DtSettings, now: Date) {
     const shift = Math.round((b.eventDate.getTime() - oldDate.getTime()) / DAY) * DAY
     if (!shift) return
     const rows = await this.prisma.reminder.findMany({
-      where: { bookingId: b.id, source: 'auto', status: { in: ['SCHEDULED', 'PAUSED'] }, deletedAt: null },
+      where: { bookingId: b.id, source: { in: ['auto', 'template'] }, status: { in: ['SCHEDULED', 'PAUSED', 'OVERDUE'] }, deletedAt: null },
       include: { defaultTemplate: { select: { timingType: true } } },
     })
     for (const r of rows) {
       if (r.defaultTemplate?.timingType === 'BOOKING_DAY') continue // not tied to the event date
       const at = new Date(r.sendAt.getTime() + shift)
       if (at.getTime() <= now.getTime()) {
-        await this.prisma.reminder.updateMany({ where: { id: r.id, status: r.status }, data: { status: 'CANCELLED', error: 'The new event date put its time in the past' } })
+        if (r.status === 'OVERDUE') await this.prisma.reminder.updateMany({ where: { id: r.id, status: 'OVERDUE' }, data: { sendAt: at, nextAttemptAt: at } })
+        else await this.prisma.reminder.updateMany({ where: { id: r.id, status: r.status }, data: { status: 'CANCELLED', error: 'The new event date put its time in the past' } })
+      } else if (r.status === 'OVERDUE') {
+        const held = r.source === 'auto' && !s.autoSendingEnabled
+        await this.prisma.reminder.updateMany({ where: { id: r.id, status: 'OVERDUE' }, data: { status: held ? 'PAUSED' : 'SCHEDULED', sendAt: at, nextAttemptAt: at, error: null } })
       } else {
         await this.prisma.reminder.updateMany({ where: { id: r.id, status: r.status }, data: { sendAt: at, ...(r.status === 'SCHEDULED' ? { nextAttemptAt: at } : {}) } })
       }

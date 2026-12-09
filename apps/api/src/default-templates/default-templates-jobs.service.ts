@@ -61,15 +61,14 @@ export class DefaultTemplatesJobsService implements OnApplicationBootstrap, OnMo
     const report: DtRunReport = { created: 0, moved: 0, cancelled: 0, notifiedStudios: 0 }
     const s = await this.templates.settings()
 
-    // New bookings (created after auto-sending was turned on) that have no automatic reminders yet.
-    if (s.autoSendingEnabled) {
-      const fresh = await this.prisma.booking.findMany({
-        where: { deletedAt: null, createdAt: { gte: s.autoSinceAt }, autoSync: { is: null } },
-        orderBy: { createdAt: 'asc' },
-        take: BATCH,
-      })
-      for (const b of fresh) report.created += await this.templates.syncOne(b, s, now)
-    }
+    // New bookings that have no reminders yet: one per Active Customer template (Manual ones always; Auto
+    // ones while auto-sending is on, for bookings created after it was turned on).
+    const fresh = await this.prisma.booking.findMany({
+      where: { deletedAt: null, createdAt: { gte: s.remindersSinceAt }, autoSync: { is: null } },
+      orderBy: { createdAt: 'asc' },
+      take: BATCH,
+    })
+    for (const b of fresh) report.created += await this.templates.syncOne(b, s, now)
 
     // Photo selection: photos just sent, a gallery about to close, a selection just submitted.
     report.created += await this.templates.syncSelections(s, now)

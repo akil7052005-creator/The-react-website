@@ -321,6 +321,27 @@ export function dtAutoSendAt(t: { timingType: DtTiming; days: number; defaultTim
 }
 
 /**
+ * A booking's reminder from an Active Customer template, Auto or Manual: when it goes (the template's own
+ * timing against the booking's real dates), and whether that moment has already passed. A passed one is
+ * kept as Overdue at its true time (never moved forward or backdated, never sent on its own). "On booking
+ * day" for a booking made today is the next slot (see dtBookingDaySlot); for an older booking (the backfill)
+ * it is that day, so Overdue. Null for a template that is not about a booking.
+ */
+export function dtBookingReminderAt(
+  t: { timingType: DtTiming; days: number; defaultTime: string },
+  dates: { bookingDate: string; eventDate: string },
+  now: Date,
+): { at: Date; overdue: boolean } | null {
+  if (dtIsSelectionTiming(t.timingType) || t.timingType === DT_TEAM_TIMING) return null
+  if (t.timingType === 'BOOKING_DAY') {
+    if (dates.bookingDate < toIstParts(now).date) return { at: istDateTime(dates.bookingDate, t.defaultTime), overdue: true }
+    return { at: dtBookingDaySlot(t.defaultTime, now), overdue: false }
+  }
+  const at = istDateTime(dtTargetDate(t, dates), t.defaultTime)
+  return { at, overdue: at.getTime() <= now.getTime() }
+}
+
+/**
  * The Add reminder form: the date and time a picked template fills in. When that is already past, the
  * next possible default time (today if still ahead, else tomorrow) with `adjusted` set for a note.
  */

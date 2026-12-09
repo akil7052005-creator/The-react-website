@@ -227,7 +227,7 @@ export function DtTemplateForm({ mode, title, initial, lockType, types = ['CUSTO
                   <label className={`dt-mode-card${v.sendingMode === 'MANUAL' ? ' on' : ''}`}>
                     <input type="radio" name="dt-mode" checked={v.sendingMode === 'MANUAL'} onChange={() => set('sendingMode', 'MANUAL')} />
                     <strong>Manual</strong>
-                    <span>{teamType ? 'Ready to send when the team is assigned; the studio taps Send' : 'Studio picks it and sends it themselves'}</span>
+                    <span>{teamType ? 'Ready to send when the team is assigned; the studio taps Send' : photoType || v.type === 'STAFF' ? 'Studio picks it and sends it themselves' : 'Added to every booking at the set time; the studio taps Send'}</span>
                   </label>
                 </div>
               ) : (

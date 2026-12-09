@@ -8,6 +8,7 @@ import {
   dtIsSelectionTiming,
   dtAutoSendAt,
   dtBookingDaySlot,
+  dtBookingReminderAt,
   dtEffective,
   dtFormSlot,
   dtHasDays,
@@ -241,5 +242,37 @@ describe('seed and validation', () => {
     expect(defaultTemplateSchema.safeParse({ ...ok, days: 366 }).success).toBe(false)
     expect(defaultTemplateSchema.parse({ ...ok, timingType: 'BOOKING_DAY', days: 9 }).days).toBe(0)
     expect(defaultTemplateSchema.parse({ ...ok, timingType: 'EVENT_DAY', days: 9 }).days).toBe(0)
+  })
+})
+
+describe('a booking’s reminder from an Active template (Auto or Manual), Overdue when its time has passed', () => {
+  const dates = { bookingDate: '2027-01-10', eventDate: '2027-02-01' }
+  const t = (timingType: DtTiming, days: number, defaultTime = '10:00') => ({ timingType, days, defaultTime })
+  const now = ist('2027-01-10', '09:00')
+  it('each template at its own timing against the real dates; ahead = not overdue', () => {
+    const r = dtBookingReminderAt(t('BEFORE_EVENT', 7), dates, now)!
+    expect(parts(r.at)).toEqual({ date: '2027-01-25', time: '10:00' })
+    expect(r.overdue).toBe(false)
+    expect(parts(dtBookingReminderAt(t('AFTER_EVENT', 3, '18:00'), dates, now)!.at)).toEqual({ date: '2027-02-04', time: '18:00' })
+    expect(parts(dtBookingReminderAt(t('EVENT_DAY', 0, '07:30'), dates, now)!.at)).toEqual({ date: '2027-02-01', time: '07:30' })
+  })
+  it('a time that has passed is Overdue at its true time (not moved forward, not skipped)', () => {
+    const r = dtBookingReminderAt(t('BEFORE_EVENT', 2), { bookingDate: '2027-01-31', eventDate: '2027-02-01' }, ist('2027-01-31', '09:00'))!
+    expect(parts(r.at)).toEqual({ date: '2027-01-30', time: '10:00' })
+    expect(r.overdue).toBe(true)
+    // The moment itself counts as passed.
+    expect(dtBookingReminderAt(t('EVENT_DAY', 0, '07:30'), dates, ist('2027-02-01', '07:30'))!.overdue).toBe(true)
+  })
+  it('"On booking day": the next slot for a booking made today; Overdue for an older booking (backfill)', () => {
+    const fresh = dtBookingReminderAt(t('BOOKING_DAY', 0), dates, now)!
+    expect(fresh.overdue).toBe(false)
+    expect(fresh.at.getTime()).toBe(dtBookingDaySlot('10:00', now).getTime())
+    const old = dtBookingReminderAt(t('BOOKING_DAY', 0), { bookingDate: '2026-11-01', eventDate: '2027-02-01' }, now)!
+    expect(parts(old.at)).toEqual({ date: '2026-11-01', time: '10:00' })
+    expect(old.overdue).toBe(true)
+  })
+  it('null for a template that is not about a booking', () => {
+    expect(dtBookingReminderAt(t('AFTER_SENT', 1), dates, now)).toBeNull()
+    expect(dtBookingReminderAt(t('ON_TEAM_ASSIGNED', 0), dates, now)).toBeNull()
   })
 })

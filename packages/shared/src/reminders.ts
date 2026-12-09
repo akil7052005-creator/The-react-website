@@ -213,7 +213,9 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
  * isn't set up, messages go out from the studio's own WhatsApp).
  */
 // PAUSED: an automatic reminder held while Wedmanage's auto-sending is off (default templates).
-export const REMINDER_STATUSES = ['SCHEDULED', 'SENDING', 'READY', 'SENT', 'FAILED', 'CANCELLED', 'PAUSED'] as const
+// OVERDUE: made from an Active template for a booking whose time for it had already passed; never sent on its
+// own, the studio can still send it, edit it (a new time) or delete it.
+export const REMINDER_STATUSES = ['SCHEDULED', 'SENDING', 'READY', 'SENT', 'FAILED', 'CANCELLED', 'PAUSED', 'OVERDUE'] as const
 export type ReminderStatus = (typeof REMINDER_STATUSES)[number]
 export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   SCHEDULED: 'Scheduled',
@@ -223,6 +225,7 @@ export const REMINDER_STATUS_LABELS: Record<ReminderStatus, string> = {
   FAILED: 'Failed',
   CANCELLED: 'Cancelled',
   PAUSED: 'Paused',
+  OVERDUE: 'Overdue',
 }
 
 export const REMINDER_MAX_ATTEMPTS = 3
@@ -325,6 +328,8 @@ export interface ReminderDto {
   attempts: number
   sentAt: string | null
   auto: boolean
+  /** Made by an Active template for the booking: Automatic or Manual (a tap to send); null = made by hand. */
+  mode: 'AUTOMATIC' | 'MANUAL' | null
   createdAt: string
 }
 

@@ -206,8 +206,10 @@ describe('Default reminder templates', () => {
       await B.agent.post(`/api/v1/default-templates/bookings/${b.id}/sync`).expect(404)
     })
 
-    it('skips a time that has passed ("2 days before" for an event tomorrow); the studio’s Auto/Manual choice counts', async () => {
-      expect(await names((await booking(1)).id)).toEqual(['Booking confirmed', 'Thank you'])
+    it('a time that has passed ("2 days before" for an event tomorrow) is made Overdue, not skipped; the studio’s Auto/Manual choice counts', async () => {
+      const tomorrow = await booking(1)
+      expect(await names(tomorrow.id)).toEqual(['Booking confirmed', 'Event reminder', 'Thank you'])
+      expect((await autoOf(tomorrow.id)).find((r) => r.defaultTemplate?.name === 'Event reminder')!.status).toBe('OVERDUE')
       const pay = (await studioTpl('Payment due'))!
       await A.agent.put(`/api/v1/default-templates/${pay.id}/override`).send({ sendingMode: 'AUTO' }).expect(200)
       const ev = (await studioTpl('Event reminder'))!
