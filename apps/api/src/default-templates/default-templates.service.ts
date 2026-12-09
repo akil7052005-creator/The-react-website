@@ -369,8 +369,8 @@ export class DefaultTemplatesService {
 
   /**
    * A booking's reminders from the Active Customer templates: made once for a new booking (Auto and Manual
-   * ones; an Auto one only while auto-sending is on); moved when its event date changes. Returns how many
-   * were made.
+   * ones; an Auto one only while auto-sending is on); moved when its event date changes (a date change never
+   * adds one: a template switched on later only affects new bookings). Returns how many were made.
    */
   async syncOne(b: Booking, s: DtSettings, now: Date): Promise<number> {
     const sync = await this.prisma.bookingAutoSync.findUnique({ where: { bookingId: b.id } })
@@ -383,8 +383,7 @@ export class DefaultTemplatesService {
     if (b.deletedAt || toIso(sync.eventDate) === toIso(b.eventDate)) return 0
     await this.moveAuto(b, sync.eventDate, s, now)
     await this.prisma.bookingAutoSync.update({ where: { bookingId: b.id }, data: { eventDate: b.eventDate, syncedAt: now } })
-    // Unchanged from before: an Auto template whose time had passed may fit the new date (never a second one for the same template).
-    return s.autoSendingEnabled ? (await this.createForBooking(b, s, now, { autoOnly: true })).length : 0
+    return 0 // a date change only moves what exists: a template switched on later affects new bookings only
   }
 
   /**
@@ -399,7 +398,7 @@ export class DefaultTemplatesService {
     b: Booking,
     s: DtSettings,
     now: Date,
-    opts: { backfill?: boolean; autoOnly?: boolean; templates?: { t: DefaultTemplate; e: DtEffective }[] } = {},
+    opts: { backfill?: boolean; templates?: { t: DefaultTemplate; e: DtEffective }[] } = {},
   ): Promise<{ id: string; overdue: boolean }[]> {
     const dates = { bookingDate: toIso(b.bookingDate), eventDate: toIso(b.eventDate) }
     const autoOk = s.autoSendingEnabled && (opts.backfill || b.createdAt >= s.autoSinceAt)
@@ -412,7 +411,7 @@ export class DefaultTemplatesService {
     for (const { t, e } of opts.templates ?? (await this.effectiveFor(b.studioId, 'CUSTOMER'))) {
       if (!e.active) continue
       const auto = e.sendingMode === 'AUTO'
-      if ((auto && !autoOk) || (!auto && opts.autoOnly)) continue
+      if (auto && !autoOk) continue
       if (taken.has(t.id) || (t.seedKey && taken.has(`key:${t.seedKey}`))) continue
       const when = dtBookingReminderAt(e, dates, now)
       if (!when) continue

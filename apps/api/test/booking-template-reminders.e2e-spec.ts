@@ -232,6 +232,24 @@ describe('Every Active template makes a reminder on each booking', () => {
       expect(fresh.has('Payment due') && fresh.has('Thank you')).toBe(true)
     })
 
+    it('a changed event date moves the reminders it has but never adds one for a template switched on later (Auto too)', async () => {
+      const thanks = await tpl('Thank you') // an Auto template
+      await A.agent.put(`/api/v1/default-templates/${thanks.id}/override`).send({ active: false }).expect(200)
+      const b = await booking(30)
+      const before = await byName(b.id)
+      expect(before.has('Thank you')).toBe(false)
+      expect(before.size).toBe(5)
+      await A.agent.delete(`/api/v1/default-templates/${thanks.id}/override`).expect(200) // switched on again afterwards
+
+      await patchBooking(b.id, 45)
+      await A.agent.post(`/api/v1/default-templates/bookings/${b.id}/sync`).expect(200)
+      await jobs.run()
+      const after = await byName(b.id)
+      expect(after.has('Thank you')).toBe(false)
+      expect(after.size).toBe(5)
+      expect(after.get('Payment due')!.sendAt.getTime() - before.get('Payment due')!.sendAt.getTime()).toBe(15 * DAY) // what it has still moves
+    })
+
     const adminForm = async (id: string) => {
       const t = ((await admin.get('/api/v1/admin/default-templates').expect(200)).body.templates as Record<string, unknown>[]).find((x) => x.id === id)!
       return { name: t.name, type: t.type, message: t.message, timingType: t.timingType, days: t.days, defaultTime: t.defaultTime, sendingMode: t.sendingMode, active: t.active }
