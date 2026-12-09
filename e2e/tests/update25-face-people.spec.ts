@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { gradientPng } from '../../apps/api/src/common/png'
 import { login, uniqueTag } from './helpers'
 
-// The People page (FACE_RECOGNITION_ENABLED=true FACE_PEOPLE_ENABLED=true, demo studio on VIP). Skipped in
+// The People page (FACE_RECOGNITION_ENABLED=true, demo studio on VIP). Skipped in
 // a normal run (flags off). The real face model runs in the browser.
 // FACE_SAMPLE_DIR (optional): a folder of face photos with selfie.jpg (one person), priya_1.jpg (another)
 // and noface.jpg; without it the parts that need real faces are skipped.
@@ -53,7 +53,7 @@ const numbers = (spot: number, nudge = 0) => {
 
 test('studio: only registered guests, numbered, with a "please check" circle for doubtful photos', async ({ page }) => {
   await login(page)
-  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED, FACE_PEOPLE_ENABLED and the demo studio on VIP')
+  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED and the demo studio on VIP')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const p = await setup(page, 'Nila', plain)
@@ -131,7 +131,7 @@ test('studio: only registered guests, numbered, with a "please check" circle for
 test('guest: a photo that isn’t clear brings up the note with an ✕, then takes it again', async ({ page, browser }) => {
   test.setTimeout(240_000)
   await login(page)
-  test.skip(!(await on(page)), 'Needs the People page switched on')
+  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED and the demo studio on VIP')
   const p = await setup(page, 'Latha')
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
   const guest = await context.newPage()
@@ -176,7 +176,7 @@ test('guest: a photo that isn’t clear brings up the note with an ✕, then tak
 test('studio: guests are found in the originals while a folder uploads', async ({ page }) => {
   test.setTimeout(600_000)
   await login(page)
-  test.skip(!(await on(page)) || !SAMPLES, 'Needs the People page and FACE_SAMPLE_DIR')
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
   const p = await setup(page, 'Divya')
   await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
   await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
@@ -292,7 +292,7 @@ test('studio: guests are found in the originals while a folder uploads', async (
 
 test('studio: QR & Setup keeps everything inside its box at common screen widths', async ({ page }) => {
   await login(page)
-  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED, FACE_PEOPLE_ENABLED and the demo studio on VIP')
+  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED and the demo studio on VIP')
   const p = await setup(page, 'Qr')
   for (const width of [1366, 1147, 1000, 390]) {
     await page.setViewportSize({ width, height: 900 })

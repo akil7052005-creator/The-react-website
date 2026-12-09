@@ -2,9 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { FACE_GUEST_STATUS_LABELS, FACE_GUEST_STATUSES, FACE_SIDE_LABELS, FACE_SIDES, type FaceEventDto, type FaceGuestDto, type FaceGuestStatus } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { useFaceActions, useFaceGuests, useFacePeople, useFaceReview } from '../../components/face/faceApi'
+import { useFaceActions, useFaceGuests, useFaceReview } from '../../components/face/faceApi'
 import { Modal, useConfirm } from '../../components/Modal'
-import { Card, EmptyState, ErrorState, Spinner, TableSkeleton, Toggle } from '../../components/ui'
+import { Card, EmptyState, ErrorState, Spinner, TableSkeleton } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 
@@ -44,10 +44,9 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
   const [side, setSide] = useState('')
   const [status, setStatus] = useState('')
   const q = useFaceGuests(event.projectId, { search: search || undefined, side: side || undefined, status: status || undefined })
-  const { deleteGuest, find } = useFaceActions(event.projectId)
+  const { deleteGuest } = useFaceActions(event.projectId)
   const confirm = useConfirm()
   const sendTo = useSendToGuest(event.projectId)
-  const people = useFacePeople()
   const rows = q.data ?? []
 
   return (
@@ -117,15 +116,6 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
                       <button type="button" className="pl-act manage" onClick={() => onReview(g.id)} aria-label={`Review ${g.name}`}>
                         <i className="bi bi-eye" aria-hidden="true" /> Review
                       </button>
-                      {!people && <button
-                        type="button"
-                        className="pl-act upload"
-                        disabled={find.isPending}
-                        onClick={() => find.mutate(g.id, { onSuccess: (d) => toast.success(`${d.matches.length} photo${d.matches.length === 1 ? '' : 's'} found for ${g.name}`), onError: (e) => toast.error(isApiError(e) ? e.message : 'Could not search') })}
-                        aria-label={`Find photos for ${g.name}`}
-                      >
-                        <i className="bi bi-search" aria-hidden="true" /> Find photos
-                      </button>}
                       <button
                         type="button"
                         className="pl-act upload"
@@ -168,103 +158,7 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
   )
 }
 
-// ---------------------------------------------------------------- Tab 3: scan photos
-
-export function ScanTab({ event }: { event: FaceEventDto }) {
-  const { scan, save } = useFaceActions(event.projectId)
-  const [folders, setFolders] = useState<string[]>(event.setup.scanFolderIds)
-  const [autoScan, setAutoScan] = useState(event.setup.autoScan)
-  const job = event.job
-  const running = job && (job.status === 'QUEUED' || job.status === 'RUNNING')
-  const pct = job && job.total ? Math.round((job.done / job.total) * 100) : 0
-  const dirty = autoScan !== event.setup.autoScan || folders.slice().sort().join() !== event.setup.scanFolderIds.slice().sort().join()
-  const saveChoice = () => save.mutateAsync({ ...event.setup, scanFolderIds: folders, autoScan })
-
-  return (
-    <div className="fr-scan">
-      <Card title="Folders to scan">
-        <p className="muted">Choose the folders of this event’s Upload &amp; Download to scan, e.g. only the edited ones. Photos are only read, never changed.</p>
-        {event.folders.length === 0 ? (
-          <p className="muted">This event has no photo folders yet.</p>
-        ) : (
-          <div className="fr-folders">
-            {event.folders.map((f) => (
-              <label key={f.id} className="rm-check">
-                <input type="checkbox" checked={folders.includes(f.id)} onChange={(e) => setFolders((l) => (e.target.checked ? [...l, f.id] : l.filter((x) => x !== f.id)))} />
-                <span>
-                  {f.name} <small className="muted">({nf.format(f.photos)} photos)</small>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        <Toggle checked={autoScan} onChange={() => setAutoScan(!autoScan)} label="Automatically scan new photos added to the selected folders" />
-        {dirty && (
-          <button type="button" className="btn btn-ghost" disabled={save.isPending} onClick={() => void saveChoice().then(() => toast.success('Saved'), (e) => toast.error(isApiError(e) ? e.message : 'Could not save'))}>
-            Save folder choice
-          </button>
-        )}
-      </Card>
-      <Card title="Scan">
-        <div className="fr-scan-stats">
-          <div>
-            <strong>{nf.format(event.stats.scanned)}</strong>
-            <span>Photos scanned</span>
-          </div>
-          <div>
-            <strong>{nf.format(event.stats.faces)}</strong>
-            <span>Faces found</span>
-          </div>
-          <div>
-            <strong>{nf.format(event.stats.toScan)}</strong>
-            <span>New photos to scan</span>
-          </div>
-          <div>
-            <strong>${event.stats.estimateUsd.toFixed(2)}</strong>
-            <span>Scan cost estimate (this event)</span>
-          </div>
-        </div>
-        {running ? (
-          <div className="fr-progress" role="status" aria-live="polite">
-            <p>
-              Scanning {nf.format(job!.total)} photos… {pct}%
-            </p>
-            <progress max={100} value={pct} aria-label="Scan progress" />
-            <p className="muted">You can leave this page: scanning continues in the background.</p>
-          </div>
-        ) : (
-          <>
-            {job?.status === 'FAILED' && (
-              <p className="field-error" role="alert">
-                The last scan stopped: {job.error}
-              </p>
-            )}
-            {job?.status === 'DONE' && job.finishedAt && <p className="muted">Last scan finished {new Date(job.finishedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.</p>}
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={scan.isPending || !folders.length}
-              onClick={async () => {
-                try {
-                  if (dirty) await saveChoice()
-                  const d = await scan.mutateAsync()
-                  toast.success(d.job?.total ? `Scanning ${nf.format(d.job.total)} photos` : 'No new photos to scan. Guests were matched again.')
-                } catch (e) {
-                  toast.error(isApiError(e) ? e.message : 'Could not start the scan')
-                }
-              }}
-            >
-              <i className="bi bi-person-bounding-box" aria-hidden="true" /> Scan now
-            </button>
-          </>
-        )}
-        <p className="muted fr-note">Each photo is scanned once; scanning again skips photos already scanned. Deleting a photo from Upload &amp; Download removes its face data and matches.</p>
-      </Card>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------- Tab 4: review & send
+// ---------------------------------------------------------------- Review & send
 
 function AddPhotos({ event, guestId, have, onClose }: { event: FaceEventDto; guestId: string; have: Set<string>; onClose: () => void }) {
   const [folderId, setFolderId] = useState(event.folders[0]?.id ?? '')
@@ -377,7 +271,6 @@ export function ReviewTab({ event, guestId, onPick }: { event: FaceEventDto; gue
   const guests = useFaceGuests(event.projectId, {})
   const review = useFaceReview(event.projectId, guestId)
   const { removeMatch, reviewed } = useFaceActions(event.projectId)
-  const people = useFacePeople()
   const sendTo = useSendToGuest(event.projectId)
   const [adding, setAdding] = useState(false)
   const [sendingAll, setSendingAll] = useState(false)
@@ -440,7 +333,7 @@ export function ReviewTab({ event, guestId, onPick }: { event: FaceEventDto; gue
             </aside>
             <section aria-label={`Photos found for ${r.guest.name}`}>
               {r.matches.length === 0 ? (
-                <EmptyState icon="images" title="No photos yet" text={people ? 'Press Find guests on the People tab, or add photos by hand.' : 'Scan more folders, use Find photos, or add photos by hand.'} />
+                <EmptyState icon="images" title="No photos yet" text="Press Find guests on the People tab, or add photos by hand." />
               ) : (
                 <div className="fr-photo-grid">
                   {r.matches.map((m) => (

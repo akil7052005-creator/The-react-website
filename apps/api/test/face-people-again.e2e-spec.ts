@@ -81,7 +81,6 @@ describe('Face Recognition: Look again', () => {
   })
   afterAll(async () => {
     restoreFaceFlag()
-    delete process.env.FACE_PEOPLE_ENABLED
     await app?.close()
   })
 

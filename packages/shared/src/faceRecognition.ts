@@ -13,11 +13,10 @@ export const FACE_GUEST_STATUSES = ['WAITING', 'MATCHED', 'REVIEWED', 'SENT'] as
 export type FaceGuestStatus = (typeof FACE_GUEST_STATUSES)[number]
 export const FACE_GUEST_STATUS_LABELS: Record<FaceGuestStatus, string> = { WAITING: 'Waiting', MATCHED: 'Matched', REVIEWED: 'Reviewed', SENT: 'Sent' }
 
-export type FaceEventStatus = 'WAITING_GUESTS' | 'WAITING_PHOTOS' | 'SCANNING' | 'READY_TO_REVIEW' | 'ACTIVE' | 'CLOSED'
+export type FaceEventStatus = 'WAITING_GUESTS' | 'WAITING_PHOTOS' | 'READY_TO_REVIEW' | 'ACTIVE' | 'CLOSED'
 export const FACE_EVENT_STATUS_LABELS: Record<FaceEventStatus, string> = {
   WAITING_GUESTS: 'Waiting for guests',
   WAITING_PHOTOS: 'Waiting for photos',
-  SCANNING: 'Scanning',
   READY_TO_REVIEW: 'Ready to review',
   ACTIVE: 'Active',
   CLOSED: 'Closed',
@@ -31,8 +30,6 @@ export const FACE_DEFAULT_THRESHOLD = 90
 /** Admin-editable caps (per studio). */
 export const FACE_DEFAULT_MAX_PER_EVENT = 10_000
 export const FACE_DEFAULT_MAX_PER_MONTH = 50_000
-/** Amazon Rekognition list price, ap-south-1, first tier: USD per 1,000 images (IndexFaces / SearchFacesByImage). */
-export const FACE_COST_USD_PER_1000 = 1
 export const FACE_SELFIE_MAX_BYTES = 10 * 1024 * 1024
 export const FACE_SELFIE_EDGE_PX = 1600
 export const FACE_NAME_MAX = 60
@@ -143,9 +140,8 @@ export function faceWindowState(e: { enabled: boolean; openFrom: Date | string |
 }
 
 /** The status shown in the events table. */
-export function faceEventStatus(s: { enabled: boolean; closed: boolean; guests: number; scanned: number; scanning: boolean; toReview: number; sent: number }): FaceEventStatus {
+export function faceEventStatus(s: { enabled: boolean; closed: boolean; guests: number; scanned: number; toReview: number; sent: number }): FaceEventStatus {
   if (s.closed) return 'CLOSED'
-  if (s.scanning) return 'SCANNING'
   if (s.toReview > 0) return 'READY_TO_REVIEW'
   if (s.guests === 0) return 'WAITING_GUESTS'
   if (s.scanned === 0) return 'WAITING_PHOTOS'
@@ -196,20 +192,9 @@ export interface FaceEventDto {
   setup: FaceSetup
   coverUrl: string | null
   folders: { id: string; name: string; photos: number }[]
-  stats: { guests: number; scanned: number; faces: number; matched: number; delivered: number; toScan: number; estimateUsd: number }
-  job: FaceScanJobDto | null
+  stats: { guests: number; scanned: number; faces: number; matched: number; delivered: number }
   retentionEndsOn: string
   available: boolean
-}
-
-export interface FaceScanJobDto {
-  id: string
-  status: 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED'
-  total: number
-  done: number
-  error: string | null
-  startedAt: string | null
-  finishedAt: string | null
 }
 
 export interface FaceGuestDto {

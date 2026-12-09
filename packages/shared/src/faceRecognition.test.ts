@@ -25,10 +25,9 @@ describe('face recognition rules', () => {
     expect(faceWindowState({ enabled: false, openFrom: null, openTill: null }, now)).toBe('off')
     expect(faceWindowState({ enabled: true, openFrom: '2026-12-02T00:00:00Z', openTill: null }, now)).toBe('not_started')
     expect(faceWindowState({ enabled: true, openFrom: null, openTill: '2026-12-01T09:00:00Z' }, now)).toBe('closed')
-    const base = { enabled: true, closed: false, guests: 0, scanned: 0, scanning: false, toReview: 0, sent: 0 }
+    const base = { enabled: true, closed: false, guests: 0, scanned: 0, toReview: 0, sent: 0 }
     expect(faceEventStatus(base)).toBe('WAITING_GUESTS')
     expect(faceEventStatus({ ...base, guests: 3 })).toBe('WAITING_PHOTOS')
-    expect(faceEventStatus({ ...base, guests: 3, scanned: 10, scanning: true })).toBe('SCANNING')
     expect(faceEventStatus({ ...base, guests: 3, scanned: 10, toReview: 2 })).toBe('READY_TO_REVIEW')
     expect(faceEventStatus({ ...base, guests: 3, scanned: 10 })).toBe('ACTIVE')
     expect(faceEventStatus({ ...base, closed: true })).toBe('CLOSED')

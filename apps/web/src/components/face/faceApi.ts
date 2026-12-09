@@ -3,14 +3,9 @@ import type { FaceEventDto, FaceEventRowDto, FaceGuestDto, FaceReviewDto, FaceSe
 import { useMeQuery } from '../../auth/AuthProvider'
 import { api } from '../../lib/api'
 
-/** FACE_RECOGNITION_ENABLED on the server (from /auth/me). Off: the old demo page / nothing, as before. */
+/** FACE_RECOGNITION_ENABLED on the server (from /auth/me). Off: the old demo page / nothing, as before. Faces are found in the browser, so there is no second switch. */
 export function useFaceLive() {
-  return useMeQuery({ cached: true }).data?.features.faceRecognitionLive === true
-}
-
-/** The People page (FACE_PEOPLE_ENABLED on the server). Off: the Scan photos and Review & Send tabs, as before. */
-export function useFacePeople() {
-  return useMeQuery({ cached: true }).data?.features?.facePeople === true
+  return useMeQuery({ cached: true }).data?.features?.faceRecognitionLive === true
 }
 
 export const faceKeys = {
@@ -27,13 +22,7 @@ export const useFaceSummary = () => useQuery({ queryKey: faceKeys.summary, query
 export const useFaceEvents = (q: { page: number; limit: number; search?: string }, enabled: boolean) =>
   useQuery({ queryKey: faceKeys.list(q), queryFn: () => api.get<Paginated<FaceEventRowDto>>('/face-recognition/events', q), enabled, placeholderData: (p) => p })
 
-/** The event, refreshed every few seconds while a scan runs. */
-export const useFaceEvent = (projectId: string) =>
-  useQuery({
-    queryKey: faceKeys.event(projectId),
-    queryFn: () => api.get<FaceEventDto>(`/face-recognition/${projectId}`),
-    refetchInterval: (q) => (q.state.data?.job && ['QUEUED', 'RUNNING'].includes(q.state.data.job.status) ? 3000 : false),
-  })
+export const useFaceEvent = (projectId: string) => useQuery({ queryKey: faceKeys.event(projectId), queryFn: () => api.get<FaceEventDto>(`/face-recognition/${projectId}`) })
 
 export const useFaceGuests = (projectId: string, q: { search?: string; side?: string; status?: string }) =>
   useQuery({ queryKey: faceKeys.guests(projectId, q), queryFn: () => api.get<FaceGuestDto[]>(`/face-recognition/${projectId}/guests`, q), placeholderData: (p) => p })
@@ -56,10 +45,8 @@ export function useFaceActions(projectId: string) {
   return {
     save: useMutation({ mutationFn: (b: FaceSetupInput) => api.put<FaceEventDto>(base, b), onSuccess: setEvent }),
     regenerate: useMutation({ mutationFn: () => api.post<FaceEventDto>(`${base}/regenerate`), onSuccess: setEvent }),
-    scan: useMutation({ mutationFn: () => api.post<FaceEventDto>(`${base}/scan`), onSuccess: setEvent }),
     remove: useMutation({ mutationFn: () => api.delete(base), onSuccess: () => qc.invalidateQueries({ queryKey: faceKeys.all }) }),
     deleteGuest: useMutation({ mutationFn: (guestId: string) => api.delete(`${base}/guests/${guestId}`), onSuccess: () => void refreshGuests() }),
-    find: useMutation({ mutationFn: (guestId: string) => api.post<FaceReviewDto>(`${base}/guests/${guestId}/find`), onSuccess: (d) => setReview(d.guest.id)(d) }),
     removeMatch: useMutation({ mutationFn: (v: { guestId: string; matchId: string }) => api.delete<FaceReviewDto>(`${base}/guests/${v.guestId}/matches/${v.matchId}`), onSuccess: (d) => setReview(d.guest.id)(d) }),
     addMatches: useMutation({ mutationFn: (v: { guestId: string; photoIds: string[] }) => api.post<FaceReviewDto>(`${base}/guests/${v.guestId}/matches`, { photoIds: v.photoIds }), onSuccess: (d) => setReview(d.guest.id)(d) }),
     reviewed: useMutation({ mutationFn: (guestId: string) => api.post<FaceReviewDto>(`${base}/guests/${guestId}/reviewed`), onSuccess: (d) => setReview(d.guest.id)(d) }),

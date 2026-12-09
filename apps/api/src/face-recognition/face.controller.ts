@@ -22,7 +22,6 @@ import { ApiZodBody, zod } from '../common/zod'
 import { config } from '../config'
 import { AuditService } from '../core/audit.service'
 import { uploadOptions } from '../studio/upload-options'
-import { FaceJobsService } from './face-jobs.service'
 import { FacePublicService } from './face-public.service'
 import { FaceService } from './face.service'
 
@@ -43,10 +42,7 @@ const GuestThrottle = () => Throttle({ default: { limit: config().RATE_LIMIT_COD
 @ApiTags('face-recognition')
 @Controller('face-recognition')
 export class FaceController {
-  constructor(
-    private readonly faces: FaceService,
-    private readonly jobs: FaceJobsService,
-  ) {}
+  constructor(private readonly faces: FaceService) {}
 
   @Get('summary')
   summary(@StudioId() studioId: string) {
@@ -105,12 +101,6 @@ export class FaceController {
     sendImage(res, await this.faces.coverBytes(studioId, projectId))
   }
 
-  @Post(':projectId/scan')
-  @HttpCode(200)
-  scan(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string) {
-    return this.jobs.startScan(studioId, projectId)
-  }
-
   @Get(':projectId/photos')
   photos(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Query(zod(photosQuery)) q: z.output<typeof photosQuery>) {
     return this.faces.projectPhotos(studioId, projectId, q)
@@ -136,13 +126,6 @@ export class FaceController {
   @HttpCode(204)
   async deleteGuest(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('guestId', ParseUUIDPipe) guestId: string) {
     await this.faces.deleteGuest(studioId, projectId, guestId)
-  }
-
-  @Post(':projectId/guests/:guestId/find')
-  @HttpCode(200)
-  async find(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('guestId', ParseUUIDPipe) guestId: string) {
-    await this.jobs.findForGuest(studioId, projectId, guestId)
-    return this.faces.review(studioId, projectId, guestId)
   }
 
   @Get(':projectId/guests/:guestId/review')

@@ -67,16 +67,10 @@ const schema = z.object({
   // too low and every user shares the proxy's IP (and its rate limit), too high and IPs can be spoofed.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   FEATURE_FACE_RECOGNITION: bool,
-  // Face Recognition (VIP), the real feature: off unless "true". Uses Amazon Rekognition (ap-south-1).
+  // Face Recognition (VIP), the real feature: off unless "true". Faces are found in the studio's browser and
+  // compared on our own server; no outside face service is called. (FACE_PROVIDER, FACE_AWS_* and
+  // FACE_PEOPLE_ENABLED are no longer read: a value still set in the host's variables does nothing.)
   FACE_RECOGNITION_ENABLED: bool,
-  // rekognition (default) or mock (a stand-in for local testing only).
-  FACE_PROVIDER: z.enum(['rekognition', 'mock']).default('rekognition'),
-  FACE_AWS_ACCESS_KEY_ID: z.string().optional(),
-  FACE_AWS_SECRET_ACCESS_KEY: z.string().optional(),
-  FACE_AWS_REGION: z.string().default('ap-south-1'),
-  // Face Recognition's People page: faces are found in the studio's browser instead of by Amazon.
-  // Needs FACE_RECOGNITION_ENABLED too. Off unless "true".
-  FACE_PEOPLE_ENABLED: bool,
   // Reviews: customers rate the studio, studios rate Wedmanage. Off unless "true".
   REVIEWS_ENABLED: bool,
   // Admin-managed default reminder templates with Auto / Manual sending. Off unless "true".

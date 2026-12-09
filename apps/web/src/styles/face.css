@@ -319,36 +319,11 @@
   object-fit: cover;
 }
 
-/* Tab 3 */
-.fr-scan {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-}
+/* Folders and progress on the People tab */
 .fr-folders {
   display: grid;
   gap: 2px;
   margin: 8px 0 12px;
-}
-.fr-scan-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.fr-scan-stats div {
-  display: grid;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--surface-2, #f6efe6);
-}
-.fr-scan-stats strong {
-  font-size: 1.3rem;
-}
-.fr-scan-stats span {
-  color: var(--text-2);
-  font-size: 0.82rem;
 }
 .fr-progress {
   display: grid;
@@ -544,7 +519,6 @@ button.fr-photo:disabled {
 }
 @media (max-width: 900px) {
   .fr-setup,
-  .fr-scan,
   .fr-review-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -974,7 +948,7 @@ button.fr-photo:disabled {
   opacity: 0.35;
 }
 
-/* People page (FACE_PEOPLE_ENABLED): round faces with names and photo counts. */
+/* People page: round faces with names and photo counts. */
 .fr-people {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));

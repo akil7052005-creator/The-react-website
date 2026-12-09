@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, HttpStatus } from '@nestjs/common'
+import { Injectable, Logger, HttpStatus } from '@nestjs/common'
 import {
   consentText,
   ERROR_CODES,
@@ -23,9 +23,7 @@ import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { PhotoPreviewService } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
-import { assertFaceOn, checkSignature, faceUnavailable, hashToken, newToken, signedPath, facePeopleOn } from './face-access'
-import { FACE_PROVIDER, type FaceProvider } from './face-provider'
-import { FaceJobsService } from './face-jobs.service'
+import { assertFaceOn, checkSignature, faceUnavailable, hashToken, newToken, signedPath } from './face-access'
 
 // Face Recognition, the guest's side: the registration page (/f/<code>), "Delete my data", and the
 // private gallery (/p/<token>) with short-lived signed image links. Nothing here exposes project ids,
@@ -35,11 +33,6 @@ import { FaceJobsService } from './face-jobs.service'
 const PER_IP_HOUR = 30
 const PER_DEVICE_HOUR = 6
 const HOUR = 3_600_000
-/** Faces smaller than this share of the selfie are ignored (people far behind). */
-const BACKGROUND_FACE = 0.08
-const MIN_FACE = 0.15
-const MIN_SHARPNESS = 20
-const MIN_BRIGHTNESS = 25
 
 const closedFor = (state: string) =>
   new AppError(HttpStatus.CONFLICT, ERROR_CODES.READ_ONLY, state === 'not_started' ? 'Registration hasn’t opened yet.' : state === 'closed' ? 'Registration for this event has closed.' : 'Registration isn’t open for this event.', undefined, { state })
@@ -62,8 +55,6 @@ export class FacePublicService {
     private readonly storage: StorageService,
     private readonly selections: SelectionsService,
     private readonly previews: PhotoPreviewService,
-    private readonly jobs: FaceJobsService,
-    @Inject(FACE_PROVIDER) private readonly provider: FaceProvider,
   ) {}
 
   private async byCode(code: string) {
@@ -94,8 +85,8 @@ export class FacePublicService {
       coverUrl: e.coverKey ? `/api/v1/public/face/${code}/cover?v=${e.updatedAt.getTime()}` : null,
       retentionDays: e.retentionDays,
       consentText: consentText(e.retentionDays),
-      // People page: the guest's phone checks the photo is clear before it is sent.
-      ...(facePeopleOn() ? { photoCheck: true } : {}),
+      // The guest's phone checks the photo is clear before it is sent.
+      photoCheck: true,
     }
   }
 
@@ -107,7 +98,7 @@ export class FacePublicService {
     return stream
   }
 
-  /** The selfie, checked: a real JPEG/PNG/HEIC up to 10 MB, one clear face, large enough, not blurry or dark. */
+  /** The selfie, checked: a real JPEG/PNG/HEIC up to 10 MB. Whether it shows one clear face is checked on the guest's phone. */
   private async checkSelfie(file: Express.Multer.File | undefined): Promise<Buffer> {
     if (!file?.buffer?.length) throw selfieRefused('NOT_IMAGE')
     if (file.buffer.length > FACE_SELFIE_MAX_BYTES) throw new AppError(HttpStatus.PAYLOAD_TOO_LARGE, ERROR_CODES.FILE_TOO_LARGE, 'The selfie is larger than 10 MB.', { selfie: 'The selfie is larger than 10 MB.' })
@@ -119,15 +110,7 @@ export class FacePublicService {
     } catch {
       throw selfieRefused('NOT_IMAGE')
     }
-    // People mode: the studio's browser reads the selfie later; an unclear one is marked for the studio.
-    if (facePeopleOn()) return jpeg
-    const faces = (await this.provider.detectFaces(jpeg)).filter((f) => Math.max(f.width, f.height) >= BACKGROUND_FACE)
-    if (!faces.length) throw selfieRefused('NO_FACE')
-    if (faces.length > 1) throw selfieRefused('MANY_FACES')
-    const f = faces[0]
-    if (Math.max(f.width, f.height) < MIN_FACE) throw selfieRefused('TOO_SMALL')
-    if (f.sharpness < MIN_SHARPNESS) throw selfieRefused('BLURRY')
-    if (f.brightness < MIN_BRIGHTNESS) throw selfieRefused('DARK')
+    // The studio's browser reads the selfie later; an unclear one is marked for the studio.
     return jpeg
   }
 
@@ -144,8 +127,7 @@ export class FacePublicService {
     if (fromIp >= PER_IP_HOUR || fromDevice >= PER_DEVICE_HOUR) throw new AppError(HttpStatus.TOO_MANY_REQUESTS, ERROR_CODES.RATE_LIMITED, 'Too many registrations from here. Please try again in a while.')
 
     const jpeg = await this.checkSelfie(file)
-    // The second photo is only used by the People page.
-    const jpeg2 = file2 && facePeopleOn() ? await this.checkSelfie(file2) : null
+    const jpeg2 = file2 ? await this.checkSelfie(file2) : null
     const selfieKey = await this.storage.save(jpeg, 'jpg', 'image/jpeg')
     const second = jpeg2 ? { selfie2Key: await this.storage.save(jpeg2, 'jpg', 'image/jpeg'), selfie2Mime: 'image/jpeg' } : { selfie2Key: null, selfie2Mime: null }
     const deleteToken = newToken()
@@ -174,11 +156,6 @@ export class FacePublicService {
       ).id
     }
     this.log.log(`guest ${guestId} ${existing ? 're-registered' : 'registered'} for event ${e.id}`)
-    // Photos already scanned: find this guest's now.
-    if (!facePeopleOn() && this.provider.configured() && (await this.prisma.facePhoto.count({ where: { faceEventId: e.id, scannedAt: { not: null } } }))) {
-      const g = await this.prisma.faceGuest.findUniqueOrThrow({ where: { id: guestId } })
-      await this.jobs.matchGuest(e, g).catch((err: Error) => this.log.warn(`matching new guest ${guestId} failed: ${err.message}`))
-    }
     return { deleteToken, updated: Boolean(existing) }
   }
 

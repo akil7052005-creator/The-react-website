@@ -1,7 +1,6 @@
-import { Inject, Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import type { FaceEvent, FaceGuest, Prisma } from '@prisma/client'
 import {
-  FACE_COST_USD_PER_1000,
   FACE_DEFAULT_MESSAGE,
   FACE_DEFAULT_RETENTION,
   FACE_DEFAULT_THRESHOLD,
@@ -35,11 +34,10 @@ import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
-import { assertFaceAllowed, assertFaceOn, faceCaps, facePeopleOn, faceUnavailable, newToken } from './face-access'
-import { FACE_PROVIDER, type FaceProvider } from './face-provider'
+import { assertFaceAllowed, assertFaceOn, faceCaps, faceUnavailable, newToken } from './face-access'
 
-// Face Recognition, the studio's side: events, setup, guests, review and send. Scanning and matching
-// run in FaceJobsService. Everything is scoped to the logged-in studio (another studio's data is 404),
+// Face Recognition, the studio's side: events, setup, guests, review and send. Faces are found in the
+// studio's browser (FacePeopleService); clean-up and retention run in FaceJobsService. Everything is scoped to the logged-in studio (another studio's data is 404),
 // and every call checks the flag and the VIP plan on the server.
 
 const MESSAGE_CREDIT_COST = 1
@@ -53,7 +51,6 @@ export class FaceService {
     private readonly storage: StorageService,
     private readonly selections: SelectionsService,
     private readonly ledger: LedgerService,
-    @Inject(FACE_PROVIDER) private readonly provider: FaceProvider,
   ) {}
 
   url(code: string) {
@@ -80,20 +77,14 @@ export class FaceService {
   }
 
   private async counts(faceEventId: string) {
-    const [guests, scanned, faces, matched, delivered, toReview, job] = await Promise.all([
+    const [guests, read, matched, delivered, toReview] = await Promise.all([
       this.prisma.faceGuest.count({ where: { faceEventId } }),
-      this.prisma.facePhoto.count({ where: { faceEventId, scannedAt: { not: null } } }),
-      this.prisma.facePhoto.aggregate({ where: { faceEventId }, _sum: { faceCount: true } }),
+      this.prisma.facePeoplePhoto.aggregate({ where: { faceEventId }, _count: true, _sum: { faceCount: true } }),
       this.prisma.faceGuest.count({ where: { faceEventId, status: { in: ['MATCHED', 'REVIEWED', 'SENT'] } } }),
       this.prisma.faceGuest.count({ where: { faceEventId, status: 'SENT' } }),
       this.prisma.faceGuest.count({ where: { faceEventId, status: 'MATCHED' } }),
-      this.prisma.faceScanJob.findFirst({ where: { faceEventId }, orderBy: { createdAt: 'desc' } }),
     ])
-    if (facePeopleOn()) {
-      const read = await this.prisma.facePeoplePhoto.aggregate({ where: { faceEventId }, _count: true, _sum: { faceCount: true } })
-      return { guests, scanned: read._count, faces: read._sum.faceCount ?? 0, matched, delivered, toReview, job: null }
-    }
-    return { guests, scanned, faces: faces._sum.faceCount ?? 0, matched, delivered, toReview, job }
+    return { guests, scanned: read._count, faces: read._sum.faceCount ?? 0, matched, delivered, toReview }
   }
 
   async summary(studioId: string): Promise<FaceSummaryDto> {
@@ -103,7 +94,7 @@ export class FaceService {
     const [events, guests, scanned, delivered] = await Promise.all([
       this.prisma.faceEvent.count({ where }),
       this.prisma.faceGuest.count({ where: { event: where } }),
-      facePeopleOn() ? this.prisma.facePeoplePhoto.count({ where: { event: where } }) : this.prisma.facePhoto.count({ where: { event: where, scannedAt: { not: null } } }),
+      this.prisma.facePeoplePhoto.count({ where: { event: where } }),
       this.prisma.faceMatch.count({ where: { removed: false, doubtful: false, guest: { status: 'SENT', event: where } } }),
     ])
     return { events, guests, scanned, delivered, available: reason === null, unavailableReason: reason }
@@ -124,7 +115,6 @@ export class FaceService {
     const data: FaceEventRowDto[] = await Promise.all(
       rows.map(async (e) => {
         const c = await this.counts(e.id)
-        const scanning = c.job?.status === 'QUEUED' || c.job?.status === 'RUNNING'
         return {
           projectId: e.projectId,
           eventName: e.project.event.title,
@@ -134,7 +124,7 @@ export class FaceService {
           guests: c.guests,
           matched: c.matched,
           delivered: c.delivered,
-          status: faceEventStatus({ enabled: e.enabled, closed: faceWindowState(e) === 'closed', guests: c.guests, scanned: c.scanned, scanning, toReview: c.toReview, sent: c.delivered }),
+          status: faceEventStatus({ enabled: e.enabled, closed: faceWindowState(e) === 'closed', guests: c.guests, scanned: c.scanned, toReview: c.toReview, sent: c.delivered }),
         }
       }),
     )
@@ -163,6 +153,7 @@ export class FaceService {
         studioId,
         projectId: s.id,
         code: newToken(),
+        // Not used for anything any more (the column is required and unique, and stays as it is).
         collectionId: `wedmanage-${s.id}`,
         messageTemplate: FACE_DEFAULT_MESSAGE,
         threshold: FACE_DEFAULT_THRESHOLD,
@@ -177,10 +168,9 @@ export class FaceService {
   async get(studioId: string, projectId: string): Promise<FaceEventDto> {
     await assertFaceAllowed(this.prisma, studioId)
     const e = await this.event(studioId, projectId)
-    const [c, folders, toScan, studioName] = await Promise.all([
+    const [c, folders, studioName] = await Promise.all([
       this.counts(e.id),
       this.prisma.selectionFolder.findMany({ where: { selectionId: e.projectId, type: 'photo' }, orderBy: [{ position: 'asc' }, { name: 'asc' }], include: { _count: { select: { photos: { where: { deletedAt: null } } } } } }),
-      this.unscannedCount(e),
       this.selections.studioName(studioId),
     ])
     const parts = (d: Date | null) => (d ? toIstParts(d) : null)
@@ -210,16 +200,10 @@ export class FaceService {
       setup,
       coverUrl: e.coverKey ? `/api/v1/face-recognition/${e.projectId}/cover?v=${e.updatedAt.getTime()}` : null,
       folders: folders.map((f) => ({ id: f.id, name: f.name, photos: f._count.photos })),
-      stats: { guests: c.guests, scanned: c.scanned, faces: c.faces, matched: c.matched, delivered: c.delivered, toScan, estimateUsd: Math.round(((c.scanned + toScan) / 1000) * FACE_COST_USD_PER_1000 * 100) / 100 },
-      job: c.job ? { id: c.job.id, status: c.job.status as 'QUEUED', total: c.job.total, done: c.job.done, error: c.job.error, startedAt: c.job.startedAt?.toISOString() ?? null, finishedAt: c.job.finishedAt?.toISOString() ?? null } : null,
+      stats: { guests: c.guests, scanned: c.scanned, faces: c.faces, matched: c.matched, delivered: c.delivered },
       retentionEndsOn: faceRetentionEnd(e.project.event.date, e.retentionDays).toISOString(),
       available: true,
     }
-  }
-
-  async unscannedCount(e: Pick<FaceEvent, 'id' | 'projectId' | 'scanFolderIds'>) {
-    const done = await this.prisma.facePhoto.findMany({ where: { faceEventId: e.id, OR: [{ scannedAt: { not: null } }, { attempts: { gte: 3 } }] }, select: { photoId: true } })
-    return this.prisma.photo.count({ where: { ...this.scanWhere(e), id: { notIn: done.map((d) => d.photoId) } } })
   }
 
   async saveSetup(studioId: string, projectId: string, b: FaceSetup) {
@@ -283,7 +267,7 @@ export class FaceService {
     return readAll(stream)
   }
 
-  /** Deletes the setup: the provider collection, every guest's selfie and data, the cover. Wedding photos stay. */
+  /** Deletes the setup: every guest's selfie and data, the face records and the cover. Wedding photos stay. */
   async remove(studioId: string, projectId: string) {
     assertFaceOn()
     const e = await this.event(studioId, projectId)
@@ -292,9 +276,8 @@ export class FaceService {
     this.log.log(`setup deleted for project ${projectId}`)
   }
 
-  /** Deletes the collection, selfies, guests, face records and cover of an event (retention end or delete). */
-  async purge(e: Pick<FaceEvent, 'id' | 'collectionId' | 'coverKey'>) {
-    await this.provider.deleteCollection(e.collectionId).catch((err: Error) => this.log.warn(`collection delete failed for ${e.id}: ${err.message}`))
+  /** Deletes the selfies, guests, face records and cover of an event (retention end or delete). */
+  async purge(e: Pick<FaceEvent, 'id' | 'coverKey'>) {
     const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { selfieKey: true, selfie2Key: true } })
     for (const g of guests) for (const key of [g.selfieKey, g.selfie2Key]) if (key) await this.storage.remove(key).catch(() => undefined)
     if (e.coverKey) await this.storage.remove(e.coverKey).catch(() => undefined)
@@ -352,10 +335,8 @@ export class FaceService {
       e.projectId,
     )
     const unclear = new Set<string>()
-    if (facePeopleOn()) {
-      const read = await this.prisma.faceGuestFace.findMany({ where: { faceGuestId: { in: rows.map((r) => r.id) }, descriptor: null, descriptor2: null }, select: { faceGuestId: true, selfieKey: true } })
-      for (const f of read) if (rows.some((r) => r.id === f.faceGuestId && r.selfieKey === f.selfieKey)) unclear.add(f.faceGuestId)
-    }
+    const read = await this.prisma.faceGuestFace.findMany({ where: { faceGuestId: { in: rows.map((r) => r.id) }, descriptor: null, descriptor2: null }, select: { faceGuestId: true, selfieKey: true } })
+    for (const f of read) if (rows.some((r) => r.id === f.faceGuestId && r.selfieKey === f.selfieKey)) unclear.add(f.faceGuestId)
     return rows.map((g) => ({ ...this.guestDto({ ...g, _count: { matches: counts.get(g.id) ?? 0 } }, e.projectId), ...(unclear.has(g.id) ? { selfieUnclear: true } : {}) }))
   }
 
@@ -499,8 +480,8 @@ export class FaceService {
     const monthStart = new Date(`${toIstParts(new Date()).date.slice(0, 8)}01T00:00:00+05:30`)
     const [settings, total, month] = await Promise.all([
       this.prisma.faceStudioSetting.findMany(),
-      this.prisma.$queryRaw<{ studio: string; n: number }[]>`SELECT e.studio_id AS studio, COUNT(*)::int AS n FROM face_photos p JOIN face_events e ON e.id = p.face_event_id WHERE p.scanned_at IS NOT NULL GROUP BY e.studio_id`,
-      this.prisma.$queryRaw<{ studio: string; n: number }[]>`SELECT e.studio_id AS studio, COUNT(*)::int AS n FROM face_photos p JOIN face_events e ON e.id = p.face_event_id WHERE p.scanned_at >= ${monthStart} GROUP BY e.studio_id`,
+      this.prisma.$queryRaw<{ studio: string; n: number }[]>`SELECT e.studio_id AS studio, COUNT(*)::int AS n FROM face_people_photos p JOIN face_events e ON e.id = p.face_event_id WHERE p.scanned_at IS NOT NULL GROUP BY e.studio_id`,
+      this.prisma.$queryRaw<{ studio: string; n: number }[]>`SELECT e.studio_id AS studio, COUNT(*)::int AS n FROM face_people_photos p JOIN face_events e ON e.id = p.face_event_id WHERE p.scanned_at >= ${monthStart} GROUP BY e.studio_id`,
     ])
     const ids = new Set([...settings.map((s) => s.studioId), ...total.map((t) => t.studio)])
     return Promise.all(

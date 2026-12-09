@@ -10,7 +10,7 @@ import { api, isApiError } from '../../lib/api'
 import { formatIstDate } from '../../lib/admin'
 
 const SIZES = ['10', '25', '50', '100']
-const STATUS_TONE: Record<FaceEventStatus, string> = { WAITING_GUESTS: 'muted', WAITING_PHOTOS: 'muted', SCANNING: 'info', READY_TO_REVIEW: 'warn', ACTIVE: 'ok', CLOSED: 'muted' }
+const STATUS_TONE: Record<FaceEventStatus, string> = { WAITING_GUESTS: 'muted', WAITING_PHOTOS: 'muted', READY_TO_REVIEW: 'warn', ACTIVE: 'ok', CLOSED: 'muted' }
 const nf = new Intl.NumberFormat('en-IN')
 
 /** What a non-VIP studio sees: what the feature does, and Upgrade to VIP. */

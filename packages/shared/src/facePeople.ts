@@ -1,4 +1,4 @@
-// Face Recognition "People" (FACE_PEOPLE_ENABLED): faces are found in the studio's browser and compared
+// Face Recognition "People" (the only way faces are matched): faces are found in the studio's browser and compared
 // with the guests who registered through the QR, and nobody else. A face is described by 128 numbers;
 // the smaller the distance between two, the more alike they are. A face that is clearly one guest's is
 // "sure"; one that only might be is "doubtful" and waits for the studio. Every other face is dropped.

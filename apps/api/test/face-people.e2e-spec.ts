@@ -7,7 +7,7 @@ import { FaceJobsService } from '../src/face-recognition/face-jobs.service'
 import { restoreFaceFlag } from './face-flag'
 import { createTestApp, resetDb, signup, type SignedUp } from './helpers'
 
-// The People page (FACE_PEOPLE_ENABLED): only guests who registered are recognised. Their photos are
+// The People page: only guests who registered are recognised. Their photos are
 // "sure" or "doubtful"; nothing is kept for anyone else. No face model runs here: faces are given as numbers.
 
 /** A "face": 128 numbers, all zero but one. Two different spots are about 0.85 apart. */
@@ -46,7 +46,7 @@ describe('Face Recognition: People page', () => {
   const reviewPhotos = async (name: string) => (await A.agent.get(fr(`/guests/${ids[name]}/review`)).expect(200)).body.matches.map((m: { photoId: string }) => photos.indexOf(m.photoId)).sort()
   const picture = (r: number) => sharp({ create: { width: 400, height: 400, channels: 3, background: { r, g: 150, b: 120 } } }).jpeg().toBuffer()
 
-  /** A guest registers with one or two photos (no FACE_AWS keys are set: Amazon must not be called). */
+  /** A guest registers with one or two photos. */
   async function register(name: string, phone: string, two = false) {
     const r = pub().post(`/api/v1/public/face/${code}/register`).field('name', name).field('phone', phone).field('consent', 'true').field('deviceId', `device-${name.toLowerCase()}-aaaaaaaaaaaa`).attach('selfie', await picture(200), 'me.jpg')
     if (two) r.attach('selfie2', await picture(100), 'me2.jpg')
@@ -71,7 +71,6 @@ describe('Face Recognition: People page', () => {
   })
   afterAll(async () => {
     restoreFaceFlag()
-    delete process.env.FACE_PEOPLE_ENABLED
     await app?.close()
   })
 
@@ -212,9 +211,9 @@ describe('Face Recognition: People page', () => {
     expect((await A.agent.get(fr()).expect(200)).body.setup.scanFolderIds).toContain(extra.id)
   })
 
-  it('Amazon scanning is not run', async () => {
+  it('there is no scan route, and clean-up has nothing stale', async () => {
     await A.agent.post(fr('/scan')).expect(404)
-    expect(await app.get(FaceJobsService).cleanup()).toEqual({ photos: 0, matches: 0 })
+    expect(await app.get(FaceJobsService).cleanup()).toEqual({ matches: 0 })
   })
 
   it('a deleted photo leaves its guests; deleting a guest closes the numbering up', async () => {

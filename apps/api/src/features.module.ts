@@ -25,7 +25,6 @@ import { AdminFaceController, FaceController, PublicFaceController, PublicFaceGa
 import { FaceJobsService } from './face-recognition/face-jobs.service'
 import { FacePeopleController } from './face-recognition/face-people.controller'
 import { FacePeopleService } from './face-recognition/face-people.service'
-import { createFaceProvider, FACE_PROVIDER } from './face-recognition/face-provider'
 import { FacePublicService } from './face-recognition/face-public.service'
 import { FaceService } from './face-recognition/face.service'
 import { AdminAppReviewsController, ClientReviewController, PublicReviewsController, StudioReviewsController } from './reviews/reviews.controller'
@@ -144,7 +143,6 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     ReminderSenderService,
     RemindersService,
     FestivalGreetingsService,
-    { provide: FACE_PROVIDER, useFactory: createFaceProvider },
     FaceService,
     FaceJobsService,
     FacePublicService,

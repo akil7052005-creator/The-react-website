@@ -6,7 +6,7 @@ import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
 import { FacePeopleService } from './face-people.service'
 
-// The People page (FACE_PEOPLE_ENABLED): 404 unless it and Face Recognition are on; VIP checked each call.
+// The People page: 404 unless Face Recognition is on; VIP checked each call.
 
 @ApiTags('face-recognition')
 @Controller('face-recognition/:projectId/people')

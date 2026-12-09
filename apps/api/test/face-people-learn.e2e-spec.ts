@@ -65,7 +65,6 @@ describe('Face Recognition: learning from a guest’s found photos', () => {
   })
   afterAll(async () => {
     restoreFaceFlag()
-    delete process.env.FACE_PEOPLE_ENABLED
     await app?.close()
   })
 

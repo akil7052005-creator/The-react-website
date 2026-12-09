@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
-import { useFacePeople } from '../face/faceApi'
+import { useFaceLive } from '../face/faceApi'
 import { createUploadReader, peopleBase, type UploadReading } from '../face/reading'
 import { Modal } from '../Modal'
 import { Spinner } from '../ui'
@@ -109,8 +109,8 @@ export function UploadFoldersModal({
   const keySeq = useRef(0)
   const limitsQ = useQuery({ queryKey: UPLOAD_LIMITS_KEY, queryFn: () => api.get<UploadLimitsDto>('/me/upload-limits') })
   // Face Recognition's People page: when this event has registered guests, they can be found as it uploads.
-  const facePeople = useFacePeople()
-  const faceQ = useQuery({ queryKey: ['face', 'people', selectionId], queryFn: () => api.get<FacePeopleDto>(peopleBase(selectionId)), enabled: open && facePeople, retry: false })
+  const faceLive = useFaceLive()
+  const faceQ = useQuery({ queryKey: ['face', 'people', selectionId], queryFn: () => api.get<FacePeopleDto>(peopleBase(selectionId)), enabled: open && faceLive, retry: false })
   const guestCount = faceQ.data?.guests.length ?? 0
   const [findGuests, setFindGuests] = useState(true)
   const [reading, setReading] = useState<UploadReading | null>(null)

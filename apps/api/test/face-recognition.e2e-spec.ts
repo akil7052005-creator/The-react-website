@@ -1,75 +1,24 @@
 import './face-flag-on'
 import type { INestApplication } from '@nestjs/common'
-import { Test } from '@nestjs/testing'
 import type { PrismaClient } from '@prisma/client'
 import sharp from 'sharp'
 import request from 'supertest'
 import { createAdmin } from '../prisma/create-admin'
-import { AppModule } from '../src/app.module'
-import { configureApp } from '../src/app.setup'
-import { FACE_PROVIDER, type DetectedFace, type FaceProvider } from '../src/face-recognition/face-provider'
 import { FaceJobsService } from '../src/face-recognition/face-jobs.service'
-import { PrismaService } from '../src/prisma/prisma.service'
 import { restoreFaceFlag } from './face-flag'
-import { putOnPlan, resetDb, signup, type SignedUp } from './helpers'
+import { createTestApp, resetDb, signup, type SignedUp } from './helpers'
 
-// Face Recognition with FACE_RECOGNITION_ENABLED on, against a scripted provider (no AWS): a photo's
-// "person" is its main colour (red = Priya, blue = Arun, green = nobody); a selfie finds the photos of
-// its colour.
+// Face Recognition with FACE_RECOGNITION_ENABLED on. Faces are found in the studio's browser and compared on
+// our own server, so nothing here calls an outside face service. The studio, guest and gallery flow is checked
+// here; the matching itself is in face-people*.e2e-spec.ts. Photos a guest was matched to are seeded directly.
 
 const DEVICE = 'device-aaaaaaaaaaaaaaaa'
 const solid = (r: number, g: number, b: number, w = 640, h = 480) => sharp({ create: { width: w, height: h, channels: 3, background: { r, g, b } } }).png().toBuffer()
-
-async function colourOf(img: Buffer): Promise<'red' | 'blue' | 'green' | null> {
-  const s = await sharp(img).stats()
-  const [r, g, b] = s.channels.map((c) => c.mean)
-  if (r > g + 60 && r > b + 60) return 'red'
-  if (b > r + 60 && b > g + 60) return 'blue'
-  if (g > r + 60 && g > b + 60) return 'green'
-  return null
-}
-
-class ScriptedProvider implements FaceProvider {
-  readonly name = 'scripted'
-  collections = new Map<string, Map<string, string>>()
-  nextDetect: DetectedFace[] | null = null
-  indexed = 0
-  configured() {
-    return true
-  }
-  async ensureCollection(id: string) {
-    if (!this.collections.has(id)) this.collections.set(id, new Map())
-  }
-  async detectFaces(): Promise<DetectedFace[]> {
-    const out = this.nextDetect ?? [{ width: 0.4, height: 0.5, sharpness: 80, brightness: 70 }]
-    this.nextDetect = null
-    return out
-  }
-  async indexPhoto(collectionId: string, image: Buffer, photoId: string) {
-    this.indexed++
-    const c = await colourOf(image)
-    if (!c || c === 'green') return []
-    const faceId = `${c}-${photoId}`
-    this.collections.get(collectionId)!.set(faceId, c)
-    return [faceId]
-  }
-  async searchBySelfie(collectionId: string, selfie: Buffer) {
-    const c = await colourOf(selfie)
-    return [...(this.collections.get(collectionId) ?? new Map<string, string>()).entries()].filter(([, who]) => who === c).map(([faceId]) => ({ faceId, similarity: 97.5 }))
-  }
-  async deleteFaces(collectionId: string, faceIds: string[]) {
-    faceIds.forEach((f) => this.collections.get(collectionId)?.delete(f))
-  }
-  async deleteCollection(collectionId: string) {
-    this.collections.delete(collectionId)
-  }
-}
 
 describe('Face Recognition', () => {
   let app: INestApplication
   let prisma: PrismaClient
   let jobs: FaceJobsService
-  const provider = new ScriptedProvider()
   let A: SignedUp
   let B: SignedUp
   let P: SignedUp
@@ -88,11 +37,7 @@ describe('Face Recognition', () => {
   }
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(FACE_PROVIDER).useValue(provider).compile()
-    app = moduleRef.createNestApplication({ logger: ['error'], rawBody: true })
-    configureApp(app)
-    await app.init()
-    prisma = app.get(PrismaService) as unknown as PrismaClient
+    ;({ app, prisma } = await createTestApp())
     jobs = app.get(FaceJobsService)
     await resetDb(prisma)
     A = await signup(app) // VIP
@@ -149,24 +94,10 @@ describe('Face Recognition', () => {
     await pub().get('/api/v1/public/face/not-a-real-code').expect(404)
   })
 
-  it('registration: consent required; one clear face; one per phone (again = new selfie)', async () => {
+  it('registration: consent and a real photo required; one per phone (again = new selfie)', async () => {
     await register({ name: 'Priya', phone: '98400 11111', consent: 'false' }, await solid(220, 20, 20)).expect(400)
     await register({ name: 'Priya', phone: '12345' }, await solid(220, 20, 20)).expect(400)
     expect((await register({ name: 'Priya', phone: '98400 11111' }, Buffer.from('not an image at all')).expect(422)).body.error.details.problem).toBe('NOT_IMAGE')
-    provider.nextDetect = []
-    expect((await register({ name: 'Priya', phone: '98400 11111' }, await solid(220, 20, 20)).expect(422)).body.error.details.problem).toBe('NO_FACE')
-    provider.nextDetect = [
-      { width: 0.3, height: 0.4, sharpness: 80, brightness: 70 },
-      { width: 0.3, height: 0.4, sharpness: 80, brightness: 70 },
-    ]
-    expect((await register({ name: 'Priya', phone: '98400 11111' }, await solid(220, 20, 20)).expect(422)).body.error.message).toMatch(/More than one face/)
-    provider.nextDetect = [{ width: 0.1, height: 0.12, sharpness: 80, brightness: 70 }]
-    expect((await register({ name: 'Priya', phone: '98400 11111' }, await solid(220, 20, 20)).expect(422)).body.error.details.problem).toBe('TOO_SMALL')
-    provider.nextDetect = [{ width: 0.4, height: 0.5, sharpness: 5, brightness: 70 }]
-    expect((await register({ name: 'Priya', phone: '98400 11111' }, await solid(220, 20, 20)).expect(422)).body.error.details.problem).toBe('BLURRY')
-    provider.nextDetect = [{ width: 0.4, height: 0.5, sharpness: 80, brightness: 5 }]
-    expect((await register({ name: 'Priya', phone: '98400 11111' }, await solid(220, 20, 20)).expect(422)).body.error.details.problem).toBe('DARK')
-
     const first = (await register({ name: 'Priya <b>K</b>', phone: '98400 11111', side: 'BRIDE' }, await solid(220, 20, 20)).expect(201)).body
     expect(first).toMatchObject({ updated: false })
     priyaToken = first.deleteToken
@@ -185,27 +116,26 @@ describe('Face Recognition', () => {
     await B.agent.get(fr(`/guests/${g.id}/selfie`)).expect(404)
   })
 
-  it('scan the chosen folders in the background; each photo once; guests matched with scores', async () => {
-    const before = (await A.agent.get(fr()).expect(200)).body
-    expect(before.stats).toMatchObject({ toScan: 3, scanned: 0 })
-    const queued = (await A.agent.post(fr('/scan')).expect(200)).body
-    expect(queued.job).toMatchObject({ status: 'QUEUED', total: 3, done: 0 })
-    await jobs.runScans(2)
-    expect((await A.agent.get(fr()).expect(200)).body.job).toMatchObject({ status: 'RUNNING', done: 2 })
-    await jobs.runScans()
-    await jobs.runScans()
+  it('the old scan and find routes are gone; the counts come from the People page', async () => {
+    await A.agent.post(fr('/scan')).expect(404)
+    await A.agent.post(fr('/find')).expect(404)
+    const g = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Priya K' } })
+    // What the People page does as the studio's browser reads the photos: three read, two with a face; Priya is in the red one.
+    await prisma.facePeoplePhoto.createMany({
+      data: [
+        { faceEventId: g.faceEventId, photoId: photos.red, faceCount: 1 },
+        { faceEventId: g.faceEventId, photoId: photos.blue, faceCount: 1 },
+        { faceEventId: g.faceEventId, photoId: photos.green, faceCount: 0 },
+      ],
+    })
+    await prisma.faceMatch.create({ data: { faceGuestId: g.id, photoId: photos.red, similarity: 97.5, source: 'ai' } })
+    await prisma.faceGuest.update({ where: { id: g.id }, data: { status: 'MATCHED' } })
     const after = (await A.agent.get(fr()).expect(200)).body
-    expect(after.job).toMatchObject({ status: 'DONE', total: 3, done: 3 })
-    expect(after.stats).toMatchObject({ scanned: 3, faces: 2, toScan: 0, matched: 1 })
-    expect(provider.indexed).toBe(3)
-    // Again: nothing new to scan.
-    await A.agent.post(fr('/scan')).expect(200)
-    await jobs.runScans()
-    expect(provider.indexed).toBe(3)
-
-    const [g] = (await A.agent.get(fr('/guests')).expect(200)).body
-    expect(g).toMatchObject({ status: 'MATCHED', photosFound: 1 })
-    const review = (await A.agent.get(fr(`/guests/${g.id}/review`)).expect(200)).body
+    expect(after.stats).toEqual({ guests: 1, scanned: 3, faces: 2, matched: 1, delivered: 0 })
+    expect(after.job).toBeUndefined()
+    const [guest] = (await A.agent.get(fr('/guests')).expect(200)).body
+    expect(guest).toMatchObject({ status: 'MATCHED', photosFound: 1 })
+    const review = (await A.agent.get(fr(`/guests/${guest.id}/review`)).expect(200)).body
     expect(review.matches).toEqual([expect.objectContaining({ photoId: photos.red, similarity: 97.5, source: 'ai' })])
   })
 
@@ -259,12 +189,15 @@ describe('Face Recognition', () => {
     expect((zip.body as Buffer).subarray(0, 2).toString()).toBe('PK')
   })
 
-  it('a guest who registers after the scan is matched at once', async () => {
+  it('a guest who registers later waits until the studio finds their photos; search and side filters work', async () => {
     await register({ name: 'Arun', phone: '98400 22222', side: 'GROOM' }, await solid(20, 20, 220)).expect(201)
     const arun = (await A.agent.get(fr('/guests?search=Arun')).expect(200)).body[0]
-    expect(arun).toMatchObject({ status: 'MATCHED', photosFound: 1, side: 'GROOM' })
+    expect(arun).toMatchObject({ status: 'WAITING', photosFound: 0, side: 'GROOM' })
     expect((await A.agent.get(fr('/guests?side=GROOM')).expect(200)).body).toHaveLength(1)
     expect((await A.agent.get(fr('/guests?search=22222')).expect(200)).body).toHaveLength(1)
+    // The People page finds Arun in the blue photo.
+    await prisma.faceMatch.create({ data: { faceGuestId: arun.id, photoId: photos.blue, similarity: 96, source: 'ai' } })
+    await prisma.faceGuest.update({ where: { id: arun.id }, data: { status: 'MATCHED' } })
     // An unreviewed guest has no gallery.
     const g = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Arun' } })
     await pub().get(`/api/v1/public/face-gallery/${g.galleryToken}`).expect(404)
@@ -275,11 +208,11 @@ describe('Face Recognition', () => {
     await A.agent.delete(`/api/v1/selections/${project.id}/photos/${photos.blue}`).expect(200)
     // Gone at once from the review...
     expect((await A.agent.get(fr(`/guests/${arun.id}/review`)).expect(200)).body.matches).toHaveLength(0)
-    // ...and from storage and the provider on the next clean-up.
+    // ...and from the stored faces and matches on the next clean-up.
     const out = await jobs.cleanup()
-    expect(out.photos).toBe(1)
+    expect(out.matches).toBe(2) // Arun's, and Priya's removed one
     expect(await prisma.faceMatch.count({ where: { photoId: photos.blue } })).toBe(0)
-    expect(await prisma.facePhoto.count({ where: { photoId: photos.blue } })).toBe(0)
+    expect(await prisma.facePeoplePhoto.count({ where: { photoId: photos.blue } })).toBe(0)
   })
 
   it('"Delete my data" and "Delete guest" remove the selfie, matches and gallery at once', async () => {
@@ -296,7 +229,7 @@ describe('Face Recognition', () => {
     expect(await prisma.faceGuest.count()).toBe(0)
   })
 
-  it('admin: switch off per studio and set limits; scan counts shown', async () => {
+  it('admin: switch off per studio and set limits; read-photo counts shown', async () => {
     await A.agent.get('/api/v1/admin/face-recognition/studios').expect(403)
     const rows = (await admin.get('/api/v1/admin/face-recognition/studios').expect(200)).body
     expect(rows.find((r: { studioId: string }) => r.studioId === A.studioId)).toMatchObject({ scannedTotal: 2, disabled: false, maxPerEvent: 10000 })
@@ -316,8 +249,7 @@ describe('Face Recognition', () => {
     await prisma.event.update({ where: { id: sel.eventId }, data: { date: new Date(Date.now() - 100 * 86_400_000) } })
     expect(await jobs.retention(new Date())).toBe(1)
     expect(await prisma.faceGuest.count({ where: { faceEventId: e.id } })).toBe(0)
-    expect(await prisma.facePhoto.count({ where: { faceEventId: e.id } })).toBe(0)
-    expect(provider.collections.has(e.collectionId)).toBe(false)
+    expect(await prisma.facePeoplePhoto.count({ where: { faceEventId: e.id } })).toBe(0)
     expect(await prisma.photo.count({ where: { selectionId: project.id, deletedAt: null } })).toBe(2)
     expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.state).toBe('inactive')
   })

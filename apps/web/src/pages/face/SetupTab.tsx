@@ -1,8 +1,8 @@
-import { FACE_MESSAGE_MAX, FACE_RETENTION_DAYS, FACE_THRESHOLD_MAX, FACE_THRESHOLD_MIN, FACE_WELCOME_MAX, todayIST, type FaceEventDto, type FaceSetup } from '@weddyzone/shared'
+import { FACE_MESSAGE_MAX, FACE_RETENTION_DAYS, FACE_WELCOME_MAX, todayIST, type FaceEventDto, type FaceSetup } from '@weddyzone/shared'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { faceKeys, useFaceActions, useFacePeople } from '../../components/face/faceApi'
+import { faceKeys, useFaceActions } from '../../components/face/faceApi'
 import { fileSlug, qrDataUrl, saveFile, standeePdf, tableCardPdf, type CardContent } from '../../components/face/faceCard'
 import { FieldShell } from '../../components/form/form'
 import { useConfirm } from '../../components/Modal'
@@ -57,7 +57,6 @@ export function ShowOnScreen({ c, onClose }: { c: CardContent; onClose: () => vo
 
 export function SetupTab({ event }: { event: FaceEventDto }) {
   const { save, regenerate, remove } = useFaceActions(event.projectId)
-  const people = useFacePeople()
   const confirm = useConfirm()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -177,9 +176,6 @@ export function SetupTab({ event }: { event: FaceEventDto }) {
         <Card title="Matching, privacy and message">
           <div className="stack-sm">
             <div className="fr-row">
-              {!people && <FieldShell label="Match strictness" htmlFor="fr-threshold" error={errors.threshold} hint={`${FACE_THRESHOLD_MIN}–${FACE_THRESHOLD_MAX}. Higher = fewer wrong matches, may miss some.`}>
-                <input id="fr-threshold" type="number" min={FACE_THRESHOLD_MIN} max={FACE_THRESHOLD_MAX} value={form.threshold} onChange={(e) => set('threshold', Number(e.target.value))} />
-              </FieldShell>}
               <FieldShell label="Delete guest data after" htmlFor="fr-retention" error={errors.retentionDays} hint="Days after the event. Wedding photos are never deleted.">
                 <select id="fr-retention" value={form.retentionDays} onChange={(e) => set('retentionDays', Number(e.target.value))}>
                   {FACE_RETENTION_DAYS.map((d) => (

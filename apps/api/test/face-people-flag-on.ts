@@ -1,5 +1,2 @@
-// Imported first by the People page test: Face Recognition and its People page on before config loads.
-// FACE_PROVIDER stays the default (Amazon) with no keys: nothing may call it.
+// Imported first by the People page tests: Face Recognition on before config loads.
 import './face-flag-on'
-
-process.env.FACE_PEOPLE_ENABLED = 'true'

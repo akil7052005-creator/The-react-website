@@ -31,10 +31,10 @@ import { fileUrls } from '../core/files.service'
 import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
-import { assertFaceAllowed, facePeopleOn } from './face-access'
+import { assertFaceAllowed } from './face-access'
 import { FaceService } from './face.service'
 
-// Face Recognition's People page (FACE_PEOPLE_ENABLED). The studio's browser finds the faces in each
+// Face Recognition's People page. The studio's browser finds the faces in each
 // photo; here they are compared with the guests who registered through the QR. A match is kept as the
 // guest's photo ("sure", or "doubtful" until the studio says). Faces of anyone else are dropped at once:
 // nothing about them is stored.
@@ -71,9 +71,8 @@ export class FacePeopleService {
     private readonly faces: FaceService,
   ) {}
 
-  /** The studio's own event; 404 unless the People page is switched on. */
+  /** The studio's own event; 404 when Face Recognition is off (checked in assertFaceAllowed). */
   private async event(studioId: string, projectId: string) {
-    if (!facePeopleOn()) throw notFound('Page')
     await assertFaceAllowed(this.prisma, studioId)
     const e = await this.prisma.faceEvent.findFirst({ where: { projectId, studioId, purgedAt: null, project: { deletedAt: null } }, include: { project: { include: { event: true } } } })
     if (!e) throw notFound('Face Recognition event')

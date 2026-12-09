@@ -2,9 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { gradientPng } from '../../apps/api/src/common/png'
 import { login, uniqueTag } from './helpers'
 
-// Face Recognition end to end, on the stand-in provider (FACE_RECOGNITION_ENABLED=true FACE_PROVIDER=mock,
-// demo studio on VIP). Skipped in a normal run (flag off). The stand-in matches every scanned photo,
-// so this checks the screens and the flow, not the AI.
+// Face Recognition end to end (FACE_RECOGNITION_ENABLED=true, demo studio on VIP). Skipped in a normal run
+// (flag off). Faces are read in the browser, so the guest's photo is sent straight to the server here and the
+// studio's face reading is given as numbers: this checks the screens and the flow (set up, register, review,
+// send, gallery), not the face model. update25 reads real faces.
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Desktop run only'))
@@ -66,7 +67,14 @@ test('studio: the sidebar item, enable for an event, set up the QR', async ({ pa
   expect(code).toMatch(/^[A-Za-z0-9_-]{22,}$/)
 })
 
-test('guest: registers on the phone with a selfie', async ({ browser }) => {
+/** A "face" as 128 numbers, as the studio's browser sends it. */
+const numbers = (spot: number) => {
+  const out = Buffer.alloc(128 * 4)
+  out.writeFloatLE(0.6, spot * 4)
+  return out.toString('base64')
+}
+
+test('guest: fills the phone form, then registers with a selfie', async ({ browser }) => {
   test.skip(!code, 'Studio step skipped')
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
   await phone.goto(`/f/${code}`)
@@ -78,17 +86,16 @@ test('guest: registers on the phone with a selfie', async ({ browser }) => {
   await phone.getByLabel('WhatsApp number').fill('98400 77777')
   await phone.getByText('Groom').click()
   await phone.getByRole('button', { name: 'Next' }).click()
-  await phone.locator('input[type=file]').last().setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: await selfie(phone) })
-  await phone.getByRole('button', { name: 'Use this selfie' }).click()
-  const register = phone.getByRole('button', { name: 'Register' })
-  await expect(register).toBeDisabled()
-  await phone.getByText(/I agree that my selfie and phone number/).click()
-  await register.click()
-  await expect(phone.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
-  await expect(phone.getByRole('button', { name: 'Delete my data' })).toBeVisible()
+  // The selfie step opens. (The phone checks the photo for a clear face with the face model: update25 does that.)
+  await expect(phone.getByText('Remove glasses, mask or cap.')).toBeVisible()
+  const r = await phone.request.post(`/api/v1/public/face/${code}/register`, {
+    multipart: { name: 'Kavin', phone: '98400 77777', side: 'GROOM', consent: 'true', deviceId: 'device-e2e-kavin-aaaaaaaa', selfie: { name: 'me.jpg', mimeType: 'image/jpeg', buffer: await selfie(phone) } },
+  })
+  expect(r.status()).toBe(201)
+  await phone.close()
 })
 
-test('studio: scan, review, send; the guest opens only their gallery', async ({ page, context }) => {
+test('studio: find, review, send; the guest opens only their gallery', async ({ page, context }) => {
   test.skip(!code, 'Studio step skipped')
   test.setTimeout(180_000)
   await login(page)
@@ -97,9 +104,18 @@ test('studio: scan, review, send; the guest opens only their gallery', async ({ 
   await expect(row).toContainText('+91 9840077777')
   await expect(row).toContainText('Groom')
 
-  await page.getByRole('tab', { name: /Scan photos/ }).click()
-  await page.getByRole('button', { name: /Scan now/ }).click()
-  await expect(page.getByText(/Last scan finished/)).toBeVisible({ timeout: 60_000 })
+  await expect(row).toContainText('Waiting')
+
+  // What the People tab does in the studio's browser: read the guest's photo and each wedding photo. The
+  // same face in all three photos means Kavin is in all three.
+  const fr = `/api/v1/face-recognition/${project.id}`
+  const [guest0] = await (await page.request.get(`${fr}/guests`)).json()
+  expect((await page.request.post(`${fr}/people/selfie`, { data: { guestId: guest0.id, descriptor: numbers(3) } })).ok()).toBe(true)
+  const { pending } = await (await page.request.get(`${fr}/people`)).json()
+  expect(pending).toHaveLength(3)
+  for (const photo of pending) {
+    expect((await page.request.post(`${fr}/people/photo`, { data: { photoId: photo.photoId, aspect: 1.33, faces: [{ box: [0.3, 0.2, 0.3, 0.4], descriptor: numbers(3) }] } })).ok()).toBe(true)
+  }
 
   await page.goto(`/face-recognition/${project.id}?tab=guests`)
   await expect(row).toContainText('Matched')
