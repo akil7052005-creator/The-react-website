@@ -136,6 +136,19 @@ describe('Face Recognition: learning from a guest’s found photos', () => {
     expect(await detail('Uma')).toEqual([[2, false]])
   })
 
+  it('a photo with no faces is recorded as read and leaves every found photo as it was', async () => {
+    const before = await prisma.faceMatch.findMany({ orderBy: { id: 'asc' } })
+    expect(before.length).toBeGreaterThan(0)
+    // Nothing to compare: nobody is found in it, and the guests' earlier photos stay as they were.
+    expect((await add(5, []).expect(200)).body).toEqual({ ok: true, taken: [], learned: 0, added: 0 })
+    const row = await prisma.facePeoplePhoto.findFirstOrThrow({ where: { photoId: photos[5] } })
+    expect(row.faceCount).toBe(0)
+    expect(row.seen.length).toBeGreaterThan(0) // read for every guest registered so far
+    expect(await prisma.faceMatch.findMany({ orderBy: { id: 'asc' } })).toEqual(before)
+    // The same photo can still be read later with a face in it.
+    expect((await add(5, [face(61, 1.5)]).expect(200)).body).toMatchObject({ ok: true })
+  })
+
   it('a guest’s faces are only used for that guest, and go with the guest', async () => {
     // Ravi's found faces do not pull in a face that is only like Sara's.
     expect((await add(5, [face(61, 1.5)]).expect(200)).body).toMatchObject({ taken: [], added: 0 })
