@@ -7,7 +7,6 @@
 import { lookFromRegions, lookRegions, type LookRect } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
-import { levelFace, toLength, type Point } from './level'
 import { brightnessAndSharpness } from './selfie'
 
 const BASE = '/vendor/face-api'
@@ -33,13 +32,14 @@ export interface Box {
 }
 export interface Detection {
   detection: { score: number; box: Box }
-  landmarks: { positions: Point[] }
+  landmarks: { positions: { x: number; y: number }[] }
+  descriptor: Float32Array
 }
 type Net = { loadFromUri(uri: string): Promise<void> }
 export interface FaceApi {
-  nets: Record<'ssdMobilenetv1' | 'faceLandmark68Net', Net> & { faceRecognitionNet: Net & { computeFaceDescriptor(face: HTMLCanvasElement): Promise<Float32Array> } }
+  nets: Record<'ssdMobilenetv1' | 'faceLandmark68Net' | 'faceRecognitionNet', Net>
   SsdMobilenetv1Options: new (o: { minConfidence: number; maxResults: number }) => object
-  detectAllFaces(source: HTMLCanvasElement, options: object): { withFaceLandmarks(): PromiseLike<Detection[]> }
+  detectAllFaces(source: HTMLCanvasElement, options: object): { withFaceLandmarks(): PromiseLike<Omit<Detection, 'descriptor'>[]> & { withFaceDescriptors(): Promise<Detection[]> } }
 }
 
 let library: Promise<FaceApi> | null = null
@@ -138,21 +138,17 @@ function encode(d: Float32Array) {
   return btoa(String.fromCharCode(...new Uint8Array(view.buffer)))
 }
 
-/** The 128 numbers of one found face: its square cut with the head upright, then stretched to one length. */
-async function describe(faceapi: FaceApi, canvas: HTMLCanvasElement, points: Point[]) {
-  const { angle, pivot, x, y, side } = levelFace(points)
-  const face = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.min(side, canvas.width - x)), height: Math.max(1, Math.min(side, canvas.height - y)) })
-  const ctx = face.getContext('2d')!
-  ctx.translate(pivot.x - x, pivot.y - y)
-  ctx.rotate(-angle)
-  ctx.translate(-pivot.x, -pivot.y)
-  ctx.drawImage(canvas, 0, 0)
-  return toLength(await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(face))
-}
-
 async function detect(source: Blob, maxEdge: number, maxFaces: number) {
   const [faceapi, canvas] = await Promise.all([loadFaceEngine(), toCanvas(source, maxEdge)])
-  const found = await faceapi.detectAllFaces(canvas, finderOptions(faceapi, maxFaces)).withFaceLandmarks()
+  const found = await faceapi.detectAllFaces(canvas, finderOptions(faceapi, maxFaces)).withFaceLandmarks().withFaceDescriptors()
+  return { canvas, found }
+}
+
+export async function readFaces(source: Blob, maxFaces = 100) {
+  // Some graphics cards can't take a large picture: read it smaller instead.
+  const { canvas, found } = await detect(source, MAX_EDGE, maxFaces).catch(() => detect(source, SAFE_EDGE, maxFaces))
+  const { width, height } = canvas
+  const clamp = (n: number) => Math.min(2, Math.max(-1, n))
   // The surest first; a box whose centre is inside a surer one is the same face found twice.
   const kept: Detection[] = []
   for (const f of [...found].sort((a, b) => b.detection.score - a.detection.score)) {
@@ -160,26 +156,17 @@ async function detect(source: Blob, maxEdge: number, maxFaces: number) {
     const twice = kept.some(({ detection: { box: k } }) => x + w / 2 >= k.x && x + w / 2 <= k.x + k.width && y + h / 2 >= k.y && y + h / 2 <= k.y + k.height)
     if (!twice) kept.push(f)
   }
-  // Faces too small to tell apart are not read at all.
-  const readable = kept.filter((f) => Math.min(f.detection.box.width, f.detection.box.height) >= MIN_FACE_PX)
-  const faces = await Promise.all(readable.map(async (f) => ({ ...f, descriptor: await describe(faceapi, canvas, f.landmarks.positions) })))
-  return { canvas, faces }
-}
-
-export async function readFaces(source: Blob, maxFaces = 100) {
-  // Some graphics cards can't take a large picture: read it smaller instead.
-  const { canvas, faces } = await detect(source, MAX_EDGE, maxFaces).catch(() => detect(source, SAFE_EDGE, maxFaces))
-  const { width, height } = canvas
-  const clamp = (n: number) => Math.min(2, Math.max(-1, n))
   return {
     aspect: width / height,
-    faces: faces.map(({ detection: { box }, descriptor }) => ({
-      box: [clamp(box.x / width), clamp(box.y / height), clamp(box.width / width), clamp(box.height / height)] as [number, number, number, number],
-      size: box.width * box.height,
-      low: Math.min(box.width, box.height) < LOW_FACE_PX || faceQuality(canvas, box).sharpness < LOW_SHARPNESS,
-      descriptor: encode(descriptor),
-      look: faceLook(canvas, box),
-    })),
+    faces: kept
+      .filter((f) => Math.min(f.detection.box.width, f.detection.box.height) >= MIN_FACE_PX)
+      .map(({ detection: { box }, descriptor }) => ({
+        box: [clamp(box.x / width), clamp(box.y / height), clamp(box.width / width), clamp(box.height / height)] as [number, number, number, number],
+        size: box.width * box.height,
+        low: Math.min(box.width, box.height) < LOW_FACE_PX || faceQuality(canvas, box).sharpness < LOW_SHARPNESS,
+        descriptor: encode(descriptor),
+        look: faceLook(canvas, box),
+      })),
   }
 }
 
