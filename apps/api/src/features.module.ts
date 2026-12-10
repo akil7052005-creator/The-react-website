@@ -29,6 +29,8 @@ import { FacePublicService } from './face-recognition/face-public.service'
 import { FaceService } from './face-recognition/face.service'
 import { AdminAppReviewsController, ClientReviewController, PublicReviewsController, StudioReviewsController } from './reviews/reviews.controller'
 import { ReviewsService } from './reviews/reviews.service'
+import { ReportsController } from './reports/reports.controller'
+import { ReportsService } from './reports/reports.service'
 import { AdminDefaultTemplatesController, StudioDefaultTemplatesController } from './default-templates/default-templates.controller'
 import { DefaultTemplatesJobsService } from './default-templates/default-templates-jobs.service'
 import { DefaultTemplatesService } from './default-templates/default-templates.service'
@@ -84,6 +86,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     InvoicesController,
     BookingInvoicesController,
     ExpensesController,
+    ReportsController,
     ReminderTemplatesController,
     BookingsController,
     StaffController,
@@ -139,6 +142,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     InvoicesService,
     BookingInvoicesService,
     ExpensesService,
+    ReportsService,
     ReminderContextService,
     ReminderSenderService,
     RemindersService,

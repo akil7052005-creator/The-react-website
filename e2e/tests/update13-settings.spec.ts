@@ -19,7 +19,7 @@ test('sidebar order: Booking & Quotation, Reminders and Team members; Settings b
   expect(await sidebar.locator('.nav-label').allInnerTexts()).toEqual(['SERVICES', 'BUSINESS', 'PLANS & WALLET', 'ACCOUNT'].map((s) => expect.stringMatching(new RegExp(`^${s}$`, 'i'))))
   const items = (label: string) => sidebar.locator('.nav-section').filter({ has: page.locator('.nav-label', { hasText: new RegExp(`^${label}$`, 'i') }) }).locator('.nav-link:visible > span:first-of-type')
   expect(await items('Services').allInnerTexts()).toEqual(['Dashboard', 'Photo Selection'])
-  expect(await items('Business').allInnerTexts()).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'My Website'])
+  expect(await items('Business').allInnerTexts()).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website'])
   expect(await items('Plans & Wallet').allInnerTexts()).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
   expect(await items('Account').allInnerTexts()).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings'])
   await expect(sidebar.locator('.nav-badge', { hasText: 'New' })).toBeVisible()

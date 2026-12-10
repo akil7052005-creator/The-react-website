@@ -9,6 +9,7 @@ import './additions.css'
 import './styles/client-pages.css'
 import './styles/billing.css'
 import './styles/expenses.css'
+import './styles/reports.css'
 import './styles/reminders.css'
 import './styles/settings.css'
 import './styles/face.css'
@@ -79,6 +80,7 @@ const Quotations = page(() => import('./pages/Quotations'))
 const QuotationPublic = page(() => import('./pages/public/QuotationPublic'))
 const QuotationResponsePrint = page(() => import('./pages/QuotationResponsePrint'))
 const ExpenseCustomer = page(() => import('./pages/ExpenseCustomer'))
+const Reports = page(() => import('./pages/Reports'))
 const MyWebsite = page(() => import('./pages/MyWebsite'))
 const GalleryBanner = page(() => import('./pages/GalleryBanner'))
 const MyProfile = page(() => import('./pages/MyProfile'))
@@ -158,6 +160,7 @@ const studioRoutes: RouteObject[] = [
   { path: 'billing', element: <Billing /> },
   { path: 'expenses', element: <Expenses /> },
   { path: 'expenses/customer/:customerId', element: <ExpenseCustomer /> },
+  { path: 'reports', element: <Reports /> },
   // Booking & Quotation: the Quotations page and the bookings list under one set of tabs.
   {
     path: 'booking-quotation',

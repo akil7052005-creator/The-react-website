@@ -48,6 +48,8 @@ const allSections: { label: string; items: NavItem[] }[] = [
       { to: '/reminders', label: NAV_LABELS.reminders, icon: 'bell', featureKey: 'reminders' },
       // What "Staff reminders" was: the studio's staff and their duty reminders.
       { to: TEAM_MEMBERS, label: NAV_LABELS.teamMembers, icon: 'people', featureKey: 'staffReminders' },
+      // Money in, money out and profit for a period (read only).
+      { to: '/reports', label: 'Reports', icon: 'bar-chart-line', featureKey: 'reports' },
       { to: '/reviews', label: 'Reviews', icon: 'star', featureKey: 'reviews', serverFlag: 'reviews' },
       { to: '/my-website', label: 'My Website', icon: 'globe2', featureKey: 'myWebsite' },
     ],

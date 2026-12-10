@@ -109,9 +109,11 @@ export class InvoicesService {
     return paginate(rows.map((r) => ({ ...this.toDto(r), replacedBy: replaced.get(r.id) ?? null })), total, q)
   }
 
-  async summary(studioId: string): Promise<InvoiceSummaryDto> {
+  /** `issued`: only invoices issued in these dates (the Reports page). Billing gives none and counts all. */
+  async summary(studioId: string, issued?: { from?: string; to?: string }): Promise<InvoiceSummaryDto> {
+    const issueDate = issued?.from || issued?.to ? { ...(issued.from ? { gte: toDate(issued.from) } : {}), ...(issued.to ? { lte: toDate(issued.to) } : {}) } : undefined
     const [all, replaced] = await Promise.all([
-      this.prisma.invoice.findMany({ where: { studioId, deletedAt: null }, select: { id: true, status: true, dueDate: true, total: true, amountPaid: true } }),
+      this.prisma.invoice.findMany({ where: { studioId, deletedAt: null, issueDate }, select: { id: true, status: true, dueDate: true, total: true, amountPaid: true } }),
       replacedInvoices(this.prisma, studioId),
     ])
     // An older version of a booking's invoice is the same sale as the newer one: counted once.

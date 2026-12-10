@@ -140,6 +140,18 @@ export const featureInfo = {
     ],
     tip: 'Add costs on the day so the grand total for each customer stays accurate.'
   },
+  reports: {
+    title: 'Reports',
+    badge: 'Profit at a glance',
+    icon: 'bar-chart-line',
+    summary: 'Money collected, money still to come, expenses and profit for a month, a year or any dates.',
+    highlights: [
+      'The same figures as the Billing and Expenses pages, for the period you choose',
+      'Each booking or event with its invoices, expenses and profit',
+      'Download as Excel or PDF'
+    ],
+    tip: 'Record expenses against the event so its profit is right.'
+  },
   bookingQuotation: {
     title: 'Booking & Quotation',
     badge: 'From quote to booking',

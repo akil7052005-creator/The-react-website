@@ -148,6 +148,32 @@ export class ExpensesService {
     return { totalPaise: t.totalPaise, paidPaise: t.paidPaise, pendingPaise: t.pendingPaise, entryCount: groups.reduce((n, g) => n + g._count._all, 0) }
   }
 
+  /** Reports page: the same entries as the summary cards, by category (from their rows). */
+  async byCategory(studioId: string, q: Pick<ExpenseListQuery, 'from' | 'to'>) {
+    const items = await this.prisma.expenseItem.findMany({
+      where: { entry: this.entryWhere(studioId, q) },
+      select: { amountPaise: true, categoryId: true, category: { select: { name: true } }, entry: { select: { status: true } } },
+    })
+    const per = new Map<string, { name: string; parts: { status: ExpenseStatus; totalPaise: number }[] }>()
+    for (const i of items) {
+      const c = per.get(i.categoryId) ?? { name: i.category.name, parts: [] }
+      c.parts.push({ status: i.entry.status, totalPaise: i.amountPaise })
+      per.set(i.categoryId, c)
+    }
+    return [...per.values()]
+      .map((c) => {
+        const t = expenseTotals(c.parts)
+        return { name: c.name, totalPaise: t.totalPaise, paidPaise: t.paidPaise, pendingPaise: t.pendingPaise }
+      })
+      .sort((a, b) => b.totalPaise - a.totalPaise || a.name.localeCompare(b.name))
+  }
+
+  /** Reports page: the same entries' totals by their date, for the trend chart. */
+  async byDate(studioId: string, q: Pick<ExpenseListQuery, 'from' | 'to'>) {
+    const rows = await this.prisma.expenseEntry.groupBy({ by: ['date'], where: this.entryWhere(studioId, q), _sum: { totalPaise: true } })
+    return rows.map((r) => ({ date: day(r.date), totalPaise: r._sum.totalPaise ?? 0 }))
+  }
+
   /**
    * Customers with at least one entry (in the date range), with their grand total, pending amount,
    * status and latest event. Most recent expense first. All sums come from the database.
