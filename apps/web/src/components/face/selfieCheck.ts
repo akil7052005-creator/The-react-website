@@ -1,10 +1,25 @@
 // Checks a guest's photo on their own phone before it is sent: one clear face, near enough, facing the
 // camera, lit and sharp. 'refuse' = take it again; 'second' = usable, but ask for one more; 'good' = done.
+// People further back are fine: the photo is cut down to the guest's face (cropToFace).
 // Glasses, masks and caps can't be detected: the page asks the guest to remove them.
 
-import { faceQuality, finderOptions, loadFaceFinder, toCanvas, type Box } from './engine'
+import { faceQuality, finderOptions, loadFaceFinder, OTHER_FACE_MAX, toCanvas, type Box } from './engine'
 
 export type PhotoVerdict = 'good' | 'second' | 'refuse'
+export type PhotoProblem = 'no_face' | 'two_faces' | 'far' | 'turned' | 'dark' | 'blurry'
+
+export interface PhotoCheck {
+  verdict: PhotoVerdict
+  /** Why it was refused. */
+  problem?: PhotoProblem
+  /** Others are in the picture, behind the guest: cut it down to this face (shares of the picture). */
+  crop?: Box
+  /** Another face is large enough that the studio couldn't use the picture as it is. */
+  crowded?: true
+}
+
+/** Another face this large compared with the nearest one: it can't be told who the guest is. */
+const TWO_PEOPLE = 0.6
 
 export interface CheckedFace {
   score: number
@@ -16,22 +31,27 @@ export interface CheckedFace {
 /** Give up on the face checker after this long (weak signal): the photo is then accepted on the basic checks. */
 const WAIT_MS = 25_000
 
-export function judgePhoto(faces: CheckedFace[], size: { width: number; height: number }, quality: (box: Box) => { brightness: number; sharpness: number }): PhotoVerdict {
-  const found = faces.filter((f) => f.score >= 0.5).sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)
-  const [face, other] = found
-  if (!face) return 'refuse'
-  if (other && other.box.width * other.box.height > face.box.width * face.box.height * 0.25) return 'refuse'
-  const near = face.box.height / Math.min(size.width, size.height)
+export function judgePhoto(faces: CheckedFace[], size: { width: number; height: number }, quality: (box: Box) => { brightness: number; sharpness: number }): PhotoCheck {
+  const area = (f: CheckedFace) => f.box.width * f.box.height
+  const [face, other] = faces.filter((f) => f.score >= 0.5).sort((a, b) => area(b) - area(a))
+  if (!face) return { verdict: 'refuse', problem: 'no_face' }
+  const share = other ? area(other) / area(face) : 0
+  if (share > TWO_PEOPLE) return { verdict: 'refuse', problem: 'two_faces' }
+  const { x, y, width, height } = face.box
+  // Cut before the others would count as a second person (a little early, to be safe).
+  const crop = share > OTHER_FACE_MAX / 2 ? { x: x / size.width, y: y / size.height, width: width / size.width, height: height / size.height } : undefined
+  const near = height / Math.min(size.width, size.height)
   // Where the nose tip sits between the outer corners of the eyes: the middle when facing the camera.
   const [left, nose, right] = [36, 30, 45].map((i) => face.points[i]?.x ?? 0)
   const turned = right > left ? Math.abs((nose - left) / (right - left) - 0.5) : 0.5
   const { brightness, sharpness } = quality(face.box)
-  if (near < 0.2 || turned > 0.3 || brightness < 50 || sharpness < 6) return 'refuse'
-  if (near < 0.33 || turned > 0.16 || brightness < 80 || sharpness < 12 || face.score < 0.75) return 'second'
-  return 'good'
+  const others = { crop, ...(share > OTHER_FACE_MAX ? { crowded: true as const } : {}) }
+  const problem: PhotoProblem | undefined = near < 0.2 ? 'far' : turned > 0.3 ? 'turned' : brightness < 50 ? 'dark' : sharpness < 6 ? 'blurry' : undefined
+  if (problem) return { verdict: 'refuse', problem, ...others }
+  return { verdict: near < 0.33 || turned > 0.16 || brightness < 80 || sharpness < 12 || face.score < 0.75 ? 'second' : 'good', ...others }
 }
 
-async function judge(photo: Blob): Promise<PhotoVerdict> {
+async function judge(photo: Blob): Promise<PhotoCheck> {
   const [faceapi, canvas] = await Promise.all([loadFaceFinder(), toCanvas(photo, 960)])
   const found = await faceapi.detectAllFaces(canvas, finderOptions(faceapi, 10)).withFaceLandmarks()
   return judgePhoto(
@@ -41,8 +61,8 @@ async function judge(photo: Blob): Promise<PhotoVerdict> {
   )
 }
 
-/** The verdict, or null when this phone couldn't run the check. */
-export function checkPhoto(photo: Blob, waitMs = WAIT_MS): Promise<PhotoVerdict | null> {
+/** The result, or null when this phone couldn't run the check. */
+export function checkPhoto(photo: Blob, waitMs = WAIT_MS): Promise<PhotoCheck | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), waitMs)
     judge(photo).then(

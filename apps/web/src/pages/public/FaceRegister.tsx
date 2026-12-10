@@ -2,8 +2,8 @@ import { FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, type F
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { loadFaceFinder } from '../../components/face/engine'
-import { prepareSelfie, SelfieError } from '../../components/face/selfie'
-import { checkPhoto } from '../../components/face/selfieCheck'
+import { cropToFace, prepareSelfie, SelfieError } from '../../components/face/selfie'
+import { checkPhoto, type PhotoProblem } from '../../components/face/selfieCheck'
 import { Spinner } from '../../components/ui'
 import { api, isApiError, request } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
@@ -16,8 +16,22 @@ import NotFound from '../NotFound'
 type Step = 'welcome' | 'details' | 'selfie' | 'consent' | 'done'
 type Shot = { blob: Blob; url: string }
 
+/** What was wrong, said first, so the next try is different from the last. */
+const PROBLEM_TEXT: Record<PhotoProblem, string> = {
+  no_face: 'We couldn’t see your face clearly.',
+  two_faces: 'Someone else is in the photo. Take it with only your face.',
+  far: 'Your face is too small. Hold the phone closer.',
+  turned: 'Look straight at the camera.',
+  dark: 'It’s too dark. Face a window or a light.',
+  blurry: 'The photo is blurry. Wipe the camera and hold still.',
+}
+/** After this many refusals the guest may send the photo as it is: nobody is left unable to register. */
+const REFUSALS_BEFORE_ANYWAY = 2
+
+type Note = { problem: PhotoProblem; second: boolean; anyway?: () => Promise<Blob> }
+
 /** Shown when a photo isn't clear enough; closing it goes back to taking the photo. */
-function RetakeNote({ onClose }: { onClose: () => void }) {
+function RetakeNote({ note, onClose, onAnyway }: { note: Note; onClose: () => void; onAnyway?: () => void }) {
   return (
     <div className="fg-note-back">
       <div className="fg-note" role="alertdialog" aria-modal="true" aria-labelledby="fg-note-title">
@@ -25,12 +39,19 @@ function RetakeNote({ onClose }: { onClose: () => void }) {
           <i className="bi bi-x-lg" aria-hidden="true" />
         </button>
         <h2 id="fg-note-title">Your photo isn’t clear. Please try again.</h2>
+        <p className="fg-note-why">{PROBLEM_TEXT[note.problem]}</p>
         <ul>
           <li>Face the camera in good light</li>
           <li>Remove glasses, mask or cap</li>
           <li>Only your face in the photo</li>
           <li>Hold the phone steady</li>
         </ul>
+        {note.second && <p>You can also continue with your first photo.</p>}
+        {onAnyway && (
+          <button type="button" className="btn btn-ghost fg-big" onClick={onAnyway}>
+            Use this photo anyway
+          </button>
+        )}
       </div>
     </div>
   )
@@ -138,7 +159,8 @@ export default function FaceRegister() {
   // The People page: when the first photo is usable but not good enough, one more is asked for.
   const [needSecond, setNeedSecond] = useState(false)
   const [second, setSecond] = useState<Shot | null>(null)
-  const [note, setNote] = useState(false)
+  const [note, setNote] = useState<Note | null>(null)
+  const refusals = useRef(0)
   const [selfieError, setSelfieError] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const [camera, setCamera] = useState(false)
@@ -199,26 +221,56 @@ export default function FaceRegister() {
     setSelfieError('The camera couldn’t open here. Tap “Take a selfie” again to use your phone’s camera, or choose a photo.')
   }, [])
 
+  const shot = (blob: Blob): Shot => ({ blob, url: URL.createObjectURL(blob) })
+
+  function refused(problem: PhotoProblem, anyway?: () => Promise<Blob>) {
+    refusals.current += 1
+    // The second photo only helps: if it won't pass, the first is enough.
+    if (takingSecond) setNeedSecond(false)
+    setNote({ problem, second: takingSecond, anyway: takingSecond || problem === 'two_faces' || refusals.current < REFUSALS_BEFORE_ANYWAY ? undefined : anyway })
+  }
+
   async function takeFile(file: Blob | undefined) {
     if (!file) return
     setCamera(false)
     setSelfieError(null)
     setPreparing(true)
     try {
-      const blob = await prepareSelfie(file)
-      const shot = () => ({ blob, url: URL.createObjectURL(blob) })
-      if (!photoCheck) return setSelfie(shot())
-      const verdict = await checkPhoto(blob)
-      if (verdict === 'refuse') return setNote(true)
-      if (takingSecond) return setSecond(shot())
-      setSelfie(shot())
+      let blob = await prepareSelfie(file)
+      if (!photoCheck) return setSelfie(shot(blob))
+      let check = await checkPhoto(blob)
+      if (check?.crop) {
+        blob = await cropToFace(blob, check.crop)
+        check = await checkPhoto(blob)
+        if (check?.crowded) return refused('two_faces')
+      }
+      if (check?.verdict === 'refuse') return refused(check.problem ?? 'no_face', () => Promise.resolve(blob))
+      refusals.current = 0
+      if (takingSecond) return setSecond(shot(blob))
+      setSelfie(shot(blob))
       setSecond(null)
       // A phone that couldn't run the check keeps one photo; the studio sees it either way.
-      setNeedSecond(verdict === 'second')
+      setNeedSecond(check?.verdict === 'second')
     } catch (e) {
       if (!takingSecond) setSelfie(null)
-      if (photoCheck && e instanceof SelfieError) setNote(true)
+      if (photoCheck && e instanceof SelfieError && e.problem) refused(e.problem, () => prepareSelfie(file, { anyway: true }))
       else setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  async function sendAnyway(make: () => Promise<Blob>) {
+    setNote(null)
+    setPreparing(true)
+    try {
+      const blob = await make()
+      refusals.current = 0
+      setSelfie(shot(blob))
+      setSecond(null)
+      setNeedSecond(false)
+    } catch (e) {
+      setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
     } finally {
       setPreparing(false)
     }
@@ -255,8 +307,8 @@ export default function FaceRegister() {
     } catch (err) {
       if (isApiError(err) && err.fields?.selfie) {
         startAgain()
-        if (photoCheck) setNote(true)
-        else setSelfieError(err.fields.selfie)
+        // The server only refuses what isn't a picture or is too large: its own words say which.
+        setSelfieError(err.fields.selfie)
         setStep('selfie')
       } else setSubmitError(isApiError(err) ? err.message : 'Couldn’t register. Check your connection and try again.')
     } finally {
@@ -480,7 +532,7 @@ export default function FaceRegister() {
         )}
       </div>
       {camera && <FrontCamera onShot={(b) => void takeFile(b)} onClose={() => setCamera(false)} onUnavailable={onCameraUnavailable} />}
-      {note && <RetakeNote onClose={() => setNote(false)} />}
+      {note && <RetakeNote note={note} onClose={() => setNote(null)} onAnyway={note.anyway && (() => void sendAnyway(note.anyway!))} />}
     </main>
   )
 }

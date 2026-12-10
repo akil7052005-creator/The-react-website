@@ -149,12 +149,27 @@ test('guest: a photo that isn’t clear brings up the note with an ✕, then tak
   await expect(note).toContainText('Your photo isn’t clear. Please try again.', { timeout: 90_000 })
   for (const line of ['Face the camera in good light', 'Remove glasses, mask or cap', 'Only your face in the photo', 'Hold the phone steady']) await expect(note).toContainText(line)
   await shot(guest, 'note')
+  await expect(note.getByRole('button', { name: 'Use this photo anyway' })).toHaveCount(0)
   await note.getByRole('button', { name: 'Close' }).click()
   await expect(note).toHaveCount(0)
   await expect(guest.getByRole('button', { name: 'Take a selfie' })).toBeVisible()
   await expect(guest.getByRole('button', { name: /^Use / })).toHaveCount(0)
 
+  // Refused a second time: the guest is not left stuck, the photo can be sent as it is.
+  await give(Buffer.from(plain[0].buffer), 'plain.png')
+  await note.getByRole('button', { name: 'Use this photo anyway' }).click({ timeout: 90_000 })
+  await guest.getByRole('button', { name: 'Use this selfie' }).click()
+  await guest.getByRole('checkbox').check()
+  await guest.getByRole('button', { name: 'Register' }).click()
+  await expect(guest.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
+  expect(await guestsOf(page, p.id)).toMatchObject([{ number: 1, name: 'Ravi' }])
+
   if (SAMPLES) {
+    await guest.reload()
+    await guest.getByRole('button', { name: 'Get started' }).click()
+    await guest.getByLabel('Your name').fill('Ravi')
+    await guest.getByLabel('WhatsApp number').fill('98400 33333')
+    await guest.getByRole('button', { name: 'Next' }).click()
     await give(readFileSync(join(SAMPLES, 'selfie.jpg')))
     const use = guest.getByRole('button', { name: /^Use / })
     const more = guest.getByText('one more photo')

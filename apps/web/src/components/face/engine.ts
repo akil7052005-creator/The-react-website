@@ -21,6 +21,8 @@ const LOW_FACE_PX = 70
 const LOW_SHARPNESS = 8
 /** How sure the finder must be that it is a face (0.5 missed real faces in group photos). */
 const MIN_CONFIDENCE = 0.4
+/** A guest photo is unclear when a second face covers more than this share of the largest face's area. */
+export const OTHER_FACE_MAX = 0.4
 
 export interface Box {
   x: number
@@ -172,6 +174,6 @@ export async function readFaces(source: Blob, maxFaces = 100) {
 export async function readSelfie(path: string) {
   const { faces } = await readFaces(await fetchPicture(path), 10)
   const [first, second] = [...faces].sort((a, b) => b.size - a.size)
-  if (!first || (second && second.size > first.size * 0.4)) return null
+  if (!first || (second && second.size > first.size * OTHER_FACE_MAX)) return null
   return first.descriptor
 }

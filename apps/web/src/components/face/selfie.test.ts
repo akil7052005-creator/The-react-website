@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BLURRY_BELOW, brightnessAndSharpness, DARK_BELOW } from './selfie'
+import { BLURRY_BELOW, brightnessAndSharpness, DARK_BELOW, liftTable } from './selfie'
 
 const W = 40
 const H = 40
@@ -14,5 +14,13 @@ describe('selfie check on the phone', () => {
     const detailed = brightnessAndSharpness(image((x, y) => ((x + y) % 2 ? 220 : 40)), W, H)
     expect(detailed.sharpness).toBeGreaterThan(BLURRY_BELOW)
     expect(detailed.brightness).toBeGreaterThan(DARK_BELOW)
+  })
+  it('a dim photo is brightened; a well-lit one is left as it is', () => {
+    expect(liftTable(140)).toBeNull()
+    const lift = liftTable(45)!
+    expect(lift[45]).toBeGreaterThan(100)
+    expect([lift[0], lift[255]]).toEqual([0, 255])
+    // Very dim: lifted, but not without limit.
+    expect(liftTable(5)![5]).toBeLessThan(60)
   })
 })
