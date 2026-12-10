@@ -70,7 +70,8 @@ test('studio: only registered guests, numbered, with a "please check" circle for
 
   await page.goto(`/face-recognition/${p.id}?tab=people`)
   const grid = page.getByTestId('face-people')
-  await expect(grid.getByRole('button')).toHaveText([/^1 · Kavin.*isn’t clear/, /^2 · Meena1 photo/, /^2 · Meena – please check1 photo/])
+  // Kavin's picture is read in this browser (the face model loads first), so allow it time.
+  await expect(grid.getByRole('button')).toHaveText([/^1 · Kavin.*isn’t clear/, /^2 · Meena1 photo/, /^2 · Meena – please check1 photo/], { timeout: 60_000 })
   await expect(page.getByRole('button', { name: 'Person 1' })).toHaveCount(0)
   // A guest's own circle always shows the photo they registered with, even once photos of them are found.
   const selfie = new RegExp(`/guests/${meena.guestId}/selfie`)
@@ -272,12 +273,13 @@ test('studio: guests are found in the originals while a folder uploads', async (
   await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 90_000 })
   await page.getByLabel(/Read from the original photos/).check()
   await expect(page.getByRole('button', { name: 'Find guests' })).toBeEnabled({ timeout: 90_000 })
-  // Find guests is step 1; when it finishes, step 2 (Look again, every photo read once more) starts by itself.
-  const secondStep = page.waitForRequest((r) => /\/people\?all=1/.test(r.url()), { timeout: 300_000 })
+  // Find guests reads each new photo once, then looks again with the faces it kept: no photo is opened twice.
+  const askedForAll: string[] = []
+  page.on('request', (r) => void (/\/people\?all=1/.test(r.url()) && askedForAll.push(r.url())))
   await page.getByRole('button', { name: 'Find guests' }).click()
-  await secondStep
   await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read', { timeout: 300_000 })
   await expect(page.getByText(/more found for your guests|No more photos found/)).toBeVisible({ timeout: 400_000 })
+  expect(askedForAll).toEqual([])
   const after = await guestsOf(page, p.id)
   expect(after.map((g) => g.number)).toEqual([1, 2, 3])
   expect(after[2]).toMatchObject({ name: 'Elena' })

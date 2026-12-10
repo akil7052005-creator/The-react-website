@@ -9,6 +9,8 @@ const SIDE = 112
 export const AURA_SURE = 0.359
 /** Against a face already found in the event's photos rather than the guest's own photo, a little more is asked. */
 export const AURA_SURE_FOUND = 0.4
+/** A sure photo stays sure from this similarity to the guest's own photo (stops 9 in 10 strangers, public test faces). */
+export const AURA_KEEP = 0.3
 
 type Point = { x: number; y: number }
 

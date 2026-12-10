@@ -21,6 +21,8 @@ export const FACE_MORE_PENALTY = 0.04
 /** At most this many of a guest's found faces are compared with (spread from the most to the least like their registration photo). */
 export const FACE_MORE_MAX = 16
 export const FACE_PEOPLE_MAX_FACES = 100
+/** A sure photo whose face is further than this from the registration photo gets the second model's look too. */
+export const FACE_CHECK_DISTANCE = 0.42
 
 export function faceDistance(a: ArrayLike<number>, b: ArrayLike<number>) {
   let sum = 0
@@ -114,6 +116,10 @@ export type FacePeopleSelfie = z.output<typeof facePeopleSelfieSchema>
 export const faceConfirmSchema = z.object({ photoIds: z.array(z.string().uuid()).min(1).max(500) })
 export type FaceConfirm = z.output<typeof faceConfirmSchema>
 
+/** The second model's verdict: photos it agrees are the guest's, and sure ones it does not (they wait for the studio). */
+export const faceSecondCheckSchema = z.object({ photoIds: z.array(z.string().uuid()).max(500), doubtIds: z.array(z.string().uuid()).max(500).optional() })
+export type FaceSecondCheck = z.output<typeof faceSecondCheckSchema>
+
 /** Folders of an upload that should be searched for guests too. */
 export const facePeopleFoldersSchema = z.object({ folderIds: z.array(z.string().uuid()).min(1).max(200) })
 export type FacePeopleFolders = z.output<typeof facePeopleFoldersSchema>
@@ -187,7 +193,8 @@ export interface FaceGuestPhotosDto {
    * `again`: found by Look again.
    */
   /** `box`: where the face is, as [x, y, width, height, aspect] shares of the photo. */
-  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean; basis: FaceMatchBasis; again: boolean; box: number[] }[]
+  /** `check`: sure, but not so closely that the second model need not look at it. */
+  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean; basis: FaceMatchBasis; again: boolean; box: number[]; check?: boolean }[]
 }
 
 /** Each guest's sure photos, to copy their originals into a folder per guest. */

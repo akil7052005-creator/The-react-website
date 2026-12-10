@@ -147,6 +147,32 @@ describe('Face Recognition: People page', () => {
     await A.agent.delete(fr(`/guests/${ids.Uma}`)).expect(204)
   })
 
+  it('a sure photo the second check does not agree with waits for the studio, however often it is read', async () => {
+    await register('Vani', '98400 88888')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Vani, descriptor: face(60) }).expect(200)
+    const shown = async () => (await A.agent.get(fr(`/people/${ids.Vani}`)).expect(200)).body.photos.map((p: { photoId: string; doubtful: boolean; check?: boolean }) => [photos.indexOf(p.photoId), p.doubtful, Boolean(p.check)])
+    await add(2, [face(60, 0.45)]).expect(200) // sure, but not closely
+    await add(3, [STRANGER, face(60, 0.2)]).expect(200) // closely (beside Priya, who has the first place)
+    expect(await shown()).toEqual([
+      [2, false, true],
+      [3, false, false],
+    ])
+    expect((await A.agent.post(fr(`/people/${ids.Vani}/second-check`)).send({ photoIds: [], doubtIds: [photos[2]] }).expect(200)).body).toEqual({ ok: true, added: 0, held: 1 })
+    await add(2, [face(60, 0.45)]).expect(200)
+    expect(await shown()).toEqual([
+      [2, true, false],
+      [3, false, false],
+    ])
+    // The second check can't bring it back by itself; the studio's "Yes" does.
+    expect((await A.agent.post(fr(`/people/${ids.Vani}/second-check`)).send({ photoIds: [photos[2]] }).expect(200)).body).toEqual({ ok: true, added: 0 })
+    await A.agent.post(fr(`/people/${ids.Vani}/confirm`)).send({ photoIds: [photos[2]] }).expect(200)
+    expect(await shown()).toEqual([
+      [2, false, false],
+      [3, false, false],
+    ])
+    await A.agent.delete(fr(`/guests/${ids.Vani}`)).expect(204)
+  })
+
   it('a newcomer who is clearly that face takes it out of the earlier guest’s "please check"', async () => {
     await register('Sam', '98400 55555')
     await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Sam, descriptor: face(40) }).expect(200)

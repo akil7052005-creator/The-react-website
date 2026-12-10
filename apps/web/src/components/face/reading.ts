@@ -13,7 +13,9 @@ import { secondCheck } from './secondCheck'
 export const peopleBase = (projectId: string) => `/face-recognition/${projectId}/people`
 
 /** Faces held back for the second look: at most this many, so a huge event can't use up the browser's memory. */
-const MAX_KEPT_FACES = 20_000
+const MAX_KEPT_FACES = 50_000
+/** Photos of the second look sent at the same time: the wait is mostly the internet, not the server. */
+const SENDS_AT_ONCE = 3
 /** The second look is repeated while it keeps learning, up to this many times. */
 const MAX_LOOKS = 3
 
@@ -58,11 +60,18 @@ export async function lookAgain(projectId: string, run: Run, onProgress?: (done:
   for (let look = 0; look < MAX_LOOKS && run.learned !== known && run.left.size; look++) {
     known = run.learned
     const photos = [...run.left.entries()]
-    for (const [i, [photoId, p]] of photos.entries()) {
-      if (stopped?.()) return
-      onProgress?.(i, photos.length)
-      await send(projectId, photoId, p.aspect, p.faces, run).catch(() => undefined)
+    let next = 0
+    let halted = false
+    const sendSome = async () => {
+      while (next < photos.length && !(halted ||= Boolean(stopped?.()))) {
+        const i = next++
+        const [photoId, p] = photos[i]
+        onProgress?.(i, photos.length)
+        await send(projectId, photoId, p.aspect, p.faces, run).catch(() => undefined)
+      }
     }
+    await Promise.all(Array.from({ length: SENDS_AT_ONCE }, sendSome))
+    if (halted) return
   }
   run.left.clear()
   run.kept = 0

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { faceConfirmSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
+import { faceConfirmSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
 import type { Response } from 'express'
 import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
@@ -64,12 +64,12 @@ export class FacePeopleController {
 
   @Post(':guestId/second-check')
   @HttpCode(200)
-  @ApiZodBody(faceConfirmSchema)
+  @ApiZodBody(faceSecondCheckSchema)
   secondCheck(
     @StudioId() studioId: string,
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Param('guestId', ParseUUIDPipe) guestId: string,
-    @Body(zod(faceConfirmSchema)) body: FaceConfirm,
+    @Body(zod(faceSecondCheckSchema)) body: FaceSecondCheck,
   ) {
     return this.people.secondCheck(studioId, projectId, guestId, body)
   }

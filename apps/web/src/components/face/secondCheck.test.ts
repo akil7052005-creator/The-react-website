@@ -35,6 +35,16 @@ describe('the second check', () => {
     expect(post).toHaveBeenCalledExactlyOnceWith('/face-recognition/p1/people/g1/second-check', { photoIds: ['same'] })
   })
 
+  it('looks at sure photos that were not a close match, and holds back a stranger', async () => {
+    get.mockImplementation(async (path: string) =>
+      path.endsWith('/people')
+        ? { guests: [{ guestId: 'g1', photos: 3, doubtful: 0, selfieUnclear: false, selfieUrl: 'selfie' }] }
+        : { photos: [photo('close', false), { ...photo('far', false), check: true }, { ...photo('stranger', false), check: true }] },
+    )
+    await secondCheck('p1')
+    expect(post).toHaveBeenCalledExactlyOnceWith('/face-recognition/p1/people/g1/second-check', { photoIds: ['far'], doubtIds: ['stranger'] })
+  })
+
   it('does nothing when no photo is waiting', async () => {
     get.mockResolvedValue({ guests: [{ guestId: 'g1', doubtful: 0 }] })
     expect(await secondCheck('p1')).toBe(0)

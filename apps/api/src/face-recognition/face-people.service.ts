@@ -6,6 +6,7 @@ import {
   FACE_MORE_AGAIN_MAX,
   FACE_MORE_MAX,
   FACE_SURE_DISTANCE,
+  FACE_CHECK_DISTANCE,
   faceDistance,
   LOOK_BYTES,
   LOOK_FACE_MAX,
@@ -22,6 +23,7 @@ import {
   type FacePeopleScan,
   type FacePeopleScanResult,
   type FacePeopleSelfie,
+  type FaceSecondCheck,
 } from '@weddyzone/shared'
 import archiver from 'archiver'
 import type { Response } from 'express'
@@ -96,7 +98,8 @@ export class FacePeopleService {
             FROM face_matches m
             JOIN face_guests g ON g.id = m.face_guest_id
             WHERE g.face_event_id = ${faceEventId}::uuid
-              AND m.removed = false AND m.doubtful = false AND m.basis = 'face' AND m.descriptor IS NOT NULL
+              AND m.removed = false AND m.doubtful = false AND m.descriptor IS NOT NULL
+              AND (m.basis IN ('face', 'checked') OR (m.basis = 'veto' AND m.confirmed = true))
               AND (m.confirmed = true OR m.distance <= ${FACE_SURE_DISTANCE})
             ORDER BY m.distance ASC
             LIMIT 4000`
@@ -266,6 +269,8 @@ export class FacePeopleService {
         // Matched by the face (a photo first found by what the guest wears is now confirmed by the face).
         const data = { box: found[i].box, descriptor: toBytes(found[i].descriptor), distance: a.own, basis: 'face', ...(found[i].look ? { look: found[i].look } : {}) }
         const old = maybe.get(a.guest)
+        // The second model did not agree with this very face: it waits for the studio, however often it is read.
+        if (old?.basis === 'veto' && sameFace(old.box, found[i].box)) continue
         if (!old) {
           await tx.faceMatch.create({ data: { faceGuestId: a.guest, photoId: b.photoId, source: 'ai', doubtful: a.doubtful, ...(again ? { again: true } : {}), ...data } })
           touched.add(a.guest)
@@ -345,7 +350,9 @@ export class FacePeopleService {
       guest: row.dto,
       photos: row.mine.map((m) => {
         const p = row.photo(m.photoId)
-        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful, basis: m.basis === 'look' ? ('look' as const) : ('face' as const), again: m.again, box: m.box }
+        // What the studio has reviewed, confirmed or sent is its own word: the second model leaves it alone.
+        const check = !m.doubtful && m.basis === 'face' && !m.confirmed && (m.distance ?? 0) > FACE_CHECK_DISTANCE && !['REVIEWED', 'SENT'].includes(row.dto.status)
+        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful, basis: m.basis === 'look' ? ('look' as const) : ('face' as const), again: m.again, box: m.box, ...(check ? { check } : {}) }
       }),
     }
   }
@@ -363,16 +370,24 @@ export class FacePeopleService {
   }
 
   /**
-   * The browser's second, stronger model agreed with these "please check" photos: they become the guest's.
-   * Not marked as confirmed (that is the studio's own word), and only a match made by the face counts.
+   * The browser's second, stronger model has looked. "Please check" photos it agrees with become the guest's;
+   * sure ones it does not agree with wait for the studio. Not marked as confirmed (that is the studio's own
+   * word), only matches made by the face count, and nothing is removed.
    */
-  async secondCheck(studioId: string, projectId: string, guestId: string, b: FaceConfirm) {
+  async secondCheck(studioId: string, projectId: string, guestId: string, b: FaceSecondCheck) {
     const e = await this.event(studioId, projectId)
-    await this.guestRow(e, guestId)
+    const { status } = (await this.guestRow(e, guestId)).dto
     return this.change(e.id, async (tx) => {
-      const done = await tx.faceMatch.updateMany({ where: { faceGuestId: guestId, photoId: { in: b.photoIds }, removed: false, doubtful: true, basis: 'face' }, data: { doubtful: false } })
-      if (done.count) await this.settle(tx, guestId)
-      return { ok: true, added: done.count }
+      const of = (photoIds: string[]) => ({ faceGuestId: guestId, photoId: { in: photoIds }, removed: false, basis: 'face' })
+      const done = await tx.faceMatch.updateMany({ where: { ...of(b.photoIds), doubtful: true }, data: { doubtful: false, basis: 'checked' } })
+      // The sure ones it agrees with are not looked at again.
+      await tx.faceMatch.updateMany({ where: { ...of(b.photoIds), doubtful: false }, data: { basis: 'checked' } })
+      const held =
+        b.doubtIds?.length && !['REVIEWED', 'SENT'].includes(status)
+          ? await tx.faceMatch.updateMany({ where: { ...of(b.doubtIds), doubtful: false, confirmed: false }, data: { doubtful: true, basis: 'veto' } })
+          : { count: 0 }
+      if (done.count || held.count) await this.settle(tx, guestId)
+      return { ok: true, added: done.count, ...(held.count ? { held: held.count } : {}) }
     })
   }
 
