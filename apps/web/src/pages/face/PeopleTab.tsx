@@ -7,6 +7,7 @@ import { faceKeys, useFaceActions } from '../../components/face/faceApi'
 import { PhotoZoom } from '../../components/face/PhotoZoom'
 import { copyGuestOriginals, findOriginals } from '../../components/face/originals'
 import { createRun, lookAgain, peopleBase, readNewSelfies, readPhoto } from '../../components/face/reading'
+import { secondCheck } from '../../components/face/secondCheck'
 import { allowSaving, canCopyLocally, PermissionNeeded, pickOriginalsFolder, type DirEntryHandle, type FileEntryHandle } from '../../components/selection/localCopy'
 import { Card, EmptyState, ErrorState, Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
@@ -188,6 +189,14 @@ function useScanner(projectId: string) {
           if (two) ({ failed, added, byLook } = { failed: two.failed, added: one.added + two.added, byLook: two.byLook })
         }
         failed += selfiesFailed
+        // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
+        if (!stop.current) {
+          setProgress({ text: 'Getting the second face check ready (about 80 MB the first time)…', done: 0, total: 0 })
+          added += await secondCheck(projectId, (i, n) => setProgress({ text: `Double-checking “please check” photos: ${nf.format(i + 1)} of ${nf.format(n)}`, done: i, total: n }), () => stop.current).catch(() => {
+            toast.info('The second face check could not run on this computer.')
+            return 0
+          })
+        }
         if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)
         else if (stop.current) toast.success('Stopped. What was read is saved.')
         else {

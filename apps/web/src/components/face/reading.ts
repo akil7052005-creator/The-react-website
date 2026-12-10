@@ -8,6 +8,7 @@
 import type { FacePeopleDto, FacePeopleScanResult } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { loadFaceEngine, readFaces, readSelfie } from './engine'
+import { secondCheck } from './secondCheck'
 
 export const peopleBase = (projectId: string) => `/face-recognition/${projectId}/people`
 
@@ -146,7 +147,8 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
           () => stopped,
           true,
         )
-        state.added = run.added
+        // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
+        state.added = run.added + (stopped ? 0 : await secondCheck(projectId, undefined, () => stopped).catch(() => 0))
         state.byLook = run.byLook
         onChange({ ...state })
       }

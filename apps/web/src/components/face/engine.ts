@@ -170,6 +170,16 @@ export async function readFaces(source: Blob, maxFaces = 100) {
   }
 }
 
+/** Only where the faces are and their 68 points, with the picture they were found on (no numbers read). */
+export async function findFaces(source: Blob, maxFaces = 100) {
+  const find = async (maxEdge: number) => {
+    const [faceapi, canvas] = await Promise.all([loadFaceFinder(), toCanvas(source, maxEdge)])
+    return { canvas, found: await faceapi.detectAllFaces(canvas, finderOptions(faceapi, maxFaces)).withFaceLandmarks() }
+  }
+  // Some graphics cards can't take a large picture: look at it smaller instead.
+  return find(MAX_EDGE).catch(() => find(SAFE_EDGE))
+}
+
 /** A guest photo's one clear face (the largest, when the others are far behind), or null. */
 export async function readSelfie(path: string) {
   const { faces } = await readFaces(await fetchPicture(path), 10)

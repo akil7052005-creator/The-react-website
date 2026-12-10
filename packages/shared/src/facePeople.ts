@@ -186,7 +186,8 @@ export interface FaceGuestPhotosDto {
    * `basis`: how the photo was matched: by the guest's face, or ("possible match") only by what they wear.
    * `again`: found by Look again.
    */
-  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean; basis: FaceMatchBasis; again: boolean }[]
+  /** `box`: where the face is, as [x, y, width, height, aspect] shares of the photo. */
+  photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean; basis: FaceMatchBasis; again: boolean; box: number[] }[]
 }
 
 /** Each guest's sure photos, to copy their originals into a folder per guest. */

@@ -62,6 +62,18 @@ export class FacePeopleController {
     return this.people.confirm(studioId, projectId, guestId, body)
   }
 
+  @Post(':guestId/second-check')
+  @HttpCode(200)
+  @ApiZodBody(faceConfirmSchema)
+  secondCheck(
+    @StudioId() studioId: string,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('guestId', ParseUUIDPipe) guestId: string,
+    @Body(zod(faceConfirmSchema)) body: FaceConfirm,
+  ) {
+    return this.people.secondCheck(studioId, projectId, guestId, body)
+  }
+
   @Delete(':guestId/photos/:photoId')
   removePhoto(
     @StudioId() studioId: string,

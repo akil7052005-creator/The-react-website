@@ -345,7 +345,7 @@ export class FacePeopleService {
       guest: row.dto,
       photos: row.mine.map((m) => {
         const p = row.photo(m.photoId)
-        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful, basis: m.basis === 'look' ? ('look' as const) : ('face' as const), again: m.again }
+        return { photoId: m.photoId, thumbUrl: thumbOf(p), url: fileUrls.studio(p.fileId), doubtful: m.doubtful, basis: m.basis === 'look' ? ('look' as const) : ('face' as const), again: m.again, box: m.box }
       }),
     }
   }
@@ -360,6 +360,20 @@ export class FacePeopleService {
       if (done.count) await this.settle(tx, guestId, true)
     })
     return this.detail(studioId, projectId, guestId)
+  }
+
+  /**
+   * The browser's second, stronger model agreed with these "please check" photos: they become the guest's.
+   * Not marked as confirmed (that is the studio's own word), and only a match made by the face counts.
+   */
+  async secondCheck(studioId: string, projectId: string, guestId: string, b: FaceConfirm) {
+    const e = await this.event(studioId, projectId)
+    await this.guestRow(e, guestId)
+    return this.change(e.id, async (tx) => {
+      const done = await tx.faceMatch.updateMany({ where: { faceGuestId: guestId, photoId: { in: b.photoIds }, removed: false, doubtful: true, basis: 'face' }, data: { doubtful: false } })
+      if (done.count) await this.settle(tx, guestId)
+      return { ok: true, added: done.count }
+    })
   }
 
   /** "Not this person": the photo is taken from the guest and stays off when photos are read again. */

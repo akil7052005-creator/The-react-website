@@ -133,6 +133,20 @@ describe('Face Recognition: People page', () => {
     await A.agent.delete(fr(`/guests/${ids.Kala}`)).expect(204)
   })
 
+  it('the second check moves a "please check" photo to the guest, and nothing else', async () => {
+    await register('Uma', '98400 77777')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Uma, descriptor: face(50) }).expect(200)
+    await add(2, [face(50, 0.53)]).expect(200)
+    expect(await detail('Uma')).toEqual([[2, true]])
+    expect((await A.agent.get(fr(`/people/${ids.Uma}`)).expect(200)).body.photos[0].box).toHaveLength(5)
+    // A photo that is not theirs in the list is left alone.
+    expect((await A.agent.post(fr(`/people/${ids.Uma}/second-check`)).send({ photoIds: [photos[2], photos[0]] }).expect(200)).body).toEqual({ ok: true, added: 1 })
+    expect(await detail('Uma')).toEqual([[2, false]])
+    // It is not the studio's own "Yes".
+    expect(await prisma.faceMatch.findFirstOrThrow({ where: { faceGuestId: ids.Uma } })).toMatchObject({ doubtful: false, confirmed: false })
+    await A.agent.delete(fr(`/guests/${ids.Uma}`)).expect(204)
+  })
+
   it('a newcomer who is clearly that face takes it out of the earlier guest’s "please check"', async () => {
     await register('Sam', '98400 55555')
     await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Sam, descriptor: face(40) }).expect(200)
