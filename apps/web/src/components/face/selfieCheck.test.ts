@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { judgePhoto, type CheckedFace } from './selfieCheck'
+import { judgePhoto, placing, type CheckedFace } from './selfieCheck'
 
 const size = { width: 900, height: 1200 }
 const fine = () => ({ brightness: 130, sharpness: 80 })
@@ -50,5 +50,28 @@ describe('a guest’s photo', () => {
     expect(why([face(500, 0.9)], size, fine)).toBe('turned')
     expect(why([face()], size, () => ({ brightness: 30, sharpness: 80 }))).toBe('dark')
     expect(why([face()], size, () => ({ brightness: 130, sharpness: 3 }))).toBe('blurry')
+  })
+})
+
+describe('the face shown while the camera is open', () => {
+  /** A face in the middle of the picture, where the oval is. */
+  const middle = (height = 500, dx = 0): CheckedFace => {
+    const f = face(height)
+    return { ...f, box: { ...f.box, x: 450 - (height * 0.8) / 2 + dx, y: 540 - height / 2 } }
+  }
+
+  it('is happy with thumbs up only when the face is well placed', () => {
+    expect(placing([middle()], size, fine)).toEqual({ level: 'perfect', say: 'Perfect! Take the photo' })
+  })
+
+  it('says what to do when it is nearly there', () => {
+    expect(placing([middle(260)], size, fine)).toEqual({ level: 'ok', say: 'Come a little closer' })
+    expect(placing([middle(900)], size, fine)).toEqual({ level: 'ok', say: 'Move back a little' })
+    expect(placing([middle()], size, () => ({ brightness: 70, sharpness: 80 }))).toEqual({ level: 'ok', say: 'More light on your face' })
+  })
+
+  it('is sad when there is no face, or it is outside the oval', () => {
+    expect(placing([], size, fine)).toEqual({ level: 'wrong', say: 'Put your face inside the oval' })
+    expect(placing([middle(500, 250)], size, fine)).toEqual({ level: 'wrong', say: 'Move your face into the oval' })
   })
 })

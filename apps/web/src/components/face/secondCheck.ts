@@ -5,7 +5,7 @@
 import type { FaceGuestPhotosDto, FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { AURA_SURE, AURA_SURE_FOUND, auraNumbers, loadAura, similarity } from './aura'
-import { fetchPicture, findFaces } from './engine'
+import { fetchPicture, findFaces, findSelfieFaces } from './engine'
 
 /** At most this many of a guest's sure photos are compared with, beside their own photo(s). */
 const FOUND_REFERENCES = 4
@@ -26,7 +26,7 @@ async function faceIn(photo: Photo) {
 
 /** The largest face of one of the guest's own photos. */
 async function selfieFace(url: string) {
-  const { canvas, found } = await findFaces(await fetchPicture(url), 10)
+  const { canvas, found } = await findSelfieFaces(await fetchPicture(url))
   const [face] = [...found].sort((a, b) => b.detection.box.width * b.detection.box.height - a.detection.box.width * a.detection.box.height)
   return face ? auraNumbers(canvas, face.landmarks.positions) : null
 }

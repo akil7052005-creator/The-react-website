@@ -1,9 +1,10 @@
 import { FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
-import { loadFaceFinder } from '../../components/face/engine'
+import { loadFaceFinder, selfieFacesOn } from '../../components/face/engine'
+import FaceGuide from '../../components/face/FaceGuide'
 import { cropToFace, prepareSelfie, SelfieError } from '../../components/face/selfie'
-import { checkPhoto, type PhotoProblem } from '../../components/face/selfieCheck'
+import { checkFrame, checkPhoto, type PhotoProblem, type Placing } from '../../components/face/selfieCheck'
 import { Spinner } from '../../components/ui'
 import { api, isApiError, request } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
@@ -39,7 +40,7 @@ function RetakeNote({ note, onClose, onAnyway }: { note: Note; onClose: () => vo
           <i className="bi bi-x-lg" aria-hidden="true" />
         </button>
         <h2 id="fg-note-title">Your photo isn’t clear. Please try again.</h2>
-        <p className="fg-note-why">{PROBLEM_TEXT[note.problem]}</p>
+        <FaceGuide placing={{ level: 'wrong', say: PROBLEM_TEXT[note.problem] }} />
         <ul>
           <li>Face the camera in good light</li>
           <li>Remove glasses, mask or cap</li>
@@ -96,9 +97,32 @@ function deviceId() {
 }
 
 /** The front camera in the page. Calls onUnavailable when there is no camera or no permission. */
-function FrontCamera({ onShot, onClose, onUnavailable }: { onShot: (b: Blob) => void; onClose: () => void; onUnavailable: () => void }) {
+function FrontCamera({ guide, onShot, onClose, onUnavailable }: { guide: boolean; onShot: (b: Blob) => void; onClose: () => void; onUnavailable: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const [ready, setReady] = useState(false)
+  const [placing, setPlacing] = useState<Placing | null>(null)
+  // One picture of the camera at a time. A phone that can't run the check gets no face; the shutter still works.
+  useEffect(() => {
+    if (!guide || !ready) return
+    let alive = true
+    let timer = 0
+    const look = () => {
+      if (!video.current) return
+      checkFrame(video.current).then(
+        (p) => {
+          if (!alive) return
+          setPlacing(p)
+          timer = window.setTimeout(look, 300)
+        },
+        () => alive && setPlacing(null),
+      )
+    }
+    look()
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [guide, ready])
   useEffect(() => {
     let stream: MediaStream | null = null
     let alive = true
@@ -129,6 +153,7 @@ function FrontCamera({ onShot, onClose, onUnavailable }: { onShot: (b: Blob) => 
     <div className="fg-camera" role="dialog" aria-modal="true" aria-label="Selfie camera">
       <video ref={video} playsInline muted />
       <div className="fg-oval" aria-hidden="true" />
+      {placing && <FaceGuide placing={placing} />}
       {!ready && (
         <div className="fg-camera-wait">
           <Spinner size={28} label="Starting the camera" />
@@ -160,6 +185,8 @@ export default function FaceRegister() {
   const [needSecond, setNeedSecond] = useState(false)
   const [second, setSecond] = useState<Shot | null>(null)
   const [note, setNote] = useState<Note | null>(null)
+  /** How the face was placed on the photo shown (or on the one just refused, when none is shown). */
+  const [result, setResult] = useState<Placing | null>(null)
   const refusals = useRef(0)
   const [selfieError, setSelfieError] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
@@ -203,6 +230,8 @@ export default function FaceRegister() {
   // Fetch the checker while the guest types, so the photo is checked quickly.
   useEffect(() => {
     if (photoCheck && step === 'details') void loadFaceFinder().catch(() => undefined)
+    // One run on an empty picture: a phone's first run is slow, and the camera's face should appear quickly.
+    if (photoCheck && step === 'selfie') void selfieFacesOn(Object.assign(document.createElement('canvas'), { width: 64, height: 64 })).catch(() => undefined)
   }, [photoCheck, step])
   /** Both photos still wanted are there. */
   const photosReady = Boolean(selfie) && (!needSecond || Boolean(second))
@@ -213,6 +242,7 @@ export default function FaceRegister() {
     setSecond(null)
     setNeedSecond(false)
     setSelfieError(null)
+    setResult(null)
   }
 
   const onCameraUnavailable = useCallback(() => {
@@ -223,8 +253,9 @@ export default function FaceRegister() {
 
   const shot = (blob: Blob): Shot => ({ blob, url: URL.createObjectURL(blob) })
 
-  function refused(problem: PhotoProblem, anyway?: () => Promise<Blob>) {
+  function refused(problem: PhotoProblem, anyway?: () => Promise<Blob>, nothingShown = !selfie) {
     refusals.current += 1
+    if (nothingShown) setResult({ level: 'wrong', say: PROBLEM_TEXT[problem] })
     // The second photo only helps: if it won't pass, the first is enough.
     if (takingSecond) setNeedSecond(false)
     setNote({ problem, second: takingSecond, anyway: takingSecond || problem === 'two_faces' || refusals.current < REFUSALS_BEFORE_ANYWAY ? undefined : anyway })
@@ -246,14 +277,18 @@ export default function FaceRegister() {
       }
       if (check?.verdict === 'refuse') return refused(check.problem ?? 'no_face', () => Promise.resolve(blob))
       refusals.current = 0
+      setResult(check && (check.verdict === 'good' ? { level: 'perfect', say: 'Perfect! Your face is clear.' } : { level: 'ok', say: 'Good. Your face is placed correctly.' }))
       if (takingSecond) return setSecond(shot(blob))
       setSelfie(shot(blob))
       setSecond(null)
       // A phone that couldn't run the check keeps one photo; the studio sees it either way.
       setNeedSecond(check?.verdict === 'second')
     } catch (e) {
-      if (!takingSecond) setSelfie(null)
-      if (photoCheck && e instanceof SelfieError && e.problem) refused(e.problem, () => prepareSelfie(file, { anyway: true }))
+      if (!takingSecond) {
+        setSelfie(null)
+        setResult(null)
+      }
+      if (photoCheck && e instanceof SelfieError && e.problem) refused(e.problem, () => prepareSelfie(file, { anyway: true }), !takingSecond)
       else setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
     } finally {
       setPreparing(false)
@@ -269,6 +304,7 @@ export default function FaceRegister() {
       setSelfie(shot(blob))
       setSecond(null)
       setNeedSecond(false)
+      setResult(null)
     } catch (e) {
       setSelfieError(e instanceof SelfieError ? e.message : 'This photo can’t be read. Please take a new selfie.')
     } finally {
@@ -435,6 +471,7 @@ export default function FaceRegister() {
 
         {step === 'selfie' && (
           <div className="fg-selfie">
+            {result && !preparing && <FaceGuide placing={result} />}
             <p>Take a clear selfie: just you, facing the camera, in good light.{photoCheck ? ' Remove glasses, mask or cap.' : ''}</p>
             {takingSecond && (
               <p className="fg-more" role="status">
@@ -531,7 +568,7 @@ export default function FaceRegister() {
           </div>
         )}
       </div>
-      {camera && <FrontCamera onShot={(b) => void takeFile(b)} onClose={() => setCamera(false)} onUnavailable={onCameraUnavailable} />}
+      {camera && <FrontCamera guide={photoCheck} onShot={(b) => void takeFile(b)} onClose={() => setCamera(false)} onUnavailable={onCameraUnavailable} />}
       {note && <RetakeNote note={note} onClose={() => setNote(null)} onAnyway={note.anyway && (() => void sendAnyway(note.anyway!))} />}
     </main>
   )

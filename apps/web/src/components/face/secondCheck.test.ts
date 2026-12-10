@@ -8,8 +8,12 @@ vi.mock('./aura', async (original) => ({ ...(await original<typeof import('./aur
 // A "picture" is just its address; it has one face in its middle.
 vi.mock('./engine', () => ({
   fetchPicture: async (url: string) => url,
-  findFaces: async (url: string) => ({ canvas: { width: 100, height: 100, url }, found: url.endsWith('selfie2') ? [] : [{ detection: { box: { x: 40, y: 40, width: 20, height: 20 } }, landmarks: { positions: [] } }] }),
+  findFaces: async (url: string) => oneFace(url),
+  findSelfieFaces: async (url: string) => oneFace(url),
 }))
+function oneFace(url: string) {
+  return { canvas: { width: 100, height: 100, url }, found: url.endsWith('selfie2') ? [] : [{ detection: { box: { x: 40, y: 40, width: 20, height: 20 } }, landmarks: { positions: [] } }] }
+}
 
 const photo = (id: string, doubtful: boolean, basis = 'face') => ({ photoId: id, url: id, doubtful, basis, box: [0.4, 0.4, 0.2, 0.2, 1.5] })
 const SAME = new Float32Array([1, 0])

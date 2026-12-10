@@ -3,7 +3,7 @@
 // People further back are fine: the photo is cut down to the guest's face (cropToFace).
 // Glasses, masks and caps can't be detected: the page asks the guest to remove them.
 
-import { faceQuality, finderOptions, loadFaceFinder, OTHER_FACE_MAX, toCanvas, type Box } from './engine'
+import { faceQuality, findSelfieFaces, OTHER_FACE_MAX, selfieFacesOn, type Box } from './engine'
 
 export type PhotoVerdict = 'good' | 'second' | 'refuse'
 export type PhotoProblem = 'no_face' | 'two_faces' | 'far' | 'turned' | 'dark' | 'blurry'
@@ -12,6 +12,8 @@ export interface PhotoCheck {
   verdict: PhotoVerdict
   /** Why it was refused. */
   problem?: PhotoProblem
+  /** Usable, but this keeps it from being perfect. */
+  weak?: PhotoProblem
   /** Others are in the picture, behind the guest: cut it down to this face (shares of the picture). */
   crop?: Box
   /** Another face is large enough that the studio couldn't use the picture as it is. */
@@ -48,17 +50,60 @@ export function judgePhoto(faces: CheckedFace[], size: { width: number; height: 
   const others = { crop, ...(share > OTHER_FACE_MAX ? { crowded: true as const } : {}) }
   const problem: PhotoProblem | undefined = near < 0.2 ? 'far' : turned > 0.3 ? 'turned' : brightness < 50 ? 'dark' : sharpness < 6 ? 'blurry' : undefined
   if (problem) return { verdict: 'refuse', problem, ...others }
-  return { verdict: near < 0.33 || turned > 0.16 || brightness < 80 || sharpness < 12 || face.score < 0.75 ? 'second' : 'good', ...others }
+  const weak: PhotoProblem | undefined = near < 0.33 ? 'far' : turned > 0.16 ? 'turned' : brightness < 80 ? 'dark' : sharpness < 12 || face.score < 0.75 ? 'blurry' : undefined
+  return weak ? { verdict: 'second', weak, ...others } : { verdict: 'good', ...others }
+}
+
+/** What the one face on the guest's screen shows (FaceGuide): how well their own face is placed. */
+export interface Placing {
+  level: 'wrong' | 'ok' | 'perfect'
+  say: string
+}
+
+/** What to do about it, said while the camera is open. */
+const MOVE: Record<PhotoProblem, string> = {
+  no_face: 'Put your face inside the oval',
+  two_faces: 'Only your face, please',
+  far: 'Come a little closer',
+  turned: 'Look straight at the camera',
+  dark: 'More light on your face',
+  blurry: 'Hold still',
+}
+
+/** The live camera: the same checks as the photo's, plus where the face sits in the picture. */
+export function placing(faces: CheckedFace[], size: { width: number; height: number }, quality: (box: Box) => { brightness: number; sharpness: number }): Placing {
+  const check = judgePhoto(faces, size, quality)
+  if (check.verdict === 'refuse') return { level: 'wrong', say: MOVE[check.problem!] }
+  const { x, y, width, height } = faces.filter((f) => f.score >= 0.5).sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)[0].box
+  if (Math.abs((x + width / 2) / size.width - 0.5) > 0.2 || Math.abs((y + height / 2) / size.height - 0.45) > 0.2) return { level: 'wrong', say: 'Move your face into the oval' }
+  if (height / Math.min(size.width, size.height) > 0.95) return { level: 'ok', say: 'Move back a little' }
+  if (check.weak) return { level: 'ok', say: MOVE[check.weak] }
+  return { level: 'perfect', say: 'Perfect! Take the photo' }
+}
+
+type Found = Awaited<ReturnType<typeof selfieFacesOn>>[number]
+const checked = (f: Found): CheckedFace => ({ score: f.detection.score, box: f.detection.box, points: f.landmarks.positions })
+/** A close face's box can reach past the edges: light and sharpness are measured inside the picture. */
+const qualityOn =
+  (canvas: HTMLCanvasElement) =>
+  ({ x, y, width, height }: Box) => {
+    const left = Math.max(0, x)
+    const top = Math.max(0, y)
+    return faceQuality(canvas, { x: left, y: top, width: Math.min(canvas.width, x + width) - left, height: Math.min(canvas.height, y + height) - top })
+  }
+
+/** One picture from the live camera. Rejects when this phone can't run the check. */
+export async function checkFrame(video: HTMLVideoElement): Promise<Placing> {
+  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(video.videoWidth * scale), height: Math.round(video.videoHeight * scale) })
+  canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height)
+  const found = await selfieFacesOn(canvas)
+  return placing(found.map(checked), canvas, qualityOn(canvas))
 }
 
 async function judge(photo: Blob): Promise<PhotoCheck> {
-  const [faceapi, canvas] = await Promise.all([loadFaceFinder(), toCanvas(photo, 960)])
-  const found = await faceapi.detectAllFaces(canvas, finderOptions(faceapi, 10)).withFaceLandmarks()
-  return judgePhoto(
-    found.map((f) => ({ score: f.detection.score, box: f.detection.box, points: f.landmarks.positions })),
-    canvas,
-    (box) => faceQuality(canvas, box),
-  )
+  const { canvas, found } = await findSelfieFaces(photo, 960)
+  return judgePhoto(found.map(checked), canvas, qualityOn(canvas))
 }
 
 /** The result, or null when this phone couldn't run the check. */

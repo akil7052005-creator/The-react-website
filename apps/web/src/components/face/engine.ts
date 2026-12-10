@@ -180,10 +180,64 @@ export async function findFaces(source: Blob, maxFaces = 100) {
   return find(MAX_EDGE).catch(() => find(SAFE_EDGE))
 }
 
+type Seen = { detection: { score: number; box: Box }; landmarks: { positions: { x: number; y: number }[] }; descriptor?: Float32Array }
+
+/** A face found on the half-size copy in the middle of the picture, put back where it is on the picture. */
+export function fromHalf<F extends Seen>(face: F, width: number, height: number): F {
+  const at = (x: number, y: number) => ({ x: (x - width / 4) * 2, y: (y - height / 4) * 2 })
+  const { box, score } = face.detection
+  return {
+    detection: { score, box: { ...at(box.x, box.y), width: box.width * 2, height: box.height * 2 } },
+    landmarks: { positions: face.landmarks.positions.map((p) => at(p.x, p.y)) },
+    descriptor: face.descriptor,
+  } as F
+}
+
+/** The surest of each face: a box whose centre is inside a surer one is the same face found twice. */
+export function oneEach<F extends Seen>(faces: F[]): F[] {
+  const kept: F[] = []
+  for (const f of [...faces].sort((a, b) => b.detection.score - a.detection.score)) {
+    const { x, y, width, height } = f.detection.box
+    const twice = kept.some(({ detection: { box: k } }) => x + width / 2 >= k.x && x + width / 2 <= k.x + k.width && y + height / 2 >= k.y && y + height / 2 <= k.y + k.height)
+    if (!twice) kept.push(f)
+  }
+  return kept
+}
+
+/**
+ * The faces on a one-person photo. The finder misses a face that fills much of the picture (a selfie held
+ * close), so when it sees no large face it looks again with plain space around the picture.
+ */
+async function aroundToo<F extends Seen>(canvas: HTMLCanvasElement, find: (picture: HTMLCanvasElement) => PromiseLike<F[]>): Promise<F[]> {
+  const first = await find(canvas)
+  const { width, height } = canvas
+  if (first.some((f) => f.detection.score >= 0.5 && f.detection.box.height >= Math.min(width, height) / 3)) return first
+  const spaced = Object.assign(document.createElement('canvas'), { width, height })
+  const ctx = spaced.getContext('2d')!
+  ctx.fillStyle = '#808080'
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(canvas, width / 4, height / 4, width / 2, height / 2)
+  return oneEach([...first, ...(await find(spaced)).map((f) => fromHalf(f, width, height))])
+}
+
+/** The faces on a one-person picture, with their 68 points (no numbers read). */
+export async function selfieFacesOn(canvas: HTMLCanvasElement) {
+  const faceapi = await loadFaceFinder()
+  return aroundToo(canvas, (picture) => faceapi.detectAllFaces(picture, finderOptions(faceapi, 10)).withFaceLandmarks())
+}
+
+/** The same for a photo file. */
+export async function findSelfieFaces(photo: Blob, maxEdge = SAFE_EDGE) {
+  const [, canvas] = await Promise.all([loadFaceFinder(), toCanvas(photo, maxEdge)])
+  return { canvas, found: await selfieFacesOn(canvas) }
+}
+
 /** A guest photo's one clear face (the largest, when the others are far behind), or null. */
 export async function readSelfie(path: string) {
-  const { faces } = await readFaces(await fetchPicture(path), 10)
-  const [first, second] = [...faces].sort((a, b) => b.size - a.size)
-  if (!first || (second && second.size > first.size * OTHER_FACE_MAX)) return null
-  return first.descriptor
+  const [faceapi, canvas] = await Promise.all([loadFaceEngine(), toCanvas(await fetchPicture(path), SAFE_EDGE)])
+  const found = await aroundToo(canvas, (picture) => faceapi.detectAllFaces(picture, finderOptions(faceapi, 10)).withFaceLandmarks().withFaceDescriptors())
+  const area = ({ detection: { box } }: Detection) => box.width * box.height
+  const [first, second] = found.filter(({ detection: { box } }) => Math.min(box.width, box.height) >= MIN_FACE_PX).sort((a, b) => area(b) - area(a))
+  if (!first || (second && area(second) > area(first) * OTHER_FACE_MAX)) return null
+  return encode(first.descriptor)
 }
