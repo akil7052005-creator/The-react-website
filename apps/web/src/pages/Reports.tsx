@@ -9,7 +9,7 @@ import { Modal } from '../components/Modal'
 import { margin, periodOf, slotLabel, slotTitle } from '../components/reports/period'
 import { buildPdf, buildXlsx, download, reportFileName, reportTables } from '../components/reports/reportExport'
 import { SERIES_COLOURS, TrendChart } from '../components/reports/TrendChart'
-import { Card, ErrorState, PageHeader, Spinner, StatCard, StatusPill, TableSkeleton } from '../components/ui'
+import { Card, ErrorState, Spinner, StatCard, StatusPill, TableSkeleton } from '../components/ui'
 import { useUrlState } from '../hooks/useUrlState'
 import { api } from '../lib/api'
 import { formatDate, formatMoney } from '../utils/format'
@@ -18,6 +18,13 @@ const MODES = [
   ['month', 'Monthly'],
   ['year', 'Yearly'],
   ['custom', 'Custom'],
+] as const
+
+const TABS = [
+  ['bookings', 'Bookings and events'],
+  ['expenses', 'Expenses'],
+  ['margin', 'Profit & margin'],
+  ['revenue', 'Revenue'],
 ] as const
 
 /** What each card's figure counts, shown on hovering it. */
@@ -142,8 +149,11 @@ function JobModal({ job, onClose }: { job: string; onClose: () => void }) {
 
 function Reports() {
   const today = todayIST()
-  const [url, setUrl] = useUrlState({ mode: 'month', month: today.slice(0, 7), year: today.slice(0, 4), from: '', to: '', job: '' })
+  const [url, setUrl] = useUrlState({ mode: 'month', month: today.slice(0, 7), year: today.slice(0, 4), from: '', to: '', job: '', tab: 'bookings' })
   const period = periodOf(url, today)
+  const tab = TABS.some(([key]) => key === url.tab) ? url.tab : 'bookings'
+  // Every section is drawn and only the open one shown, so the PDF still gets both charts at their full width.
+  const panel = (key: (typeof TABS)[number][0]) => ({ id: `rp-${key}`, role: 'tabpanel', 'aria-labelledby': `rp-tab-${key}`, className: tab === key ? undefined : 'rp-off' })
   const q = useQuery({
     queryKey: ['reports', 'overview', period.from, period.to],
     queryFn: () => api.get<ReportOverviewDto>('/reports/overview', { from: period.from, to: period.to }),
@@ -203,11 +213,25 @@ function Reports() {
 
   return (
     <div className="stack rp-page">
-      <PageHeader
-        eyebrow="Business Suite"
-        title="Reports"
-        subtitle="Money in, money out and profit for the period you choose."
-        actions={
+      {/* PageHeader's layout, with the section tabs beside the title. */}
+      <header className="page-header">
+        <div>
+          <div className="eyebrow-row">
+            <p className="eyebrow">Business Suite</p>
+          </div>
+          <div className="rp-title">
+            <h1 className="page-title">Reports</h1>
+            <div className="tabs rp-tabs" role="tablist" aria-label="Report sections">
+              {TABS.map(([key, label]) => (
+                <button key={key} type="button" role="tab" id={`rp-tab-${key}`} aria-controls={`rp-${key}`} aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setUrl({ tab: key })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="page-subtitle">Money in, money out and profit for the period you choose.</p>
+        </div>
+        <div className="page-actions">
           <div className="rp-actions">
             <button className="btn btn-ghost" disabled={!d || exporting || q.isPlaceholderData} onClick={() => void save('xlsx')}>
               <i className="bi bi-file-earmark-spreadsheet" /> Excel
@@ -216,8 +240,8 @@ function Reports() {
               <i className="bi bi-file-earmark-pdf" /> PDF
             </button>
           </div>
-        }
-      />
+        </div>
+      </header>
 
       <div className="rp-filter">
         <div className="tabs" role="tablist" aria-label="Period">
@@ -274,86 +298,94 @@ function Reports() {
           {!d ? (
             <TableSkeleton rows={6} cols={5} />
           ) : (
-            <>
-              <Card title="Revenue" subtitle="Collected counts money on the day it was received. Outstanding and overdue count invoices issued in the period.">
-                <div className="rp-figures">
-                  <Figure label="Collected" value={formatMoney(d.revenue.collectedPaise)} />
-                  <Figure label="Outstanding" value={formatMoney(d.revenue.outstandingPaise)} />
-                  <Figure label="Overdue" value={formatMoney(d.revenue.overduePaise)} />
-                </div>
-                <TrendChart label="Revenue collected" labels={labels} titles={titles} series={[{ ...revenue, name: 'Collected' }]} />
-              </Card>
+            <div>
+              <div {...panel('revenue')}>
+                <Card title="Revenue" subtitle="Collected counts money on the day it was received. Outstanding and overdue count invoices issued in the period.">
+                  <div className="rp-figures">
+                    <Figure label="Collected" value={formatMoney(d.revenue.collectedPaise)} />
+                    <Figure label="Outstanding" value={formatMoney(d.revenue.outstandingPaise)} />
+                    <Figure label="Overdue" value={formatMoney(d.revenue.overduePaise)} />
+                  </div>
+                  <TrendChart label="Revenue collected" labels={labels} titles={titles} series={[{ ...revenue, name: 'Collected' }]} />
+                </Card>
+              </div>
 
-              <Card
-                title="Profit & margin"
-                subtitle={`Margin ${margin(d.revenue.collectedPaise, d.profitPaise)} for ${period.label}`}
-                action={
-                  <button type="button" className="btn btn-sm btn-ghost" aria-expanded={numbers} onClick={() => setNumbers(!numbers)}>
-                    <i className="bi bi-table" /> {numbers ? 'Hide numbers' : 'Show numbers'}
-                  </button>
-                }
-              >
-                <TrendChart
-                  label="Revenue, expenses and profit"
-                  labels={labels}
-                  titles={titles}
-                  series={[revenue, spend, profit]}
-                  note={(i) => `Margin ${margin(revenue.values[i], profit.values[i])}`}
-                />
-                {numbers && (
-                  <Money
-                    testid="report-numbers"
-                    columns={['Period', 'Revenue', 'Expenses', 'Profit', 'Margin']}
-                    empty="Nothing in this period."
-                    rows={d.trend.map((s, i) => ({ key: s.from, cells: [titles[i], formatMoney(s.revenuePaise), formatMoney(s.expensePaise), formatMoney(profit.values[i]), margin(s.revenuePaise, profit.values[i])] }))}
+              <div {...panel('margin')}>
+                <Card
+                  title="Profit & margin"
+                  subtitle={`Margin ${margin(d.revenue.collectedPaise, d.profitPaise)} for ${period.label}`}
+                  action={
+                    <button type="button" className="btn btn-sm btn-ghost" aria-expanded={numbers} onClick={() => setNumbers(!numbers)}>
+                      <i className="bi bi-table" /> {numbers ? 'Hide numbers' : 'Show numbers'}
+                    </button>
+                  }
+                >
+                  <TrendChart
+                    label="Revenue, expenses and profit"
+                    labels={labels}
+                    titles={titles}
+                    series={[revenue, spend, profit]}
+                    note={(i) => `Margin ${margin(revenue.values[i], profit.values[i])}`}
                   />
-                )}
-              </Card>
-
-              <Card title="Expenses" subtitle="Entries dated in the period.">
-                <div className="rp-figures">
-                  <Figure label="Total" value={formatMoney(d.expenses.totalPaise)} />
-                  <Figure label="Paid" value={formatMoney(d.expenses.paidPaise)} />
-                  <Figure label="Pending" value={formatMoney(d.expenses.pendingPaise)} />
-                </div>
-                <div className="grid grid-2">
-                  <div>
-                    <h4 className="rp-sub">By category</h4>
+                  {numbers && (
                     <Money
-                      testid="report-categories"
-                      columns={['Category', 'Total', 'Pending']}
-                      empty="No expenses in this period."
-                      rows={d.byCategory.map((c) => ({ key: c.name, cells: [c.name, formatMoney(c.totalPaise), formatMoney(c.pendingPaise)] }))}
+                      testid="report-numbers"
+                      columns={['Period', 'Revenue', 'Expenses', 'Profit', 'Margin']}
+                      empty="Nothing in this period."
+                      rows={d.trend.map((s, i) => ({ key: s.from, cells: [titles[i], formatMoney(s.revenuePaise), formatMoney(s.expensePaise), formatMoney(profit.values[i]), margin(s.revenuePaise, profit.values[i])] }))}
                     />
-                  </div>
-                  <div>
-                    <h4 className="rp-sub">By customer</h4>
-                    <Money
-                      testid="report-customers"
-                      columns={['Customer', 'Total', 'Pending']}
-                      empty="No expenses in this period."
-                      rows={d.byCustomer.map((c) => ({
-                        key: c.customerId,
-                        cells: [
-                          <Link className="link-plain" to={`/expenses/customer/${c.customerId}`}>
-                            {c.name}
-                          </Link>,
-                          formatMoney(c.totalPaise),
-                          formatMoney(c.pendingPaise),
-                        ],
-                      }))}
-                    />
-                  </div>
-                </div>
-              </Card>
+                  )}
+                </Card>
+              </div>
 
-              <Card
-                title="Bookings and events"
-                subtitle="Dated in the period. Each row is all the money of that booking or event, whenever it was paid, so rows need not add up to the cards above."
-              >
-                <Money testid="report-jobs" columns={['Booking / event', 'Collected', 'To collect', 'Expenses', 'Profit']} empty="No bookings or events in this period." rows={d.jobs.map(jobRow)} />
-              </Card>
-            </>
+              <div {...panel('expenses')}>
+                <Card title="Expenses" subtitle="Entries dated in the period.">
+                  <div className="rp-figures">
+                    <Figure label="Total" value={formatMoney(d.expenses.totalPaise)} />
+                    <Figure label="Paid" value={formatMoney(d.expenses.paidPaise)} />
+                    <Figure label="Pending" value={formatMoney(d.expenses.pendingPaise)} />
+                  </div>
+                  <div className="grid grid-2">
+                    <div>
+                      <h4 className="rp-sub">By category</h4>
+                      <Money
+                        testid="report-categories"
+                        columns={['Category', 'Total', 'Pending']}
+                        empty="No expenses in this period."
+                        rows={d.byCategory.map((c) => ({ key: c.name, cells: [c.name, formatMoney(c.totalPaise), formatMoney(c.pendingPaise)] }))}
+                      />
+                    </div>
+                    <div>
+                      <h4 className="rp-sub">By customer</h4>
+                      <Money
+                        testid="report-customers"
+                        columns={['Customer', 'Total', 'Pending']}
+                        empty="No expenses in this period."
+                        rows={d.byCustomer.map((c) => ({
+                          key: c.customerId,
+                          cells: [
+                            <Link className="link-plain" to={`/expenses/customer/${c.customerId}`}>
+                              {c.name}
+                            </Link>,
+                            formatMoney(c.totalPaise),
+                            formatMoney(c.pendingPaise),
+                          ],
+                        }))}
+                      />
+                    </div>
+                  </div>
+                </Card>
+              </div>
+
+              <div {...panel('bookings')}>
+                <Card
+                  title="Bookings and events"
+                  subtitle="Dated in the period. Each row is all the money of that booking or event, whenever it was paid, so rows need not add up to the cards above."
+                >
+                  <Money testid="report-jobs" columns={['Booking / event', 'Collected', 'To collect', 'Expenses', 'Profit']} empty="No bookings or events in this period." rows={d.jobs.map(jobRow)} />
+                </Card>
+              </div>
+            </div>
           )}
         </>
       )}

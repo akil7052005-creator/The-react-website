@@ -50,6 +50,9 @@ test('Reports shows the money of the period, opens a booking and downloads both 
   await expect(row).toContainText('₹20,000')
   await expect(row).toContainText('₹80,000')
   await expect(row).toContainText('₹15,000')
+  // The pointer is left where the menu link was: on a phone that is over a card, whose hover note sticks out.
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
   await page.screenshot({ path: out(info, 'month.png'), fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'no sideways scroll').toBe(true)
 
@@ -62,9 +65,28 @@ test('Reports shows the money of the period, opens a booking and downloads both 
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // Yearly: twelve months.
+  // The tabs: Bookings and events first; each one shows its own section only, with the cards always on top.
+  const sections = [
+    ['Bookings and events', page.getByTestId('report-jobs')],
+    ['Expenses', page.getByTestId('report-categories')],
+    ['Profit & margin', page.getByRole('img', { name: 'Revenue, expenses and profit' })],
+    ['Revenue', page.getByRole('img', { name: 'Revenue collected' })],
+  ] as const
+  await expect(page.getByRole('tab', { name: 'Bookings and events' })).toHaveAttribute('aria-selected', 'true')
+  for (const [name, section] of sections) {
+    await page.getByRole('tab', { name }).click()
+    await expect(section).toBeVisible()
+    for (const [other, hidden] of sections) if (other !== name) await expect(hidden).toBeHidden()
+    await expect(page.getByTestId('report-kpis')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${name}: no sideways scroll`).toBe(true)
+    await page.screenshot({ path: out(info, `tab-${name.split(' ')[0].toLowerCase()}.png`), fullPage: true })
+  }
+
+  // Yearly: twelve months. The open tab is kept.
   await page.getByRole('tab', { name: 'Yearly' }).click()
   await expect(page.getByTestId('report-period')).toHaveText(today.slice(0, 4))
+  await expect(page.getByRole('tab', { name: 'Revenue', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('tab', { name: 'Profit & margin' }).click()
   await page.getByRole('button', { name: 'Show numbers' }).click()
   await expect(page.getByTestId('report-numbers').locator('tbody tr')).toHaveCount(12)
   await page.getByRole('img', { name: 'Revenue, expenses and profit' }).hover()

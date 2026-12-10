@@ -3,6 +3,17 @@
 .rp-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .rp-filter .ex-date select { border: 0; background: transparent; font: inherit; color: inherit; }
 
+/* The title with the section tabs beside it. */
+.rp-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.rp-tabs button { font-size: 14px; padding: 8px 18px; }
+/* A tab that is not open takes no room but keeps its width, so its chart is ready for the PDF. */
+.rp-off { height: 0; overflow: hidden; visibility: hidden; }
+@media (max-width: 640px) {
+  .rp-title .rp-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .rp-tabs button { font-size: 13px; padding: 7px 10px; }
+  .rp-title + .page-subtitle { margin-top: 10px; }
+}
+
 .rp-figures { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-bottom: 14px; }
 .rp-figure { display: flex; flex-direction: column; gap: 2px; }
 .rp-figure span { font-size: 12px; color: var(--text-2); }
