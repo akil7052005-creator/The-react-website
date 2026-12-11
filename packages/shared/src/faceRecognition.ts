@@ -91,6 +91,9 @@ export function cleanFaceName(v: string) {
     .trim()
 }
 
+/** The same person on a shared number? Capitals and extra spaces don't make a new one. */
+export const sameFaceName = (a: string, b: string) => cleanFaceName(a).toLocaleLowerCase() === cleanFaceName(b).toLocaleLowerCase()
+
 /** The guest's form (the selfie comes as a file beside it). */
 export const faceRegisterSchema = z.object({
   name: z.preprocess(

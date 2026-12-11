@@ -330,15 +330,19 @@ export class FaceService {
     await assertFaceAllowed(this.prisma, studioId)
     const e = await this.event(studioId, projectId)
     const digits = q.search?.replace(/\D/g, '')
-    const rows = await this.prisma.faceGuest.findMany({
+    const found = await this.prisma.faceGuest.findMany({
       where: {
         faceEventId: e.id,
         ...(q.side ? { side: q.side } : {}),
         ...(q.status ? { status: q.status } : {}),
         ...(q.search ? { OR: [{ name: { contains: q.search, mode: 'insensitive' } }, ...(digits ? [{ phone: { contains: digits } }] : [])] } : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: 'asc' },
     })
+    // Newest first, but people sharing a number stay together: the first one, then the others right below.
+    const byPhone = new Map<string, typeof found>()
+    for (const g of found) byPhone.set(g.phone, [...(byPhone.get(g.phone) ?? []), g])
+    const rows = [...byPhone.values()].reverse().flat()
     const counts = await this.liveCount(
       rows.map((r) => r.id),
       e.projectId,

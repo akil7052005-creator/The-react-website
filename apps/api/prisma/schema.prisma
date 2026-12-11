@@ -1645,7 +1645,8 @@ model FaceGuest {
   people  FacePerson[]
   face    FaceGuestFace?
 
-  @@unique([faceEventId, phone])
+  /// A number can be shared (a family): one guest per number and name.
+  @@unique([faceEventId, phone, name])
   @@index([faceEventId, status])
   @@map("face_guests")
 }

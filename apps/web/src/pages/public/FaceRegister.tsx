@@ -1,4 +1,4 @@
-import { FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
+import { cleanFaceName, FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, sameFaceName, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { loadFaceFinder, selfieFacesOn } from '../../components/face/engine'
@@ -87,6 +87,21 @@ const store = {
     }
   },
 }
+
+/** Who was registered from this phone, each with their "Delete my data" token (older phones kept the token alone). */
+type Mine = { name: string; phone: string; token: string }
+function readMine(key: string): Mine[] {
+  const raw = store.get(key)
+  if (!raw) return []
+  try {
+    const list: unknown = JSON.parse(raw)
+    if (Array.isArray(list)) return list as Mine[]
+  } catch {
+    /* a token on its own */
+  }
+  return [{ name: '', phone: '', token: raw }]
+}
+const lastTen = (phone: string) => phone.replace(/\D/g, '').slice(-10)
 
 function deviceId() {
   const have = store.get('wm-face-device')
@@ -199,6 +214,12 @@ export default function FaceRegister() {
   const pickRef = useRef<HTMLInputElement>(null)
   const captureRef = useRef<HTMLInputElement>(null)
   const tokenKey = `wm-face-del-${code}`
+  const [mine, setMine] = useState(() => readMine(tokenKey))
+  const keep = (list: Mine[]) => {
+    setMine(list)
+    if (list.length) store.set(tokenKey, JSON.stringify(list))
+    else store.del(tokenKey)
+  }
 
   const load = useCallback(
     () =>
@@ -338,7 +359,8 @@ export default function FaceRegister() {
     if (second) fd.append('selfie2', second.blob, 'selfie2.jpg')
     try {
       const r = await request<FaceRegisterResultDto>('POST', `/public/face/${encodeURIComponent(code)}/register`, { body: fd })
-      store.set(tokenKey, r.deleteToken)
+      const who = cleanFaceName(name)
+      keep([...mine.filter((m) => !(sameFaceName(m.name, who) && lastTen(m.phone) === lastTen(phone))), { name: who, phone, token: r.deleteToken }])
       setStep('done')
     } catch (err) {
       if (isApiError(err) && err.fields?.selfie) {
@@ -352,16 +374,29 @@ export default function FaceRegister() {
     }
   }
 
-  async function deleteMine() {
-    const t = store.get(tokenKey)
-    if (!t || !window.confirm('Delete your selfie and phone number now? You won’t receive your photos.')) return
+  /** The next person on the same number: their own name, selfie and consent. */
+  function addAnother() {
+    setName('')
+    setConsent(false)
+    setSubmitError(null)
+    setDeleted(false)
+    refusals.current = 0
+    startAgain()
+    setStep('details')
+  }
+
+  async function deleteMine(m: Mine) {
+    const ask = mine.length > 1 ? `Delete ${m.name || 'the earlier person'}’s selfie and phone number now? Their photos won’t be sent.` : 'Delete your selfie and phone number now? You won’t receive your photos.'
+    if (!window.confirm(ask)) return
+    setSubmitError(null)
     try {
-      await api.post(`/public/face/${encodeURIComponent(code)}/delete`, { deleteToken: t })
-      store.del(tokenKey)
-      setDeleted(true)
-    } catch {
-      setSubmitError('Couldn’t delete. Please try again.')
+      await api.post(`/public/face/${encodeURIComponent(code)}/delete`, { deleteToken: m.token })
+    } catch (e) {
+      // Not found: already deleted, so it only leaves the list.
+      if (!(isApiError(e) && e.status === 404)) return setSubmitError('Couldn’t delete. Please try again.')
     }
+    keep(mine.filter((x) => x.token !== m.token))
+    setDeleted(true)
   }
 
   if (missing) return <NotFound />
@@ -547,7 +582,7 @@ export default function FaceRegister() {
 
         {step === 'done' && (
           <div className="fg-done" role="status">
-            {deleted ? (
+            {deleted && !mine.length ? (
               <>
                 <i className="bi bi-trash" aria-hidden="true" />
                 <h2>Your data was deleted</h2>
@@ -558,11 +593,21 @@ export default function FaceRegister() {
                 <i className="bi bi-check-circle-fill" aria-hidden="true" />
                 <h2>You’re registered!</h2>
                 <p>We’ll send your photos on WhatsApp once they’re ready.</p>
-                {store.get(tokenKey) && (
-                  <button type="button" className="link fg-delete" onClick={() => void deleteMine()}>
-                    Delete my data
+                {page.state === 'open' && (
+                  <button type="button" className="btn btn-ghost fg-big" onClick={addAnother}>
+                    <i className="bi bi-person-plus" aria-hidden="true" /> Add another person (same number)
                   </button>
                 )}
+                {submitError && (
+                  <p className="fg-error" role="alert">
+                    {submitError}
+                  </p>
+                )}
+                {mine.map((m) => (
+                  <button key={m.token} type="button" className="link fg-delete" onClick={() => void deleteMine(m)}>
+                    {mine.length > 1 ? `Delete ${m.name || 'the earlier person'}’s data` : 'Delete my data'}
+                  </button>
+                ))}
               </>
             )}
           </div>

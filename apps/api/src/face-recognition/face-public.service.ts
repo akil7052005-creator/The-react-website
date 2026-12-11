@@ -7,6 +7,7 @@ import {
   FACE_SELFIE_MAX_BYTES,
   faceRetentionEnd,
   faceWindowState,
+  sameFaceName,
   SELFIE_PROBLEM_TEXT,
   type FaceGalleryDto,
   type FacePageDto,
@@ -32,7 +33,7 @@ import { assertFaceOn, checkSignature, faceUnavailable, hashToken, newToken, sig
 
 /** Registrations per address / per phone (device) in an hour. */
 const PER_IP_HOUR = 30
-const PER_DEVICE_HOUR = 6
+const PER_DEVICE_HOUR = 10 // a family often registers from one phone
 const HOUR = 3_600_000
 
 const closedFor = (state: string) =>
@@ -115,7 +116,7 @@ export class FacePublicService {
     return jpeg
   }
 
-  /** One registration per phone per event: registering again replaces the selfie. */
+  /** One guest per number and name per event: the same two again replaces the selfie; another name is another guest. */
   async register(code: string, b: FaceRegister, file: Express.Multer.File | undefined, ip: string, file2?: Express.Multer.File): Promise<FaceRegisterResultDto> {
     const e = await this.byCode(code)
     const state = await this.state(e)
@@ -133,7 +134,7 @@ export class FacePublicService {
     const second = jpeg2 ? { selfie2Key: await this.storage.save(jpeg2, 'jpg', 'image/jpeg'), selfie2Mime: 'image/jpeg' } : { selfie2Key: null, selfie2Mime: null }
     const deleteToken = newToken()
     const consent = { consentText: consentText(e.retentionDays), consentAt: new Date(), consentIp: ip }
-    const existing = await this.prisma.faceGuest.findUnique({ where: { faceEventId_phone: { faceEventId: e.id, phone: b.phone } } })
+    const existing = (await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id, phone: b.phone } })).find((g) => sameFaceName(g.name, b.name))
     let guestId: string
     if (existing) {
       await this.storage.remove(existing.selfieKey).catch(() => undefined)

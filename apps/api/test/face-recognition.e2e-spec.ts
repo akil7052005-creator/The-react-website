@@ -94,11 +94,11 @@ describe('Face Recognition', () => {
     await pub().get('/api/v1/public/face/not-a-real-code').expect(404)
   })
 
-  it('registration: consent and a real photo required; one per phone (again = new selfie)', async () => {
+  it('registration: consent and a real photo required; one per phone and name (again = new selfie)', async () => {
     await register({ name: 'Priya', phone: '98400 11111', consent: 'false' }, await solid(220, 20, 20)).expect(400)
     await register({ name: 'Priya', phone: '12345' }, await solid(220, 20, 20)).expect(400)
     expect((await register({ name: 'Priya', phone: '98400 11111' }, Buffer.from('not an image at all')).expect(422)).body.error.details.problem).toBe('NOT_IMAGE')
-    const first = (await register({ name: 'Priya <b>K</b>', phone: '98400 11111', side: 'BRIDE' }, await solid(220, 20, 20)).expect(201)).body
+    const first = (await register({ name: 'Priya <K>', phone: '98400 11111', side: 'BRIDE' }, await solid(220, 20, 20)).expect(201)).body
     expect(first).toMatchObject({ updated: false })
     priyaToken = first.deleteToken
     const again = (await register({ name: 'Priya K', phone: '+91 98400-11111' }, await solid(225, 25, 25)).expect(201)).body
@@ -227,6 +227,21 @@ describe('Face Recognition', () => {
     await B.agent.delete(fr(`/guests/${arun.id}`)).expect(404)
     await A.agent.delete(fr(`/guests/${arun.id}`)).expect(204)
     expect(await prisma.faceGuest.count()).toBe(0)
+  })
+
+  it('a shared number: another name is another guest, listed right below the first one', async () => {
+    const phone = '98400 44444'
+    const sign = async (name: string, number: string, red: number) => (await register({ name, phone: number }, await solid(red, 20, 20)).expect(201)).body
+    expect((await sign('Meena', phone, 200)).updated).toBe(false)
+    const meena = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Meena' } })
+    await sign('Ravi', '98400 55555', 210)
+    expect((await sign('Kutty', phone, 220)).updated).toBe(false)
+    // The first person's details and photo stay as they were.
+    expect(await prisma.faceGuest.findUnique({ where: { id: meena.id } })).toEqual(meena)
+    // The same name again (capitals and spaces aside) is that person's new selfie.
+    expect((await sign('  kutty ', phone, 230)).updated).toBe(true)
+    const list = (await A.agent.get(fr('/guests')).expect(200)).body
+    expect(list.map((g: { name: string }) => g.name)).toEqual(['Ravi', 'Meena', 'kutty'])
   })
 
   it('admin: switch off per studio and set limits; read-photo counts shown', async () => {
