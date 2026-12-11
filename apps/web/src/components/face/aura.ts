@@ -1,9 +1,11 @@
 // AuraFace (Apache-2.0): a second, stronger opinion on faces that the first matching only calls "please
 // check". It runs in the studio's browser from the files in /public/vendor/auraface (about 80 MB, fetched
 // only when there is something to double-check). Nothing it reads is stored or sent anywhere.
+// Several faces are read at once, each by its own worker (aura.worker.ts).
 
-const BASE = '/vendor/auraface'
-const SIDE = 112
+import { isMobileDevice } from '../selection/upload/copyPool'
+import type { AuraRequest, AuraResponse } from './aura.worker'
+import { AURA_SIDE as SIDE, openAuraModel } from './auraModel'
 
 /** Cosine similarity from which two faces are one person: no more strangers get through than at 0.48 today (public test faces). */
 export const AURA_SURE = 0.359
@@ -51,48 +53,103 @@ export function alignment(points: Point[]): [number, number, number, number, num
 /** How alike two faces' numbers are (both of length 1): 1 = the same. */
 export const similarity = (a: Float32Array, b: Float32Array) => a.reduce((t, v, i) => t + v * b[i], 0)
 
-interface Runtime {
-  env: { wasm: { wasmPaths: string; numThreads: number } }
-  Tensor: new (type: 'float32', data: Float32Array, dims: number[]) => unknown
-  InferenceSession: {
-    create(model: Uint8Array, options: { executionProviders: string[] }): Promise<{
-      inputNames: string[]
-      outputNames: string[]
-      run(feeds: Record<string, unknown>): Promise<Record<string, { data: Float32Array }>>
-    }>
+type Read = (input: Float32Array) => Promise<Float32Array>
+
+/**
+ * How many faces are read at once. Each worker holds its own copy of the model (about 350 MB), so a phone or
+ * a small computer gets fewer.
+ */
+export function auraWorkerCount(
+  mobile = isMobileDevice(),
+  cores = navigator.hardwareConcurrency || 2,
+  memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4,
+) {
+  if (mobile) return 1
+  if (cores >= 8 && memory >= 8) return 3
+  return cores >= 4 && memory >= 4 ? 2 : 1
+}
+
+/** Hands each face to a reader that is free; the others wait for their turn. */
+export function takeTurns(readers: Read[]): Read {
+  const free = [...readers]
+  const waiting: ((reader: Read) => void)[] = []
+  return async (input) => {
+    const reader = free.pop() ?? (await new Promise<Read>((r) => waiting.push(r)))
+    try {
+      return await reader(input)
+    } finally {
+      const next = waiting.shift()
+      if (next) next(reader)
+      else free.push(reader)
+    }
   }
 }
 
-let loaded: Promise<{ ort: Runtime; session: Awaited<ReturnType<Runtime['InferenceSession']['create']>> }> | null = null
-
-export function loadAura() {
-  loaded ??= (async () => {
-    const at = (file: string) => new URL(`${BASE}/${file}`, window.location.origin).href
-    const ort = (await import(/* @vite-ignore */ at('ort.wasm.min.mjs'))) as Runtime
-    ort.env.wasm.wasmPaths = at('')
-    // One thread: more would need the whole site to be cross-origin isolated.
-    ort.env.wasm.numThreads = 1
-    const parts = await Promise.all(
-      ['auraface.1.bin', 'auraface.2.bin'].map(async (file) => {
-        const res = await fetch(at(file))
-        if (!res.ok) throw new Error(`Could not load the second face check (${res.status})`)
-        return new Uint8Array(await res.arrayBuffer())
-      }),
-    )
-    const model = new Uint8Array(parts[0].length + parts[1].length)
-    model.set(parts[0])
-    model.set(parts[1], parts[0].length)
-    return { ort, session: await ort.InferenceSession.create(model, { executionProviders: ['wasm'] }) }
-  })().catch((e: unknown) => {
-    loaded = null
-    throw e
+/** One message to a worker and its answer (a worker is only asked one thing at a time). */
+function ask(worker: Worker, input?: Float32Array) {
+  return new Promise<Float32Array | undefined>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<AuraResponse>) => ('error' in e.data ? reject(new Error(e.data.error)) : resolve(e.data.numbers))
+    worker.onerror = (e) => reject(new Error(e.message || 'The second face check stopped'))
+    worker.postMessage({ input } satisfies AuraRequest)
   })
-  return loaded
+}
+
+/** The workers that could load the model. The first loads alone, so the model is downloaded once. */
+async function startWorkers() {
+  if (typeof Worker === 'undefined') return []
+  const start = async () => {
+    const worker = new Worker(new URL('./aura.worker.ts', import.meta.url), { type: 'module' })
+    try {
+      await ask(worker)
+      return worker
+    } catch {
+      worker.terminate()
+      return null
+    }
+  }
+  const first = await start()
+  if (!first) return []
+  const rest = await Promise.all(Array.from({ length: auraWorkerCount() - 1 }, start))
+  return [first, ...rest.filter((w) => w !== null)]
+}
+
+async function openPool() {
+  const workers = await startWorkers()
+  // A browser that can't start a worker reads on the page, one face at a time.
+  const readers: Read[] = workers.length ? workers.map((w) => async (input: Float32Array) => (await ask(w, input))!) : [await openAuraModel()]
+  return { size: readers.length, read: takeTurns(readers), stop: () => workers.forEach((w) => w.terminate()) }
+}
+
+let pool: ReturnType<typeof openPool> | null = null
+let users = 0
+
+const getPool = () =>
+  (pool ??= openPool().catch((e: unknown) => {
+    pool = null
+    throw e
+  }))
+
+/** Gets the second model ready and returns how many faces it reads at once. Call closeAura() when done. */
+export async function loadAura() {
+  users++
+  try {
+    return (await getPool()).size
+  } catch (e) {
+    users--
+    throw e
+  }
+}
+
+/** Ends one use of the model: when nobody needs it, the workers are stopped and their memory is freed. */
+export function closeAura() {
+  if (users === 0 || --users > 0) return
+  const old = pool
+  pool = null
+  void old?.then((p) => p.stop())
 }
 
 /** AuraFace's 512 numbers (length 1) for the face with these landmarks on this picture. */
 export async function auraNumbers(canvas: HTMLCanvasElement, points: Point[]) {
-  const { ort, session } = await loadAura()
   const face = Object.assign(document.createElement('canvas'), { width: SIDE, height: SIDE })
   const ctx = face.getContext('2d', { willReadFrequently: true })!
   ctx.imageSmoothingQuality = 'high'
@@ -101,8 +158,8 @@ export async function auraNumbers(canvas: HTMLCanvasElement, points: Point[]) {
   const { data } = ctx.getImageData(0, 0, SIDE, SIDE)
   const input = new Float32Array(3 * SIDE * SIDE)
   for (let i = 0; i < SIDE * SIDE; i++) for (let c = 0; c < 3; c++) input[c * SIDE * SIDE + i] = (data[i * 4 + c] - 127.5) / 127.5
-  const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, SIDE, SIDE]) })
-  const numbers = out[session.outputNames[0]].data
+  const { read } = await getPool()
+  const numbers = await read(input)
   const length = Math.hypot(...numbers) || 1
   return Float32Array.from(numbers, (n) => n / length)
 }

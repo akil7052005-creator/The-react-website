@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { alignment } from './aura'
+import { alignment, auraWorkerCount, takeTurns } from './aura'
 import { secondCheck } from './secondCheck'
 
-const { get, post, auraNumbers } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auraNumbers: vi.fn() }))
+const { get, post, auraNumbers, loadAura, closeAura } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auraNumbers: vi.fn(), loadAura: vi.fn(), closeAura: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api: { get, post } }))
-vi.mock('./aura', async (original) => ({ ...(await original<typeof import('./aura')>()), loadAura: vi.fn(), auraNumbers }))
+vi.mock('./aura', async (original) => ({ ...(await original<typeof import('./aura')>()), loadAura, closeAura, auraNumbers }))
 // A "picture" is just its address; it has one face in its middle.
 vi.mock('./engine', () => ({
   fetchPicture: async (url: string) => url,
@@ -21,6 +21,8 @@ const OTHER = new Float32Array([0, 1])
 
 beforeEach(() => {
   post.mockReset().mockResolvedValue({ added: 1 })
+  loadAura.mockReset().mockResolvedValue(1)
+  closeAura.mockReset()
   auraNumbers.mockReset().mockImplementation(async (canvas: { url: string }) => (canvas.url === 'stranger' ? OTHER : SAME))
   get.mockReset().mockImplementation(async (path: string) =>
     path.endsWith('/people')
@@ -45,10 +47,68 @@ describe('the second check', () => {
     expect(post).toHaveBeenCalledExactlyOnceWith('/face-recognition/p1/people/g1/second-check', { photoIds: ['far'], doubtIds: ['stranger'] })
   })
 
+  it('reads as many photos at once as the model allows, then lets the model go', async () => {
+    loadAura.mockResolvedValue(3)
+    const waiting = Array.from({ length: 7 }, (_, i) => photo(`p${i}`, true))
+    get.mockImplementation(async (path: string) =>
+      path.endsWith('/people') ? { guests: [{ guestId: 'g1', doubtful: 7, selfieUnclear: false, selfieUrl: 'selfie' }] } : { photos: waiting },
+    )
+    let now = 0
+    let most = 0
+    auraNumbers.mockImplementation(async () => {
+      most = Math.max(most, ++now)
+      await new Promise((r) => setTimeout(r, 5))
+      now--
+      return SAME
+    })
+    await secondCheck('p1')
+    expect(most).toBe(3)
+    expect((post.mock.calls[0][1] as { photoIds: string[] }).photoIds.sort()).toEqual(waiting.map((p) => p.photoId))
+    expect(closeAura).toHaveBeenCalledOnce()
+  })
+
+  it('lets the model go when saving fails', async () => {
+    post.mockRejectedValue(new Error('offline'))
+    await expect(secondCheck('p1')).rejects.toThrow('offline')
+    expect(closeAura).toHaveBeenCalledOnce()
+  })
+
   it('does nothing when no photo is waiting', async () => {
     get.mockResolvedValue({ guests: [{ guestId: 'g1', doubtful: 0 }] })
     expect(await secondCheck('p1')).toBe(0)
     expect(auraNumbers).not.toHaveBeenCalled()
+  })
+})
+
+describe('reading several faces at once', () => {
+  it('gives each reader one face at a time and loses none', async () => {
+    const busy = [false, false]
+    const read = takeTurns(
+      busy.map((_, i) => async (input: Float32Array) => {
+        expect(busy[i]).toBe(false)
+        busy[i] = true
+        await new Promise((r) => setTimeout(r, 2))
+        busy[i] = false
+        return input
+      }),
+    )
+    const faces = Array.from({ length: 5 }, (_, n) => new Float32Array([n]))
+    expect((await Promise.all(faces.map(read))).map((f) => f[0])).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('goes on after a face that fails', async () => {
+    const read = takeTurns([async (input: Float32Array) => (input[0] ? input : Promise.reject(new Error('bad face')))])
+    const [first, second] = [read(new Float32Array([0])), read(new Float32Array([1]))]
+    await expect(first).rejects.toThrow('bad face')
+    expect((await second)[0]).toBe(1)
+  })
+
+  it('asks for fewer readers on a phone or a small computer', () => {
+    expect(auraWorkerCount(false, 8, 8)).toBe(3)
+    expect(auraWorkerCount(false, 4, 8)).toBe(2)
+    expect(auraWorkerCount(false, 8, 4)).toBe(2)
+    expect(auraWorkerCount(false, 2, 8)).toBe(1)
+    expect(auraWorkerCount(true, 8, 8)).toBe(1)
   })
 })
 
