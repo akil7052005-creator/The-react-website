@@ -8,6 +8,7 @@ import { PhotoZoom } from '../../components/face/PhotoZoom'
 import { copyGuestOriginals, findOriginals } from '../../components/face/originals'
 import { createRun, lookAgain, peopleBase, readNewSelfies, readPhoto } from '../../components/face/reading'
 import { secondCheck } from '../../components/face/secondCheck'
+import { SendOriginalsModal } from '../../components/face/SendOriginalsModal'
 import { allowSaving, canCopyLocally, PermissionNeeded, pickOriginalsFolder, type DirEntryHandle, type FileEntryHandle } from '../../components/selection/localCopy'
 import { Card, EmptyState, ErrorState, Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
@@ -405,6 +406,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
   const q = useQuery({ queryKey: peopleKey(event.projectId), queryFn: () => api.get<FacePeopleDto>(peopleBase(event.projectId)) })
   const [folders, setFolders] = useState<string[]>(event.setup.scanFolderIds)
   const [useOriginals, setUseOriginals] = useState(false)
+  const [sending, setSending] = useState(false)
   const dirty = folders.slice().sort().join() !== event.setup.scanFolderIds.slice().sort().join()
   const data = q.data
   const { run, progress } = scanner
@@ -494,17 +496,22 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
           <EmptyState icon="people" title="No guests yet" text="Share the QR from QR & Setup. Each guest who registers appears here." />
         ) : (
           <>
-            {canCopyLocally() && guests.some((g) => g.photos > 0) && (
-              <p>
-                <button type="button" className="btn btn-ghost" disabled={Boolean(originals.copying)} onClick={() => void originals.copy()}>
-                  <i className="bi bi-folder-plus" aria-hidden="true" /> Copy originals for all guests
-                </button>{' '}
+            {guests.some((g) => g.photos > 0) && (
+              <div className="fr-person-actions fs-actions">
+                <button type="button" className="btn btn-primary" disabled={Boolean(progress)} onClick={() => setSending(true)}>
+                  <i className="bi bi-send" aria-hidden="true" /> Send photos to all guests
+                </button>
+                {canCopyLocally() && (
+                  <button type="button" className="btn btn-ghost" disabled={Boolean(originals.copying)} onClick={() => void originals.copy()}>
+                    <i className="bi bi-folder-plus" aria-hidden="true" /> Copy originals for all guests
+                  </button>
+                )}
                 {originals.copying && (
                   <span className="muted" role="status">
                     {originals.copying}
                   </span>
                 )}
-              </p>
+              </div>
             )}
             <div className="fr-people" data-testid="face-people">
               {guests.map((g) => (
@@ -514,6 +521,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
           </>
         )}
       </Card>
+      {sending && <SendOriginalsModal projectId={event.projectId} onClose={() => setSending(false)} onChanged={scanner.refresh} />}
     </div>
   )
 }

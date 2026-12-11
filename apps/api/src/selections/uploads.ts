@@ -175,7 +175,8 @@ export class UploadsService {
     let size = 0
     for await (const c of req as AsyncIterable<Buffer>) {
       size += c.length
-      if (size > t.size || size > MAX_PREVIEW_BYTES) throw fileInvalid('Larger than the signed size')
+      // The signed size is already capped for its kind (preview 2 MB, a guest's original 50 MB).
+      if (size > t.size) throw fileInvalid('Larger than the signed size')
       chunks.push(c)
     }
     if (size !== t.size) throw fileInvalid('Smaller than the signed size')

@@ -86,7 +86,7 @@ export function PricingSection() {
           <div className="pub-cards two">
             <article className="pub-card">
               <h3>Do my original photos go online?</h3>
-              <p>No. Only light previews are uploaded. The originals stay on your computer until delivery.</p>
+              <p>Only light previews are uploaded; your originals stay on your computer. The one exception is your own choice: “Send photos to all guests” uploads the guests’ matched photos in original quality.</p>
             </article>
             <article className="pub-card">
               <h3>What happens after the trial?</h3>

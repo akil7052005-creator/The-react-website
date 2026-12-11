@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { writeFileSync } from 'node:fs'
 import { PrismaClient, type StoredFile } from '@prisma/client'
-import { createStorage, isPhotoKey, previewKey, thumbKey, type StorageService } from '../src/infra/storage.service'
+import { createStorage, isOriginalKey, isPhotoKey, previewKey,thumbKey, type StorageService } from '../src/infra/storage.service'
 import { readAll, renderUploadCopies } from '../src/selections/previews.service'
 
 /**
@@ -47,7 +47,8 @@ export async function classify(prisma: PrismaClient, storage: StorageService) {
   const byKey = new Map(files.map((f) => [f.storageKey, f]))
   const rows: Row[] = []
   for await (const o of storage.list()) {
-    if (isPhotoKey(o.key)) continue
+    // originals/ are the guests' photos, sent on purpose: never cleaned out here.
+    if (isPhotoKey(o.key) || isOriginalKey(o.key)) continue
     const f = byKey.get(o.key)
     if (!f) {
       rows.push({ key: o.key, size: o.size, category: 'unknown', fileId: null, photoIds: [] })

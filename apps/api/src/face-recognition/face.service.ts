@@ -30,7 +30,7 @@ import { config } from '../config'
 import { fileUrls } from '../core/files.service'
 import { LedgerService } from '../core/ledger.service'
 import { waLink } from '../core/messaging.service'
-import { StorageService } from '../infra/storage.service'
+import { ORIGINAL_PREFIX, StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
@@ -276,12 +276,21 @@ export class FaceService {
     this.log.log(`setup deleted for project ${projectId}`)
   }
 
-  /** Deletes the selfies, guests, face records and cover of an event (retention end or delete). */
-  async purge(e: Pick<FaceEvent, 'id' | 'coverKey'>) {
+  /** Deletes the selfies, guests, face records, cover and sent originals of an event (retention end or delete). */
+  async purge(e: Pick<FaceEvent, 'id' | 'coverKey' | 'projectId'>) {
     const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { selfieKey: true, selfie2Key: true } })
     for (const g of guests) for (const key of [g.selfieKey, g.selfie2Key]) if (key) await this.storage.remove(key).catch(() => undefined)
     if (e.coverKey) await this.storage.remove(e.coverKey).catch(() => undefined)
+    // The originals uploaded for these guests' links (also of a deleted project); the wedding photos themselves stay.
+    const originals = await this.prisma.storedFile.findMany({
+      where: { storageKey: { startsWith: ORIGINAL_PREFIX }, photoOriginal: { is: { selectionId: e.projectId } } },
+      select: { id: true, storageKey: true },
+    })
+    for (const f of originals) await this.storage.remove(f.storageKey).catch(() => undefined)
+    const originalIds = originals.map((f) => f.id)
     await this.prisma.$transaction([
+      this.prisma.photo.updateMany({ where: { originalFileId: { in: originalIds } }, data: { originalFileId: null } }),
+      this.prisma.storedFile.updateMany({ where: { id: { in: originalIds }, deletedAt: null }, data: { deletedAt: new Date() } }),
       this.prisma.faceGuest.deleteMany({ where: { faceEventId: e.id } }),
       this.prisma.facePhoto.deleteMany({ where: { faceEventId: e.id } }),
       this.prisma.faceScanJob.deleteMany({ where: { faceEventId: e.id } }),

@@ -40,7 +40,7 @@ const ABOUT_ITEMS = [
     icon: 'shield-lock',
     title: 'What we believe',
     line: 'Originals stay with the photographer',
-    body: 'Only light previews go online: the full-size photos never leave your computer. Couples pick on their phone, with no app to install.',
+    body: 'Only light previews go online: the full-size photos stay on your computer unless you send them to your guests. Couples pick on their phone, with no app to install.',
   },
   {
     key: 'for',

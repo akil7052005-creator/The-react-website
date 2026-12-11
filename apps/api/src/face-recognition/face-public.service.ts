@@ -16,10 +16,11 @@ import {
 } from '@weddyzone/shared'
 import archiver from 'archiver'
 import type { Response } from 'express'
+import { extname } from 'node:path'
 import sharp from 'sharp'
 import { AppError, notFound } from '../common/errors'
 import { toIso } from '../common/util'
-import { StorageService } from '../infra/storage.service'
+import { asDownload, sentOriginal, StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { PhotoPreviewService } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
@@ -190,7 +191,7 @@ export class FacePublicService {
   /** The guest's reviewed photos (not removed, still in the project). */
   private async galleryPhotos(g: Awaited<ReturnType<FacePublicService['galleryGuest']>>) {
     const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }], omit: { descriptor: true } })
-    const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: g.event.projectId, deletedAt: null, file: { mimeType: { startsWith: 'image/' } } }, include: { file: true, thumb: true } })
+    const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: g.event.projectId, deletedAt: null, file: { mimeType: { startsWith: 'image/' } } }, include: { file: true, thumb: true, originalFile: true } })
     const byId = new Map(photos.map((p) => [p.id, p]))
     return matches.filter((m) => byId.has(m.photoId)).map((m) => ({ matchId: m.id, photo: byId.get(m.photoId)! }))
   }
@@ -226,6 +227,9 @@ export class FacePublicService {
     const g = await this.galleryGuest(token)
     const item = (await this.galleryPhotos(g)).find((p) => p.matchId === matchId)
     if (!item) throw notFound('Photo')
+    // The studio sent this photo in original quality: the download is that file, as it is.
+    const full = variant === 'download' ? sentOriginal(item.photo.originalFile) : null
+    if (full) return this.download(full, res)
     const source = variant === 'thumb' && item.photo.thumb ? item.photo.thumb : item.photo.file
     const buffer = await this.previews.downloadFor(source, await this.watermarkOf(g))
     if (!buffer) throw notFound('Photo')
@@ -249,13 +253,49 @@ export class FacePublicService {
     const zip = archiver('zip', { store: true })
     zip.on('error', () => res.destroy())
     zip.pipe(res)
+    const gone = new Promise<void>((done) => res.once('close', done))
     let n = 0
     for (const { photo } of list) {
+      const full = sentOriginal(photo.originalFile)
+      const stream = full ? await this.storage.open(full.storageKey) : null
+      if (full && stream) {
+        const name = `photo-${String(++n).padStart(3, '0')}${extname(full.storageKey)}`
+        stream.on('error', () => res.destroy())
+        const written = new Promise<void>((done) => {
+          const entered = (entry: { name: string }) => {
+            if (entry.name !== name) return
+            zip.off('entry', entered)
+            done()
+          }
+          zip.on('entry', entered)
+        })
+        zip.append(stream, { name })
+        // One at a time: originals are large, so only the one being written is open.
+        await Promise.race([written, gone])
+        if (res.destroyed) return void zip.abort()
+        continue
+      }
       const buffer = await this.previews.downloadFor(photo.file, watermark)
       if (buffer) zip.append(buffer, { name: `photo-${String(++n).padStart(3, '0')}.jpg` })
     }
     await zip.finalize()
     this.log.log(`gallery ZIP downloaded by guest ${g.id}`)
+  }
+
+  /** A guest's original: straight from the bucket, or (local storage) through the API. */
+  private async download(file: { storageKey: string; originalName: string; mimeType: string; size: number }, res: Response) {
+    const url = await this.storage.signGet(file.storageKey, file.originalName)
+    if (url) return res.redirect(302, url)
+    const stream = await this.storage.open(file.storageKey)
+    if (!stream) throw notFound('Photo')
+    res.setHeader('Content-Type', file.mimeType)
+    res.setHeader('Content-Length', String(file.size))
+    res.setHeader('Content-Disposition', asDownload(file.originalName))
+    res.setHeader('Cache-Control', 'private, max-age=3600')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    stream.on('error', () => res.destroy())
+    res.once('close', () => stream.destroy())
+    stream.pipe(res)
   }
 
   /** "Delete my data" from the gallery. */

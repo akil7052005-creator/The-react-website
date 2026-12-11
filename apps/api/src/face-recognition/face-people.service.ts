@@ -10,13 +10,16 @@ import {
   faceDistance,
   LOOK_BYTES,
   LOOK_FACE_MAX,
+  ORIGINAL_TYPES,
   pickMoreFaces,
   type FaceConfirm,
   type FaceCoverDto,
   type FaceGuestOriginalsDto,
   type FaceGuestPhotosDto,
   type FaceGuestStatus,
+  type FaceOriginal,
   type FaceOriginalDto,
+  type FaceOriginalSignDto,
   type FacePeopleDto,
   type FacePeopleFolders,
   type FacePeopleGuestDto,
@@ -30,7 +33,8 @@ import type { Response } from 'express'
 import { extname } from 'node:path'
 import { badRequest, notFound } from '../common/errors'
 import { fileUrls } from '../core/files.service'
-import { StorageService } from '../infra/storage.service'
+import { UsageService } from '../core/usage.service'
+import { originalKey, sentOriginal, StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
 import { assertFaceAllowed } from './face-access'
@@ -71,6 +75,7 @@ export class FacePeopleService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly faces: FaceService,
+    private readonly usage: UsageService,
   ) {}
 
   /** The studio's own event; 404 when Face Recognition is off (checked in assertFaceAllowed). */
@@ -403,14 +408,66 @@ export class FacePeopleService {
     return this.detail(studioId, projectId, guestId)
   }
 
-  /** Each guest's sure photos, to copy their originals from the studio's computer. */
+  /** Each guest's sure photos, to copy their originals from the studio's computer, or to send them. */
   async originals(studioId: string, projectId: string): Promise<FaceGuestOriginalsDto> {
     const e = await this.event(studioId, projectId)
-    const rows = await this.guestRows(e)
+    const rows = (await this.guestRows(e)).filter((r) => r.sure.length)
+    const ids = [...new Set(rows.flatMap((r) => r.sure.map((m) => m.photoId)))]
+    const kept = await this.prisma.photo.findMany({ where: { id: { in: ids } }, select: { id: true, originalFile: { select: { storageKey: true, deletedAt: true } } } })
+    const uploaded = new Set(kept.filter((p) => sentOriginal(p.originalFile)).map((p) => p.id))
     return {
       event: e.project.event.title,
-      guests: rows.filter((r) => r.sure.length).map((r) => ({ guestId: r.dto.guestId, number: r.dto.number, name: r.dto.name, phone: r.dto.phone, photos: r.sure.map((m) => original(r.photo(m.photoId))) })),
+      guests: rows.map((r) => ({
+        guestId: r.dto.guestId,
+        number: r.dto.number,
+        name: r.dto.name,
+        phone: r.dto.phone,
+        status: r.dto.status,
+        doubtful: r.dto.doubtful,
+        photos: r.sure.map((m) => {
+          const p = r.photo(m.photoId)
+          return { ...original(p), thumbUrl: thumbOf(p), uploaded: uploaded.has(p.id) }
+        }),
+      })),
     }
+  }
+
+  /** A guest's sure photo of this event. No other photo's original may be uploaded. */
+  private async sendable(e: { id: string; projectId: string }, photoId: string) {
+    const photo = await this.prisma.photo.findFirst({
+      where: { id: photoId, selectionId: e.projectId, deletedAt: null },
+      select: { id: true, eventId: true, originalName: true, sha256: true, originalFile: { select: { storageKey: true, deletedAt: true } } },
+    })
+    if (!photo) throw notFound('Photo')
+    const match = await this.prisma.faceMatch.findFirst({ where: { photoId, removed: false, doubtful: false, guest: { faceEventId: e.id } }, select: { id: true } })
+    if (!match) throw notFound('Photo')
+    return { ...photo, uploaded: Boolean(sentOriginal(photo.originalFile)) }
+  }
+
+  /** Where the browser PUTs one matched photo's original, unless it is already uploaded. */
+  async signOriginal(studioId: string, projectId: string, b: FaceOriginal): Promise<FaceOriginalSignDto> {
+    const e = await this.event(studioId, projectId)
+    const p = await this.sendable(e, b.photoId)
+    if (p.uploaded) return { uploaded: true }
+    // The fingerprint taken when the photo was uploaded: any other file is not its original.
+    if (p.sha256 && p.sha256 !== b.sha256) throw badRequest('That file is not the original of this photo')
+    await this.usage.assertStorage(studioId, b.size)
+    const { url, headers } = await this.storage.signPutOriginal(originalKey(p.eventId, p.id, b.ext), ORIGINAL_TYPES[b.ext], b.size)
+    return { uploaded: false, put: { url, headers } }
+  }
+
+  /** The original is in storage: kept beside its photo, and counted in the studio's storage. */
+  async originalDone(studioId: string, projectId: string, b: FaceOriginal) {
+    const e = await this.event(studioId, projectId)
+    const p = await this.sendable(e, b.photoId)
+    if (p.uploaded) return { ok: true }
+    const key = originalKey(p.eventId, p.id, b.ext)
+    if ((await this.storage.size(key)) !== b.size) throw badRequest('The upload did not finish. Try again.')
+    const name = `${(p.originalName ?? 'photo').replace(/\.[^.]*$/, '').slice(0, 180)}.${b.ext}`
+    const data = { studioId, kind: 'PHOTO' as const, originalName: name, mimeType: ORIGINAL_TYPES[b.ext], size: b.size, checksum: b.sha256, deletedAt: null }
+    const file = await this.prisma.storedFile.upsert({ where: { storageKey: key }, create: { storageKey: key, ...data }, update: data })
+    await this.prisma.photo.update({ where: { id: p.id }, data: { originalFileId: file.id } })
+    return { ok: true }
   }
 
   /** One guest's sure photos (the stored copies) as a ZIP, named after the studio's own file names. */

@@ -1,9 +1,11 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
-import { faceConfirmSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
+import { Throttle } from '@nestjs/throttler'
+import { faceConfirmSchema, faceOriginalSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FaceOriginal, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
 import type { Response } from 'express'
 import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
+import { config } from '../config'
 import { FacePeopleService } from './face-people.service'
 
 // The People page: 404 unless Face Recognition is on; VIP checked each call.
@@ -43,6 +45,23 @@ export class FacePeopleController {
   @Get('originals')
   originals(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string) {
     return this.people.originals(studioId, projectId)
+  }
+
+  // "Send photos to all guests": two calls per matched photo, as many as there are photos.
+  @Throttle({ default: { limit: config().RATE_LIMIT_UPLOADS_PER_MIN, ttl: 60_000 } })
+  @Post('originals/sign')
+  @HttpCode(200)
+  @ApiZodBody(faceOriginalSchema)
+  signOriginal(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(zod(faceOriginalSchema)) body: FaceOriginal) {
+    return this.people.signOriginal(studioId, projectId, body)
+  }
+
+  @Throttle({ default: { limit: config().RATE_LIMIT_UPLOADS_PER_MIN, ttl: 60_000 } })
+  @Post('originals/done')
+  @HttpCode(200)
+  @ApiZodBody(faceOriginalSchema)
+  originalDone(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(zod(faceOriginalSchema)) body: FaceOriginal) {
+    return this.people.originalDone(studioId, projectId, body)
   }
 
   @Get(':guestId')

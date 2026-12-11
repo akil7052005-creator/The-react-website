@@ -124,6 +124,34 @@ export type FaceSecondCheck = z.output<typeof faceSecondCheckSchema>
 export const facePeopleFoldersSchema = z.object({ folderIds: z.array(z.string().uuid()).min(1).max(200) })
 export type FacePeopleFolders = z.output<typeof facePeopleFoldersSchema>
 
+// ---------------------------------------------------------------- originals sent to guests
+// "Send photos to all guests": the originals of the guests' matched photos (only those) are uploaded, and
+// each guest's link downloads them as they are.
+
+/** File types a guest gets as they are. RAW and TIFF don't open on a phone, so they are never uploaded. */
+export const ORIGINAL_TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' } as const
+export type OriginalExt = keyof typeof ORIGINAL_TYPES
+export const MAX_ORIGINAL_BYTES = 50 * 1024 * 1024
+
+export function originalExt(name: string): OriginalExt | null {
+  const ext = /\.(jpg|jpeg|png|webp|heic|heif)$/i.exec(name)?.[1].toLowerCase()
+  return ext ? ((ext === 'jpeg' ? 'jpg' : ext) as OriginalExt) : null
+}
+
+export const faceOriginalSchema = z.object({
+  photoId: z.string().uuid(),
+  ext: z.enum(['jpg', 'png', 'webp', 'heic', 'heif']),
+  size: z.number().int().min(1).max(MAX_ORIGINAL_BYTES, 'The file is larger than 50 MB'),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'Invalid file fingerprint'),
+})
+export type FaceOriginal = z.output<typeof faceOriginalSchema>
+
+/** Already uploaded, or where to PUT the file. */
+export interface FaceOriginalSignDto {
+  uploaded: boolean
+  put?: { url: string; headers: Record<string, string> }
+}
+
 // ---------------------------------------------------------------- API shapes
 
 /**
@@ -197,10 +225,20 @@ export interface FaceGuestPhotosDto {
   photos: { photoId: string; thumbUrl: string; url: string; doubtful: boolean; basis: FaceMatchBasis; again: boolean; box: number[]; check?: boolean }[]
 }
 
-/** Each guest's sure photos, to copy their originals into a folder per guest. */
+/** Each guest's sure photos, to copy their originals into a folder per guest, or to send them. */
 export interface FaceGuestOriginalsDto {
   event: string
-  guests: { guestId: string; number: number; name: string; phone: string; photos: FaceOriginalDto[] }[]
+  guests: {
+    guestId: string
+    number: number
+    name: string
+    phone: string
+    status: FaceGuestStatus
+    /** Photos still waiting for "Yes": they are not sent. */
+    doubtful: number
+    /** `uploaded`: the guest's link already downloads this photo's original. */
+    photos: (FaceOriginalDto & { thumbUrl: string; uploaded: boolean })[]
+  }[]
 }
 
 /** "1 · Ravi" */

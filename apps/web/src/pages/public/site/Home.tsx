@@ -102,7 +102,7 @@ export default function Home({ panel }: { panel?: Arrival }) {
               <h3>
                 <i className="bi bi-shield-lock" aria-hidden="true" /> Your originals stay yours
               </h3>
-              <p>Only light previews go online. The full-size photos never leave your computer.</p>
+              <p>Only light previews go online. The full-size photos stay on your computer unless you send them to your guests.</p>
             </article>
             <article className="pub-card">
               <h3>

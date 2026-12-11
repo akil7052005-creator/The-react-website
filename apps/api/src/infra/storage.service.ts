@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { Injectable } from '@nestjs/common'
+import { MAX_ORIGINAL_BYTES } from '@weddyzone/shared'
 import { createHmac, randomUUID, timingSafeEqual } from 'crypto'
 import { createReadStream } from 'fs'
 import { access, mkdir, readdir, rm, stat, writeFile } from 'fs/promises'
@@ -17,7 +18,7 @@ export function newStorageKey(ext: string, now = new Date()) {
 //
 // Photos never reach the bucket as originals: the browser uploads a 2048 px preview and a 400 px
 // thumbnail, each under its own prefix. Every photo key the API signs or accepts goes through
-// assertPhotoKey, so the upload routes can't write anything else.
+// assertPhotoKey, so the upload routes can't write anything else. (The one exception is below.)
 
 /** Largest preview or thumbnail accepted (a 2048 px WebP is about 250–450 KB). */
 export const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
@@ -39,6 +40,29 @@ export const previewKey = (eventId: string, photoId: string, ext: 'webp' | 'jpg'
 export const thumbKey = (eventId: string, photoId: string, ext: 'webp' | 'jpg') => assertPhotoKey(`${THUMB_PREFIX}${eventId}/${photoId}.${ext}`)
 /** A preview the server made from the uploaded one (watermark, smaller size). */
 export const renderedPreviewKey = (eventId: string, name: string) => assertPhotoKey(`${PREVIEW_PREFIX}${eventId}/wm/${name}.jpg`)
+
+// ---------------------------------------------------------------- originals sent to guests
+//
+// The one case an original leaves the studio's computer: the matched photos of registered guests
+// (Face Recognition → "Send photos to all guests"). Kept apart, under originals/.
+
+export const ORIGINAL_PREFIX = 'originals/'
+const ORIGINAL_KEY = new RegExp(`^originals/${UUID}/${UUID}\\.(jpg|png|webp|heic|heif)$`)
+
+export const isOriginalKey = (key: string) => ORIGINAL_KEY.test(key)
+
+export function assertOriginalKey(key: string) {
+  if (!isOriginalKey(key)) throw new Error(`Refused storage key outside originals/: ${key}`)
+  return key
+}
+
+export const originalKey = (eventId: string, photoId: string, ext: string) => assertOriginalKey(`${ORIGINAL_PREFIX}${eventId}/${photoId}.${ext}`)
+
+/** The file, if it is a live original uploaded for guests (an original kept by an old upload doesn't count). */
+export const sentOriginal = <T extends { storageKey: string; deletedAt: Date | null }>(f: T | null | undefined) => (f && !f.deletedAt && isOriginalKey(f.storageKey) ? f : null)
+
+/** "attachment; filename=…" with only characters every browser and the bucket accept. */
+export const asDownload = (filename: string) => `attachment; filename="${filename.replace(/[^\w. ()-]+/g, '-')}"`
 
 /** Signed upload links last this long. */
 export const SIGNED_PUT_SECONDS = 15 * 60
@@ -80,6 +104,10 @@ export abstract class StorageService {
   abstract size(key: string): Promise<number | null>
   /** A link the browser can PUT one preview or thumbnail to (photo keys only). */
   abstract signPut(key: string, contentType: string, size: number): Promise<SignedPut>
+  /** A link the browser can PUT one guest's original to (original keys only). */
+  abstract signPutOriginal(key: string, contentType: string, size: number): Promise<SignedPut>
+  /** A link that downloads the object straight from the bucket as `filename`; null: serve it through the API. */
+  abstract signGet(key: string, filename: string): Promise<string | null>
   /** Every object (or those under `prefix`), for the cleanup report. */
   abstract list(prefix?: string): AsyncIterable<ListedObject>
 }
@@ -106,7 +134,8 @@ export function readLocalUploadToken(token: string): { key: string; contentType:
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString()) as { k: string; t: string; s: number; e: number }
-    if (Date.now() > p.e || !isPhotoKey(p.k) || p.s > MAX_PREVIEW_BYTES) return null
+    const largest = isPhotoKey(p.k) ? MAX_PREVIEW_BYTES : isOriginalKey(p.k) ? MAX_ORIGINAL_BYTES : 0
+    if (Date.now() > p.e || p.s > largest) return null
     return { key: p.k, contentType: p.t, size: p.s }
   } catch {
     return null
@@ -161,7 +190,18 @@ export class LocalStorageService extends StorageService {
   }
 
   async signPut(key: string, contentType: string, size: number): Promise<SignedPut> {
-    assertPhotoKey(key)
+    return this.localPut(assertPhotoKey(key), contentType, size)
+  }
+
+  async signPutOriginal(key: string, contentType: string, size: number): Promise<SignedPut> {
+    return this.localPut(assertOriginalKey(key), contentType, size)
+  }
+
+  async signGet(_key: string, _filename: string): Promise<string | null> {
+    return null
+  }
+
+  private localPut(key: string, contentType: string, size: number): SignedPut {
     const expires = Date.now() + SIGNED_PUT_SECONDS * 1000
     const url = `/api/v1/uploads/local/${localUploadToken(key, contentType, size, expires)}`
     return { key, url, headers: { 'Content-Type': contentType }, expiresAt: new Date(expires).toISOString() }
@@ -256,6 +296,22 @@ export class S3StorageService extends StorageService {
   async signPut(key: string, contentType: string, size: number): Promise<SignedPut> {
     assertPhotoKey(key)
     if (size > MAX_PREVIEW_BYTES) throw new Error('Preview larger than 2 MB')
+    return this.presignedPut(key, contentType, size)
+  }
+
+  async signPutOriginal(key: string, contentType: string, size: number): Promise<SignedPut> {
+    assertOriginalKey(key)
+    if (size > MAX_ORIGINAL_BYTES) throw new Error('Original larger than 50 MB')
+    return this.presignedPut(key, contentType, size)
+  }
+
+  /** A presigned download, so a large original never passes through the API. */
+  async signGet(key: string, filename: string): Promise<string | null> {
+    const cmd = new GetObjectCommand({ Bucket: this.bucket, Key: key, ResponseContentDisposition: asDownload(filename) })
+    return getSignedUrl(this.client, cmd, { expiresIn: SIGNED_PUT_SECONDS })
+  }
+
+  private async presignedPut(key: string, contentType: string, size: number): Promise<SignedPut> {
     const cmd = new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType, ContentLength: size })
     const url = await getSignedUrl(this.client, cmd, { expiresIn: SIGNED_PUT_SECONDS, signableHeaders: new Set(['content-type', 'content-length']) })
     return { key, url, headers: { 'Content-Type': contentType }, expiresAt: new Date(Date.now() + SIGNED_PUT_SECONDS * 1000).toISOString() }
