@@ -374,6 +374,84 @@ test('studio: guests are found in the originals while a folder uploads', async (
   await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read')
 })
 
+/**
+ * An upload with two registered guests, where the server fails on the upload's second look (the requests that say
+ * `again`). `failWith(photoId)` gives the status to fail with, or null to let the request through.
+ */
+async function uploadWhileSecondLookFails(page: Page, name: string, failWith: (photoId: string) => number | null) {
+  const p = await setup(page, name)
+  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
+  const dir = join(test.info().outputPath('shoot'), 'Reception')
+  mkdirSync(dir, { recursive: true })
+  const files = readdirSync(SAMPLES!).filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
+  for (const f of files) copyFileSync(join(SAMPLES!, f), join(dir, f))
+  const failed: string[] = []
+  // These tests are about the second look. The second face check (an 81 MB model) is a separate step, so it is switched off here: it just fails fast.
+  await page.route('**/vendor/auraface/**', (route) => route.abort())
+  await page.route('**/people/photo', async (route) => {
+    const body = route.request().postDataJSON() as { photoId: string; again?: boolean }
+    const status = body.again ? failWith(body.photoId) : null
+    if (!status) return route.continue()
+    failed.push(body.photoId)
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code: 'E2E_INJECTED', message: 'Injected failure' } }) })
+  })
+  await page.goto(`/photo-selection/${p.id}`)
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
+  await (await chooser).setFiles(dir)
+  const dialog = page.getByRole('dialog', { name: 'Select Folders to Upload' })
+  await expect(dialog.getByTestId('find-guests').getByRole('checkbox')).toBeChecked()
+  await dialog.getByTestId('start-upload').click()
+  await expect(page.getByText(`Looked for guests in ${files.length} photos`)).toBeVisible({ timeout: 400_000 })
+  return { p, files, failed }
+}
+
+/** What the People page says about each guest after an upload: "name: N sure, M to check". */
+async function foundFor(page: Page, projectId: string) {
+  const people = await (await page.request.get(`${fr}/${projectId}/people`)).json()
+  expect(people.pending).toEqual([])
+  const out: string[] = []
+  for (const g of people.guests as { guestId: string; name: string }[]) {
+    const d = await (await page.request.get(`${fr}/${projectId}/people/${g.guestId}`)).json()
+    const sure = d.photos.filter((x: { doubtful: boolean }) => !x.doubtful).length
+    out.push(`${g.name}: ${sure} sure, ${d.photos.length - sure} to check`)
+  }
+  return out
+}
+
+test('studio: a photo the server fails on in the upload’s second look is tried again, and found', async ({ page }) => {
+  test.setTimeout(600_000)
+  await login(page)
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
+  // The same upload twice: once with nothing going wrong, once where every photo fails its first second look (the server is busy).
+  const calm = await uploadWhileSecondLookFails(page, 'Calm', () => null)
+  expect(calm.failed).toEqual([])
+  const found = await foundFor(page, calm.p.id)
+  const seen = new Set<string>()
+  const busy = await uploadWhileSecondLookFails(page, 'Busy', (id) => (seen.has(id) ? null : (seen.add(id), 503)))
+  expect(busy.failed.length).toBeGreaterThan(0)
+  // Nothing was left unchecked, so no warning, and every guest has exactly what the calm upload found.
+  await expect(page.getByText(/could not be checked a second time/)).toHaveCount(0)
+  expect(await foundFor(page, busy.p.id)).toEqual(found)
+  console.log(`  ${busy.failed.length} second-look requests were failed on purpose and all recovered: ${found.join(' | ')}`)
+})
+
+test('studio: when the upload’s second look keeps failing, the upload says so and points to Look again', async ({ page }) => {
+  test.setTimeout(600_000)
+  await login(page)
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
+  const { p, failed } = await uploadWhileSecondLookFails(page, 'Missed', () => 404)
+  expect(failed.length).toBeGreaterThan(0)
+  await expect(page.getByText(/could not be checked a second time/)).toBeVisible()
+  await expect(page.getByText(/Press “Look again for missed photos” on the People page/)).toBeVisible()
+  await shot(page, 'second-look-warning')
+  // What step 1 found is kept, and the photos are all read: only the second look was left undone.
+  const people = await (await page.request.get(`${fr}/${p.id}/people`)).json()
+  expect(people.pending).toEqual([])
+  console.log(`  ${failed.length} second-look requests failed for good; the upload said so`)
+})
+
 test('studio: QR & Setup keeps everything inside its box at common screen widths', async ({ page }) => {
   await login(page)
   test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED and the demo studio on VIP')
