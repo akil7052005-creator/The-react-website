@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../lib/api', () => ({ api: { post: vi.fn(), get: vi.fn() } }))
 vi.mock('./engine', () => ({ loadFaceEngine: vi.fn(), readFaces: vi.fn(), readSelfie: vi.fn() }))
+vi.mock('./secondCheck', () => ({ secondCheck: vi.fn() }))
 
 import { api } from '../../lib/api'
 import { readFaces } from './engine'
+import { secondCheck } from './secondCheck'
 import { createRun, createUploadReader, lookAgain, readPhoto } from './reading'
 
 const post = vi.mocked(api.post)
@@ -16,6 +18,7 @@ describe('reading photos, then looking again with what was learned', () => {
   beforeEach(() => {
     post.mockReset()
     vi.mocked(readFaces).mockReset()
+    vi.mocked(secondCheck).mockReset().mockResolvedValue(0)
   })
 
   const read = (faces: ReturnType<typeof face>[]) => vi.mocked(readFaces).mockResolvedValueOnce({ aspect: 1.5, faces })
@@ -96,19 +99,63 @@ describe('reading photos, then looking again with what was learned', () => {
     expect(two.byLook).toBe(3)
   })
 
-  it('skips a photo that fails the second time, and stops when asked', async () => {
-    const run = createRun()
+  /** Three photos held back for the second look; step 1 learned something from A so there is a second look. */
+  const held = async (run = createRun()) => {
     for (const id of ['A', 'B', 'C']) {
       read([face(id)])
       post.mockResolvedValueOnce(result([], id === 'A' ? 1 : 0, 0))
       await readPhoto('p1', `photo-${id}`, new Blob(['x']), run)
     }
-    post.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(result([0], 0, 1))
+    return run
+  }
+  const refused = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status })
+
+  it('skips a photo the server refuses for good, and stops when asked', async () => {
+    const run = await held()
+    post.mockRejectedValueOnce(refused(404)).mockResolvedValueOnce(result([0], 0, 1))
     let calls = 0
-    await lookAgain('p1', run, undefined, () => ++calls > 2)
-    // A failed (skipped), B was found, and it stopped before C.
+    await lookAgain('p1', run, undefined, () => ++calls > 2, false, [0, 0])
+    // A was refused (not tried again, it would fail the same way), B was found, and it stopped before C.
     expect(post).toHaveBeenCalledTimes(3 + 2)
     expect(run.added).toBe(1)
+    expect([...run.missed]).toEqual(['photo-A'])
+  })
+
+  /** Photos are sent three at a time, so a photo's failures are planned by its id, not by the order of calls. */
+  const failing = (plan: Record<string, unknown[]>) => {
+    const tries = new Map<string, number>()
+    post.mockImplementation((async (_url: string, body: { photoId: string }) => {
+      const n = (tries.get(body.photoId) ?? 0) + 1
+      tries.set(body.photoId, n)
+      const bad = plan[body.photoId]?.[n - 1]
+      if (bad) throw bad
+      return result([0], 0, 1)
+    }) as never)
+    return tries
+  }
+
+  it('tries a photo again when the server is busy or the connection drops, and finds it', async () => {
+    const run = await held()
+    const tries = failing({ 'photo-A': [refused(429), new Error('offline')] })
+    await lookAgain('p1', run, undefined, undefined, false, [0, 0])
+    // A: refused (429), dropped, then found on the third try; B and C found at once.
+    expect(tries.get('photo-A')).toBe(3)
+    expect(post).toHaveBeenCalledTimes(3 + 5)
+    expect(run.added).toBe(3)
+    expect(run.missed.size).toBe(0)
+  })
+
+  it('lists a photo that still fails after trying again, and sends only that one in the next round', async () => {
+    const run = await held()
+    // Round 1: A fails 3 times, B and C are found. Round 2 (nothing new was learned): only A, which then works.
+    const tries = failing({ 'photo-A': [refused(503), refused(503), refused(503)] })
+    await lookAgain('p1', run, undefined, undefined, false, [0, 0])
+    expect(tries.get('photo-A')).toBe(4)
+    expect(tries.get('photo-B')).toBe(1)
+    expect(tries.get('photo-C')).toBe(1)
+    expect(post).toHaveBeenCalledTimes(3 + 3 + 2 + 1)
+    expect(run.added).toBe(3)
+    expect(run.missed.size).toBe(0)
   })
 
   it('"always" makes the first round even when this run learned nothing', async () => {
@@ -155,6 +202,22 @@ describe('reading photos, then looking again with what was learned', () => {
       await reader.done()
       expect(post).toHaveBeenCalledTimes(2)
       expect(post.mock.calls[1][1]).toMatchObject({ photoId: 'photo-0', again: true })
+    })
+
+    it('says when the second look or the second face check could not finish, so the studio presses Look again', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      post.mockRejectedValue(refused(404))
+      vi.mocked(secondCheck).mockRejectedValueOnce(new Error('no model'))
+      const out = await reader.done()
+      expect(out).toMatchObject({ unchecked: 1, secondCheckFailed: true, added: 0 })
+    })
+
+    it('reports nothing unfinished when everything was checked', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      post.mockResolvedValueOnce(result([0], 0, 1))
+      const out = await reader.done()
+      expect(out).toMatchObject({ unchecked: 0, added: 1 })
+      expect(out.secondCheckFailed).toBeUndefined()
     })
 
     it('does nothing more when every face was taken in step 1, and not at all when it was stopped', async () => {

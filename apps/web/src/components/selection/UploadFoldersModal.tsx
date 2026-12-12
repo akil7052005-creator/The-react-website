@@ -374,9 +374,16 @@ export function UploadFoldersModal({
       const r = await faceReader.current.done()
       if (!outcome.cancelled && r.queued) {
         const guess = r.byLook ? `${r.byLook.toLocaleString('en-IN')} found only by what the guest wears: please check ${r.byLook === 1 ? 'it' : 'them'}. ` : ''
-        toast.success(`Looked for guests in ${r.read.toLocaleString('en-IN')} photo${r.read === 1 ? '' : 's'}`, {
-          description: guess + (r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.'),
-          duration: 10_000,
+        // The second look and the second face check run unseen: say so when they could not finish, so the studio presses Look again.
+        const unfinished = [
+          r.unchecked ? `${r.unchecked.toLocaleString('en-IN')} photo${r.unchecked === 1 ? '' : 's'} could not be checked a second time.` : '',
+          r.secondCheckFailed ? 'The second face check could not run on this computer.' : '',
+        ].filter(Boolean)
+        const again = unfinished.length ? `${unfinished.join(' ')} Press “Look again for missed photos” on the People page. ` : ''
+        const show = unfinished.length ? toast.warning : toast.success
+        show(`Looked for guests in ${r.read.toLocaleString('en-IN')} photo${r.read === 1 ? '' : 's'}`, {
+          description: guess + again + (r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.'),
+          duration: unfinished.length ? 20_000 : 10_000,
         })
       }
     }

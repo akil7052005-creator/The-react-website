@@ -18,13 +18,15 @@ const MAX_KEPT_FACES = 50_000
 const SENDS_AT_ONCE = 3
 /** The second look is repeated while it keeps learning, up to this many times. */
 const MAX_LOOKS = 3
+/** Waits (ms) before each retry of a photo that failed in the second look: a busy server or a dropped connection usually recovers. */
+const RETRY_WAITS_MS = [1500, 4000]
 
 type ReadFace = Awaited<ReturnType<typeof readFaces>>['faces'][number]
 type SentFace = Pick<ReadFace, 'box' | 'descriptor'> & { low?: true; look?: string }
 
-/** One run of reading photos: what is held for the second look, and what the server made of the photos. */
+/** One run of reading photos: what is held for the second look, and what the server made of the photos. `missed`: photos the second look could not send even after retrying. */
 export function createRun(again = false) {
-  return { left: new Map<string, { aspect: number; faces: SentFace[] }>(), kept: 0, learned: 0, added: 0, byLook: 0, again }
+  return { left: new Map<string, { aspect: number; faces: SentFace[] }>(), missed: new Set<string>(), kept: 0, learned: 0, added: 0, byLook: 0, again }
 }
 export type Run = ReturnType<typeof createRun>
 
@@ -49,17 +51,40 @@ async function send(projectId: string, photoId: string, aspect: number, faces: S
   if (run) remember(run, photoId, aspect, faces, result)
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** A request that would fail the same way again (the photo is gone, the data is refused) is not repeated. */
+const worthRetrying = (e: unknown) => {
+  const status = (e as { status?: number } | null)?.status
+  return status === undefined || status === 0 || status === 429 || status >= 500
+}
+
+async function sendWithRetry(projectId: string, photoId: string, aspect: number, faces: SentFace[], run: Run, waits: number[]) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send(projectId, photoId, aspect, faces, run)
+    } catch (e) {
+      if (attempt >= waits.length || !worthRetrying(e)) throw e
+      await sleep(waits[attempt])
+    }
+  }
+}
+
 /**
  * The second look: the faces held back are sent again, as long as the guests' found photos have taught
  * the server something new. A photo that fails is skipped (its guests are still found by the first look).
  * `always`: the first round is made even when this run learned nothing (the guests may have been learned from
  * earlier uploads of the same event).
+ * A photo that fails is tried again a couple of times (a busy server, a dropped connection); one that still
+ * fails is listed in `run.missed`, and, when nothing new was learned, is the only one sent again next round.
  */
-export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean, always = false) {
+export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean, always = false, waits = RETRY_WAITS_MS) {
   let known = always ? -1 : 0
-  for (let look = 0; look < MAX_LOOKS && run.learned !== known && run.left.size; look++) {
+  for (let look = 0; look < MAX_LOOKS && run.left.size && (run.learned !== known || run.missed.size); look++) {
+    // Nothing new was learned since the last round: only the photos that failed are sent again.
+    const onlyMissed = run.learned === known
     known = run.learned
-    const photos = [...run.left.entries()]
+    const photos = [...run.left.entries()].filter(([photoId]) => !onlyMissed || run.missed.has(photoId))
     let next = 0
     let halted = false
     const sendSome = async () => {
@@ -67,7 +92,10 @@ export async function lookAgain(projectId: string, run: Run, onProgress?: (done:
         const i = next++
         const [photoId, p] = photos[i]
         onProgress?.(i, photos.length)
-        await send(projectId, photoId, p.aspect, p.faces, run).catch(() => undefined)
+        await sendWithRetry(projectId, photoId, p.aspect, p.faces, run, waits).then(
+          () => run.missed.delete(photoId),
+          () => run.missed.add(photoId),
+        )
       }
     }
     await Promise.all(Array.from({ length: SENDS_AT_ONCE }, sendSome))
@@ -108,6 +136,10 @@ export interface UploadReading {
   /** Once it is over: photos found for the guests in this upload, and how many of those only by what the guest wears. */
   added?: number
   byLook?: number
+  /** Photos the second look could not finish even after trying again: the Look again button reads them. */
+  unchecked?: number
+  /** The second face check could not run on this computer. */
+  secondCheckFailed?: boolean
 }
 
 /**
@@ -157,8 +189,16 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
           true,
         )
         // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
-        state.added = run.added + (stopped ? 0 : await secondCheck(projectId, undefined, () => stopped).catch(() => 0))
+        state.added =
+          run.added +
+          (stopped
+            ? 0
+            : await secondCheck(projectId, undefined, () => stopped).catch(() => {
+                state.secondCheckFailed = true
+                return 0
+              }))
         state.byLook = run.byLook
+        state.unchecked = run.missed.size
         onChange({ ...state })
       }
       return { ...state }

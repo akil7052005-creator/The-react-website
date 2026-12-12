@@ -202,7 +202,11 @@ function useScanner(projectId: string) {
         else if (stop.current) toast.success('Stopped. What was read is saved.')
         else {
           const guess = byLook ? ` ${count(byLook)} found only by what the guest wears: please check ${byLook === 1 ? 'it' : 'them'}.` : ''
-          toast.success((added ? `${count(added)} more found for your guests.` : 'No more photos found.') + guess)
+          const missed = looked.missed.size
+          const text = (added ? `${count(added)} more found for your guests.` : 'No more photos found.') + guess
+          // Photos the second look could not finish are said out loud, not left looking like "nothing more to find".
+          if (missed) toast.warning(`${text} ${count(missed)} could not be checked the second time: press Look again once more.`)
+          else toast.success(text)
         }
       } catch (e) {
         toast.error(message(e, 'Could not read the photos'))
