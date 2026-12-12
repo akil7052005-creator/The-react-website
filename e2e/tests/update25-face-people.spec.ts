@@ -129,6 +129,73 @@ test('studio: only registered guests, numbered, with a "please check" circle for
   expect(errors).toEqual([])
 })
 
+test('studio: please check: an X on each photo (no “Not this person” button), Yes as before, “Delete all” asks first', async ({ page }) => {
+  await login(page)
+  test.skip(!(await on(page)), 'Needs FACE_RECOGNITION_ENABLED and the demo studio on VIP')
+  const four = [0, 1, 2, 3].map((i) => ({ name: `C${i}.png`, mimeType: 'image/png', buffer: gradientPng(320, 240, i * 50, i * 50 + 30) }))
+  const p = await setup(page, 'Chitra', four)
+  await register(page, p.code, 'Meena', '98400 22222', Buffer.from(four[1].buffer))
+  const [meena] = await guestsOf(page, p.id)
+  await page.request.post(`${fr}/${p.id}/people/selfie`, { data: { guestId: meena.guestId, descriptor: numbers(1) } })
+  const photos = (await (await page.request.get(`${fr}/${p.id}/people`)).json()).pending as { photoId: string }[]
+  expect(photos).toHaveLength(4)
+  // Four photos that are only just like her: all four are to check.
+  for (const photo of photos) {
+    expect((await page.request.post(`${fr}/${p.id}/people/photo`, { data: { photoId: photo.photoId, aspect: 1.33, faces: [{ box: [0.3, 0.3, 0.2, 0.25], descriptor: numbers(1, 0.53) }] } })).ok()).toBe(true)
+  }
+
+  await page.goto(`/face-recognition/${p.id}?tab=people`)
+  await page.getByTestId('face-people').getByRole('button', { name: /please check/ }).click({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: '1 · Meena – please check' })).toBeVisible()
+  const ask = page.getByRole('region', { name: 'Photos to check for Meena' })
+  await expect(ask.locator('.fr-photo')).toHaveCount(4)
+
+  // The text button under each photo is gone: Yes is the only button there, and the X sits top-right, opposite the zoom icon.
+  await expect(ask.locator('figcaption.fr-ask button')).toHaveText(['Yes', 'Yes', 'Yes', 'Yes'])
+  await expect(ask.getByText('Not this person', { exact: true })).toHaveCount(0)
+  await expect(ask.getByRole('button', { name: 'Not this person' })).toHaveCount(4)
+  const figure = (await ask.locator('.fr-photo').first().boundingBox())!
+  const x = (await ask.locator('.fr-photo-x').first().boundingBox())!
+  const zoom = (await ask.locator('.fr-photo-zoom').first().boundingBox())!
+  expect(x.x + x.width).toBeGreaterThan(figure.x + figure.width - 10)
+  expect(zoom.x).toBeLessThan(figure.x + 10)
+  expect(Math.abs(x.y - zoom.y)).toBeLessThan(1)
+  expect(Math.abs(x.width - zoom.width)).toBeLessThan(1)
+  await shot(page, 'check-x')
+
+  // "Delete all" is in the header row, next to the status badge, on this screen only.
+  const head = page.locator('.fr-person-head p', { hasText: 'to check' })
+  await expect(head.locator('.fr-status')).toBeVisible()
+  await expect(head.getByRole('button', { name: 'Delete all' })).toBeVisible()
+
+  // The X does what "Not this person" did; Yes does what it did.
+  await ask.getByRole('button', { name: 'Not this person' }).first().click()
+  await expect(ask.locator('.fr-photo')).toHaveCount(3)
+  await ask.getByRole('button', { name: 'Yes' }).first().click()
+  await expect(ask.locator('.fr-photo')).toHaveCount(2)
+
+  // Delete all asks first; Cancel leaves everything as it was.
+  await head.getByRole('button', { name: 'Delete all' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Reject all 2 photos for Meena?')
+  await shot(page, 'check-delete-all')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(ask.locator('.fr-photo')).toHaveCount(2)
+  await head.getByRole('button', { name: 'Delete all' }).click()
+  await dialog.getByRole('button', { name: 'Reject all' }).click()
+  await expect(page.getByText('Nothing left to check.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete all' })).toHaveCount(0)
+  expect((await guestsOf(page, p.id))[0]).toMatchObject({ photos: 1, doubtful: 0 })
+
+  // Her own photos (the one she was confirmed in) keep their X, and no Delete all there.
+  await page.getByRole('button', { name: 'Back to Meena’s photos' }).click()
+  const mine = page.getByRole('region', { name: 'Photos of Meena' })
+  await expect(mine.locator('.fr-photo')).toHaveCount(1)
+  await expect(mine.getByRole('button', { name: 'Remove this photo (not this person)' })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Delete all' })).toHaveCount(0)
+})
+
 test('guest: a photo that isn’t clear brings up the note with an ✕, then takes it again', async ({ page, browser }) => {
   test.setTimeout(240_000)
   await login(page)

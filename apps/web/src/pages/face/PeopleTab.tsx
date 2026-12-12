@@ -10,6 +10,7 @@ import { createRun, lookAgain, peopleBase, readNewSelfies, readPhoto } from '../
 import { secondCheck } from '../../components/face/secondCheck'
 import { SendOriginalsModal } from '../../components/face/SendOriginalsModal'
 import { allowSaving, canCopyLocally, PermissionNeeded, pickOriginalsFolder, type DirEntryHandle, type FileEntryHandle } from '../../components/selection/localCopy'
+import { useConfirm } from '../../components/Modal'
 import { Card, EmptyState, ErrorState, Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
@@ -224,6 +225,7 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
   const q = useQuery({ queryKey: key, queryFn: () => api.get<FaceGuestPhotosDto>(base) })
   const { reviewed, send } = useFaceActions(event.projectId)
   const originals = useCopyOriginals(event.projectId)
+  const confirm = useConfirm()
   /** The photo being looked at closely (its place in the photos shown). */
   const [zoom, setZoom] = useState<number | null>(null)
   const change = useMutation({
@@ -241,6 +243,25 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
   const sent = g.status === 'SENT'
   const shown = photos.filter((p) => p.doubtful === check)
   const remove = (photoId: string) => change.mutate(() => api.delete(`${base}/photos/${photoId}`))
+  /** "Delete all": every photo listed to check is "Not this person", after one question (it cannot be undone for these photos). */
+  const rejectAll = () => {
+    const ids = shown.map((p) => p.photoId)
+    void confirm({
+      title: `Reject all ${nf.format(ids.length)} photo${ids.length === 1 ? '' : 's'} for ${g.name}?`,
+      message: `They are taken off ${g.name}’s photos, are not sent, and stay off when photos are read again.`,
+      confirmLabel: 'Reject all',
+      tone: 'danger',
+      icon: 'trash',
+      onConfirm: async () => {
+        await change.mutateAsync(async () => {
+          let latest: FaceGuestPhotosDto | undefined
+          for (let i = 0; i < ids.length; i += 500) latest = await api.post<FaceGuestPhotosDto>(`${base}/reject`, { photoIds: ids.slice(i, i + 500) })
+          return latest as FaceGuestPhotosDto
+        })
+        toast.success(`${nf.format(ids.length)} photo${ids.length === 1 ? '' : 's'} rejected`)
+      },
+    })
+  }
 
   // The studio has these photos on screen: Send marks them reviewed, then sends. The window is opened
   // during the click, so the browser doesn't block it.
@@ -275,6 +296,11 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
             <p className="muted">
               {g.phone.replace(/^\+91/, '+91 ')} · {count(g.photos)}
               {g.doubtful ? ` · ${nf.format(g.doubtful)} to check` : ''} <GuestStatus s={g.status} />
+              {check && shown.length > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm fr-delete-all" title={`Reject all ${nf.format(shown.length)} photos to check`} disabled={change.isPending} onClick={rejectAll}>
+                  <i className="bi bi-trash" aria-hidden="true" /> Delete all
+                </button>
+              )}
             </p>
           </div>
           <img className="fr-selfie-small" src={fileUrl(g.selfieUrl)} alt={`${g.name}’s registration photo`} />
@@ -344,20 +370,17 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
                 <button type="button" className="fr-photo-zoom" title="See it larger" aria-label="View larger" onClick={() => setZoom(i)}>
                   <i className="bi bi-zoom-in" aria-hidden="true" />
                 </button>
-                {check ? (
+                {check && (
                   <figcaption className="fr-ask">
                     <button type="button" className="btn btn-primary btn-sm" disabled={change.isPending} onClick={() => change.mutate(() => api.post(`${base}/confirm`, { photoIds: [ph.photoId] }))}>
                       Yes
                     </button>
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={change.isPending} onClick={() => remove(ph.photoId)}>
-                      Not this person
-                    </button>
                   </figcaption>
-                ) : (
-                  <button type="button" className="fr-photo-x" title="Not this person" aria-label="Remove this photo (not this person)" disabled={change.isPending} onClick={() => remove(ph.photoId)}>
-                    <i className="bi bi-x-lg" aria-hidden="true" />
-                  </button>
                 )}
+                {/* "Not this person": the X in the top-right corner, opposite the zoom icon, in both views. */}
+                <button type="button" className="fr-photo-x" title="Not this person" aria-label={check ? 'Not this person' : 'Remove this photo (not this person)'} disabled={change.isPending} onClick={() => remove(ph.photoId)}>
+                  <i className="bi bi-x-lg" aria-hidden="true" />
+                </button>
               </figure>
             ))}
           </div>

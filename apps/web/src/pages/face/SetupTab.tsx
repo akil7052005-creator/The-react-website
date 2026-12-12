@@ -1,4 +1,4 @@
-import { FACE_MESSAGE_MAX, FACE_RETENTION_DAYS, FACE_WELCOME_MAX, todayIST, type FaceEventDto, type FaceSetup } from '@weddyzone/shared'
+import { FACE_MESSAGE_MAX, FACE_RETENTION_DAYS, FACE_WELCOME_MAX, faceDeletionText, faceRetentionIsNever, todayIST, type FaceEventDto, type FaceSetup } from '@weddyzone/shared'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -176,11 +176,11 @@ export function SetupTab({ event }: { event: FaceEventDto }) {
         <Card title="Matching, privacy and message">
           <div className="stack-sm">
             <div className="fr-row">
-              <FieldShell label="Delete guest data after" htmlFor="fr-retention" error={errors.retentionDays} hint="Days after the event. Wedding photos are never deleted.">
+              <FieldShell label="Delete guest data after" htmlFor="fr-retention" error={errors.retentionDays} hint={faceRetentionIsNever(form.retentionDays) ? 'Kept until you or the guest deletes it. Wedding photos are never deleted.' : 'Each guest’s data is deleted this many days after their photos are sent. Wedding photos are never deleted.'}>
                 <select id="fr-retention" value={form.retentionDays} onChange={(e) => set('retentionDays', Number(e.target.value))}>
                   {FACE_RETENTION_DAYS.map((d) => (
                     <option key={d} value={d}>
-                      {d} days
+                      {faceRetentionIsNever(d) ? 'Never' : `${d} days`}
                     </option>
                   ))}
                 </select>
@@ -190,7 +190,10 @@ export function SetupTab({ event }: { event: FaceEventDto }) {
             <FieldShell label="WhatsApp message" htmlFor="fr-message" required error={errors.messageTemplate} hint="{name} {event} {gallery_link} {studio}" counter={{ value: form.messageTemplate.length, max: FACE_MESSAGE_MAX }}>
               <textarea id="fr-message" rows={3} maxLength={FACE_MESSAGE_MAX} value={form.messageTemplate} onChange={(e) => set('messageTemplate', e.target.value)} />
             </FieldShell>
-            <p className="muted fr-note">Guest data is deleted on {new Date(event.retentionEndsOn).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}.</p>
+            <p className="muted fr-note">
+              {faceDeletionText(null, Number(form.retentionDays))}
+              {faceRetentionIsNever(form.retentionDays) ? '' : '. Each guest has their own date, shown in the Guests list.'}
+            </p>
           </div>
         </Card>
         <div className="fr-actions-row">

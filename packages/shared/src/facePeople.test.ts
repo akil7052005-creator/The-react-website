@@ -8,6 +8,7 @@ import {
   faceGuestLabel,
   facePeopleScanSchema,
   facePeopleSelfieSchema,
+  faceRejectSchema,
   pickMoreFaces,
 } from './facePeople'
 
@@ -98,6 +99,11 @@ describe('face people requests and names', () => {
     expect(facePeopleScanSchema.safeParse({ photoId, aspect: 1.5, faces: Array(101).fill({ box: [0, 0, 1, 1], descriptor }) }).success).toBe(false)
     expect(facePeopleSelfieSchema.safeParse({ guestId: photoId, descriptor, descriptor2: null }).success).toBe(true)
     expect(faceConfirmSchema.safeParse({ photoIds: [] }).success).toBe(false)
+    // "Delete all" on the please-check screen: a list of real photo ids, at least one.
+    expect(faceRejectSchema.safeParse({ photoIds: [photoId] }).success).toBe(true)
+    expect(faceRejectSchema.safeParse({ photoIds: [] }).success).toBe(false)
+    expect(faceRejectSchema.safeParse({ photoIds: ['x'] }).success).toBe(false)
+    expect(faceRejectSchema.safeParse({ photoIds: Array(501).fill(photoId) }).success).toBe(false)
   })
 
   it('numbers a guest and names their folder safely', () => {

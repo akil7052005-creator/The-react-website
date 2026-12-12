@@ -116,6 +116,10 @@ export type FacePeopleSelfie = z.output<typeof facePeopleSelfieSchema>
 export const faceConfirmSchema = z.object({ photoIds: z.array(z.string().uuid()).min(1).max(500) })
 export type FaceConfirm = z.output<typeof faceConfirmSchema>
 
+/** "Not this person" for several "please check" photos at once ("Delete all" on the please-check screen). */
+export const faceRejectSchema = z.object({ photoIds: z.array(z.string().uuid()).min(1).max(500) })
+export type FaceReject = z.output<typeof faceRejectSchema>
+
 /** The second model's verdict: photos it agrees are the guest's, and sure ones it does not (they wait for the studio). */
 export const faceSecondCheckSchema = z.object({ photoIds: z.array(z.string().uuid()).max(500), doubtIds: z.array(z.string().uuid()).max(500).optional() })
 export type FaceSecondCheck = z.output<typeof faceSecondCheckSchema>

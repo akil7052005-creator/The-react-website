@@ -1,4 +1,4 @@
-import { cleanFaceName, FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, sameFaceName, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
+import { cleanFaceName, FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, faceRetentionIsNever, sameFaceName, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { loadFaceFinder, selfieFacesOn } from '../../components/face/engine'
@@ -562,8 +562,8 @@ export default function FaceRegister() {
             <details className="fg-privacy">
               <summary>Privacy note</summary>
               <p>
-                Your selfie is used only to find you in this event’s photos, and your number only to send them to you. Nothing is shared with anyone else or used for any other event. Your selfie, phone number and face data are deleted {page.retentionDays} days after the
-                event, or at once if you tap “Delete my data”.
+                Your selfie is used only to find you in this event’s photos, and your number only to send them to you. Nothing is shared with anyone else or used for any other event. Your selfie, phone number and face data are{' '}
+                {faceRetentionIsNever(page.retentionDays) ? 'kept until the studio deletes them' : `deleted ${page.retentionDays} days after your photos are sent to you`}, or at once if you tap “Delete my data”.
               </p>
             </details>
             {submitError && (

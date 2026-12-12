@@ -65,7 +65,7 @@ export default function FaceGallery() {
     return <NotFound />
   }
   const g = q.data
-  const expires = new Date(g.expiresOn).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
+  const expires = g.expiresOn ? new Date(g.expiresOn).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : null
 
   return (
     <main className="fg-page fg-gallery-page">
@@ -73,7 +73,7 @@ export default function FaceGallery() {
         <p>{g.studioName}</p>
         <h1>{g.eventName}</h1>
         <p>
-          Hi {g.guestName}, here {photos.length === 1 ? 'is your photo' : `are your ${photos.length} photos`}. Available until {expires}.
+          Hi {g.guestName}, here {photos.length === 1 ? 'is your photo' : `are your ${photos.length} photos`}.{expires ? ` Available until ${expires}.` : ''}
         </p>
         {g.zipUrl && (
           <a className="btn btn-primary fg-big" href={fileUrl(g.zipUrl)} download>

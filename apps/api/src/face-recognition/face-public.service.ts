@@ -5,7 +5,7 @@ import {
   FACE_CODE_RE,
   FACE_SELFIE_EDGE_PX,
   FACE_SELFIE_MAX_BYTES,
-  faceRetentionEnd,
+  faceGuestDeleteOn,
   faceWindowState,
   sameFaceName,
   SELFIE_PROBLEM_TEXT,
@@ -184,7 +184,8 @@ export class FacePublicService {
       include: { event: { include: { project: { include: { event: true } }, studio: { select: { name: true, removedAt: true } } } } },
     })
     if (!g || g.event.purgedAt || g.event.studio.removedAt || g.event.project.deletedAt) throw gone()
-    if (faceRetentionEnd(g.event.project.event.date, g.event.retentionDays) <= new Date()) throw gone()
+    const end = faceGuestDeleteOn(g.sentAt, g.event.project.event.date, g.event.retentionDays)
+    if (end && end <= new Date()) throw gone()
     if (g.status !== 'REVIEWED' && g.status !== 'SENT') throw gone()
     return g
   }
@@ -200,12 +201,13 @@ export class FacePublicService {
   async gallery(token: string): Promise<FaceGalleryDto> {
     const g = await this.galleryGuest(token)
     const list = await this.galleryPhotos(g)
+    const end = faceGuestDeleteOn(g.sentAt, g.event.project.event.date, g.event.retentionDays)
     const base = `/api/v1/public/face-gallery/${token}`
     return {
       guestName: g.name,
       eventName: g.event.project.event.title,
       studioName: g.event.studio.name,
-      expiresOn: toIso(faceRetentionEnd(g.event.project.event.date, g.event.retentionDays)),
+      expiresOn: end ? toIso(end) : null,
       photos: list.map(({ matchId }) => ({
         id: matchId,
         thumbUrl: signedPath(`${base}/photos/${matchId}/thumb`),

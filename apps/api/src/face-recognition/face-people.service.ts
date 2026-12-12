@@ -13,6 +13,7 @@ import {
   ORIGINAL_TYPES,
   pickMoreFaces,
   type FaceConfirm,
+  type FaceReject,
   type FaceCoverDto,
   type FaceGuestOriginalsDto,
   type FaceGuestPhotosDto,
@@ -369,6 +370,21 @@ export class FacePeopleService {
     await this.change(e.id, async (tx) => {
       // "Yes" is the studio's word: these faces are then trusted to find the guest's other photos.
       const done = await tx.faceMatch.updateMany({ where: { faceGuestId: guestId, photoId: { in: b.photoIds }, removed: false, doubtful: true }, data: { doubtful: false, confirmed: true } })
+      if (done.count) await this.settle(tx, guestId, true)
+    })
+    return this.detail(studioId, projectId, guestId)
+  }
+
+  /**
+   * "Delete all" on the please-check screen: every listed "please check" photo is taken from the guest, exactly as
+   * "Not this person" does for one (it stays off when photos are read again). Only photos still waiting to be
+   * checked are touched, so a photo that has become a sure match in the meantime is left alone.
+   */
+  async rejectPhotos(studioId: string, projectId: string, guestId: string, b: FaceReject) {
+    const e = await this.event(studioId, projectId)
+    await this.guestRow(e, guestId)
+    await this.change(e.id, async (tx) => {
+      const done = await tx.faceMatch.updateMany({ where: { faceGuestId: guestId, photoId: { in: b.photoIds }, removed: false, doubtful: true }, data: { removed: true, doubtful: false } })
       if (done.count) await this.settle(tx, guestId, true)
     })
     return this.detail(studioId, projectId, guestId)

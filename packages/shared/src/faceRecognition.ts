@@ -3,7 +3,7 @@
 // the studio reviews them and sends each guest a private gallery link (/p/<token>) on WhatsApp.
 
 import { z } from 'zod'
-import { dateSchema, phoneSchema } from './validators'
+import { dateSchema, phoneSchema, todayIST } from './validators'
 
 export const FACE_SIDES = ['BRIDE', 'GROOM', 'FRIEND', 'OTHER'] as const
 export type FaceSide = (typeof FACE_SIDES)[number]
@@ -22,8 +22,16 @@ export const FACE_EVENT_STATUS_LABELS: Record<FaceEventStatus, string> = {
   CLOSED: 'Closed',
 }
 
-export const FACE_RETENTION_DAYS = [30, 60, 90] as const
-export const FACE_DEFAULT_RETENTION = 90
+/**
+ * "Never": guest data is kept until the studio or the guest deletes it. Stored as 36,500 days (100 years),
+ * like the gallery's "no expiry" date, so a server that does not know about "Never" still keeps the data.
+ */
+export const FACE_RETENTION_NEVER = 36_500
+export const FACE_RETENTION_DAYS = [30, 60, 90, FACE_RETENTION_NEVER] as const
+/** Days after a guest's photos are sent, for a new event. Events made earlier keep the days they chose. */
+export const FACE_DEFAULT_RETENTION = 30
+/** Whether "Never" is chosen: no automatic deletion. */
+export const faceRetentionIsNever = (retentionDays: number) => retentionDays >= FACE_RETENTION_NEVER
 export const FACE_THRESHOLD_MIN = 80
 export const FACE_THRESHOLD_MAX = 99
 export const FACE_DEFAULT_THRESHOLD = 90
@@ -41,7 +49,10 @@ export const FACE_DEFAULT_MESSAGE = 'Hi {name}, your photos from {event} are rea
 export const FACE_NOT_FOUND_MESSAGE = 'Hi {name}, we couldn’t find your photos from {event} yet. We’ll send them as soon as we do. – {studio}'
 
 export function consentText(retentionDays: number) {
-  return `I agree that my selfie and phone number are used only to find and send my photos from this event. They will be deleted after ${retentionDays} days.`
+  const kept = faceRetentionIsNever(retentionDays)
+    ? 'They will be kept until the studio deletes them. You can delete them yourself at any time.'
+    : `They will be deleted ${retentionDays} days after your photos are sent to you.`
+  return `I agree that my selfie and phone number are used only to find and send my photos from this event. ${kept}`
 }
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a time')
@@ -60,7 +71,7 @@ export const faceSetupSchema = z
     autoScan: z.boolean(),
     threshold: z.coerce.number().int().min(FACE_THRESHOLD_MIN, `${FACE_THRESHOLD_MIN} to ${FACE_THRESHOLD_MAX}`).max(FACE_THRESHOLD_MAX, `${FACE_THRESHOLD_MIN} to ${FACE_THRESHOLD_MAX}`),
     watermark: z.boolean(),
-    retentionDays: z.coerce.number().refine((n) => (FACE_RETENTION_DAYS as readonly number[]).includes(n), 'Choose 30, 60 or 90 days'),
+    retentionDays: z.coerce.number().refine((n) => (FACE_RETENTION_DAYS as readonly number[]).includes(n), 'Choose 30, 60 or 90 days, or Never'),
     messageTemplate: z
       .string()
       .trim()
@@ -152,10 +163,26 @@ export function faceEventStatus(s: { enabled: boolean; closed: boolean; guests: 
   return 'ACTIVE'
 }
 
-/** The date face data is deleted: retention days after the event date (India). */
-export function faceRetentionEnd(eventDate: Date | string, retentionDays: number) {
-  const d = new Date(typeof eventDate === 'string' ? `${eventDate.slice(0, 10)}T00:00:00+05:30` : eventDate)
-  return new Date(d.getTime() + (retentionDays + 1) * 86_400_000)
+/**
+ * The date one guest's data is deleted (India): the retention days after the day that guest's photos were sent.
+ * null when "Never" is chosen, or the photos are not sent yet (so there is no date to show).
+ * The count never starts before the event date, so no guest is deleted earlier than the event-wide date the
+ * studio saw before guests were counted one by one.
+ */
+export function faceGuestDeleteOn(sentAt: Date | string | null | undefined, eventDate: Date | string, retentionDays: number): Date | null {
+  if (faceRetentionIsNever(retentionDays) || !sentAt) return null
+  const sent = new Date(`${todayIST(new Date(sentAt))}T00:00:00+05:30`)
+  const event = new Date(typeof eventDate === 'string' ? `${eventDate.slice(0, 10)}T00:00:00+05:30` : eventDate)
+  const from = sent > event ? sent : event
+  return new Date(from.getTime() + (retentionDays + 1) * 86_400_000)
+}
+
+/** What a guest's row and the Setup tab say about the deletion: the date once photos are sent, "kept" for Never. */
+export function faceDeletionText(deleteOn: string | Date | null, retentionDays: number): string {
+  if (faceRetentionIsNever(retentionDays)) return 'Guest data is kept indefinitely.'
+  if (!deleteOn) return `Deletes ${retentionDays} days after photos are sent`
+  const d = new Date(deleteOn).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+  return `Guest data is deleted on ${d}`
 }
 
 // ---------------------------------------------------------------- API shapes
@@ -196,7 +223,6 @@ export interface FaceEventDto {
   coverUrl: string | null
   folders: { id: string; name: string; photos: number }[]
   stats: { guests: number; scanned: number; faces: number; matched: number; delivered: number }
-  retentionEndsOn: string
   available: boolean
 }
 
@@ -210,6 +236,8 @@ export interface FaceGuestDto {
   selfieUrl: string
   registeredAt: string
   sentAt: string | null
+  /** The day this guest's data is deleted. null when "Never" is chosen or the photos are not sent yet. */
+  deleteOn: string | null
   /** People mode: the selfie had no single clear face. */
   selfieUnclear?: boolean
 }
@@ -268,7 +296,8 @@ export interface FaceGalleryDto {
   guestName: string
   eventName: string
   studioName: string
-  expiresOn: string
+  /** Null when the studio keeps guest data indefinitely. */
+  expiresOn: string | null
   photos: { id: string; thumbUrl: string; viewUrl: string; downloadUrl: string }[]
   zipUrl: string | null
 }

@@ -1,6 +1,7 @@
 import './face-flag-on'
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
+import { todayIST } from '@weddyzone/shared'
 import sharp from 'sharp'
 import request from 'supertest'
 import { createAdmin } from '../prisma/create-admin'
@@ -70,7 +71,7 @@ describe('Face Recognition', () => {
     expect(dto.code).toMatch(/^[A-Za-z0-9_-]{22,}$/)
     expect(dto.url).toMatch(new RegExp(`/f/${dto.code}$`))
     expect(dto.code).not.toContain(project.id)
-    expect(dto.setup).toMatchObject({ enabled: false, threshold: 90, watermark: true, retentionDays: 90 })
+    expect(dto.setup).toMatchObject({ enabled: false, threshold: 90, watermark: true, retentionDays: 30 })
     expect(dto.folders).toHaveLength(1)
     code = dto.code
     await A.agent.post('/api/v1/face-recognition/events').send({ projectId: project.id }).expect(409)
@@ -88,8 +89,8 @@ describe('Face Recognition', () => {
     expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.state).toBe('not_started')
     await A.agent.put(fr()).send({ ...setup, enabled: true, welcomeMessage: 'Welcome to our wedding!' }).expect(200)
     const page = (await pub().get(`/api/v1/public/face/${code}`).expect(200)).body
-    expect(page).toMatchObject({ state: 'open', eventName: 'Wedding', coupleName: 'Meena & Arun', welcomeMessage: 'Welcome to our wedding!', retentionDays: 90 })
-    expect(page.consentText).toContain('deleted after 90 days')
+    expect(page).toMatchObject({ state: 'open', eventName: 'Wedding', coupleName: 'Meena & Arun', welcomeMessage: 'Welcome to our wedding!', retentionDays: 30 })
+    expect(page.consentText).toContain('deleted 30 days after your photos are sent to you')
     expect(JSON.stringify(page)).not.toContain(project.id)
     await pub().get('/api/v1/public/face/not-a-real-code').expect(404)
   })
@@ -108,7 +109,7 @@ describe('Face Recognition', () => {
     expect(guests).toHaveLength(1)
     expect(guests[0]).toMatchObject({ name: 'Priya K', phone: '+919840011111', status: 'WAITING', photosFound: 0 })
     const g = await prisma.faceGuest.findFirstOrThrow()
-    expect(g.consentText).toContain('deleted after 90 days')
+    expect(g.consentText).toContain('deleted 30 days after your photos are sent to you')
     expect(g.consentAt).toBeTruthy()
     expect(g.consentIp).toBeTruthy()
     // The selfie is stored re-encoded (no EXIF / GPS) and only the studio can see it.
@@ -256,15 +257,83 @@ describe('Face Recognition', () => {
     expect(await prisma.adminAuditLog.count({ where: { action: 'face_recognition.studio' } })).toBe(2)
   })
 
-  it('retention: after the set days, guests, selfies and face data go; the wedding photos stay', async () => {
-    await register({ name: 'Lata', phone: '98400 33333' }, await solid(220, 20, 20)).expect(201)
+  it('retention is per guest: counted from the day that guest’s photos were sent, never before; unsent guests are kept', async () => {
+    const day = 86_400_000
+    const ago = (days: number) => new Date(Date.now() - days * day)
+    const guestByName = (name: string) => prisma.faceGuest.findFirstOrThrow({ where: { name } })
     const e = await prisma.faceEvent.findFirstOrThrow({ where: { projectId: project.id } })
     const sel = await prisma.selection.findUniqueOrThrow({ where: { id: project.id } })
+    const setEventDate = (days: number) => prisma.event.update({ where: { id: sel.eventId }, data: { date: ago(days) } })
+    await register({ name: 'Lata', phone: '98400 33333' }, await solid(220, 20, 20)).expect(201)
+    // Ravi, Meena, kutty and Lata are all registered; nobody has been sent photos yet.
+    expect(await prisma.faceGuest.count({ where: { faceEventId: e.id } })).toBe(4)
+
+    // The event is long over, but no guest was sent photos: nothing is deleted (the old event-wide timer would have purged all of it).
+    await setEventDate(100)
     expect(await jobs.retention(new Date())).toBe(0)
-    await prisma.event.update({ where: { id: sel.eventId }, data: { date: new Date(Date.now() - 100 * 86_400_000) } })
+    expect(await prisma.faceGuest.count({ where: { faceEventId: e.id } })).toBe(4)
+    expect((await A.agent.get(fr('/guests')).expect(200)).body.map((g: { deleteOn: string | null }) => g.deleteOn)).toEqual([null, null, null, null])
+
+    // Meena was sent her photos 40 days ago, but the event was only 5 days ago: not earlier than the old event-wide date.
+    await setEventDate(5)
+    await prisma.faceGuest.update({ where: { id: (await guestByName('Meena')).id }, data: { status: 'SENT', sentAt: ago(40) } })
+    expect(await jobs.retention(new Date())).toBe(0)
+
+    // The event date no longer holds the count back. Ravi was sent his photos 10 days ago.
+    await setEventDate(100)
+    await prisma.faceGuest.update({ where: { id: (await guestByName('Ravi')).id }, data: { status: 'SENT', sentAt: ago(10) } })
+    const meena = await guestByName('Meena')
+    const ravi = await guestByName('Ravi')
+    // Each guest has their own date: the day their photos were sent + 30 days (+1: deleted after that day, as before).
+    const list = (await A.agent.get(fr('/guests')).expect(200)).body as { name: string; deleteOn: string | null }[]
+    const on = (name: string) => list.find((g) => g.name === name)?.deleteOn ?? null
+    const istDay = (d: Date) => new Date(`${todayIST(d)}T00:00:00+05:30`).getTime()
+    expect(new Date(on('Ravi') as string).getTime()).toBe(istDay(ago(10)) + 31 * day)
+    expect(new Date(on('Meena') as string).getTime()).toBe(istDay(ago(40)) + 31 * day)
+    expect(on('Lata')).toBeNull()
+    expect(on('kutty')).toBeNull()
+    // Ravi's gallery is available until his own date (the day before the one it is deleted on, as before).
+    expect((await pub().get(`/api/v1/public/face-gallery/${ravi.galleryToken}`).expect(200)).body.expiresOn).toBe(new Date(istDay(ago(10)) + 31 * day).toISOString().slice(0, 10))
+
+    // Only Meena's date has passed: she goes, Ravi and the guests not sent yet stay, and the event stays.
     expect(await jobs.retention(new Date())).toBe(1)
+    expect(await prisma.faceGuest.findUnique({ where: { id: meena.id } })).toBeNull()
+    expect(await prisma.faceGuest.count({ where: { id: ravi.id } })).toBe(1)
+    expect((await prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { name: true }, orderBy: { name: 'asc' } })).map((g) => g.name)).toEqual(['Lata', 'Ravi', 'kutty'])
+    expect((await prisma.faceEvent.findUniqueOrThrow({ where: { id: e.id } })).purgedAt).toBeNull()
+    await pub().get(`/api/v1/public/face-gallery/${meena.galleryToken}`).expect(404)
+    expect(await prisma.photo.count({ where: { selectionId: project.id, deletedAt: null } })).toBe(2)
+
+    // Ravi's own date comes later (21 days from now), and only his goes.
+    expect(await jobs.retention(new Date(Date.now() + 25 * day))).toBe(1)
+    expect(await prisma.faceGuest.count({ where: { id: ravi.id } })).toBe(0)
+    expect(await prisma.faceGuest.count({ where: { faceEventId: e.id } })).toBe(2)
+  })
+
+  it('retention "Never": no guest of that event is ever deleted, and no date is shown', async () => {
+    const setup = (await A.agent.get(fr()).expect(200)).body.setup
+    await A.agent.put(fr()).send({ ...setup, retentionDays: 36_500 }).expect(200)
+    const kutty = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'kutty' } })
+    await prisma.faceGuest.update({ where: { id: kutty.id }, data: { status: 'SENT', sentAt: new Date(Date.now() - 400 * 86_400_000) } })
+    expect(await jobs.retention(new Date(Date.now() + 5000 * 86_400_000))).toBe(0)
+    expect(await prisma.faceGuest.count({ where: { id: kutty.id } })).toBe(1)
+    const row = (await A.agent.get(fr('/guests?search=kutty')).expect(200)).body[0]
+    expect(row.deleteOn).toBeNull()
+    expect((await pub().get(`/api/v1/public/face-gallery/${kutty.galleryToken}`).expect(200)).body.expiresOn).toBeNull()
+    expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.consentText).toContain('kept until the studio deletes them')
+  })
+
+  it('retention: when the last guest goes, the event’s face data goes too; the wedding photos stay', async () => {
+    const setup = (await A.agent.get(fr()).expect(200)).body.setup
+    await A.agent.put(fr()).send({ ...setup, retentionDays: 30 }).expect(200)
+    const e = await prisma.faceEvent.findFirstOrThrow({ where: { projectId: project.id } })
+    const lata = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Lata' } })
+    await A.agent.delete(fr(`/guests/${lata.id}`)).expect(204)
+    expect(await prisma.facePeoplePhoto.count({ where: { faceEventId: e.id } })).toBeGreaterThan(0)
+    expect(await jobs.retention(new Date())).toBe(1) // kutty, sent 400 days ago
     expect(await prisma.faceGuest.count({ where: { faceEventId: e.id } })).toBe(0)
     expect(await prisma.facePeoplePhoto.count({ where: { faceEventId: e.id } })).toBe(0)
+    expect((await prisma.faceEvent.findUniqueOrThrow({ where: { id: e.id } })).purgedAt).not.toBeNull()
     expect(await prisma.photo.count({ where: { selectionId: project.id, deletedAt: null } })).toBe(2)
     expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.state).toBe('inactive')
   })

@@ -1048,6 +1048,12 @@ button.fr-photo:disabled {
   background: #fff;
   color: #1d1a1a;
 }
+/* "Delete all" in the please-check header, next to the status badge. */
+.fr-delete-all {
+  margin-left: 8px;
+  color: #b42318;
+  border-color: #f0c4bf;
+}
 
 .fr-face {
   position: relative;
@@ -1089,6 +1095,12 @@ button.fr-photo:disabled {
 }
 .fr-unclear {
   color: #b45309;
+}
+/* A guest's own deletion line under their status: wraps instead of being cut off. */
+.pl-event.fr-delete-note {
+  max-width: 190px;
+  white-space: normal;
+  line-height: 1.3;
 }
 
 /* "Send photos to all guests": the buttons above the circles, and the window's guest lists. */

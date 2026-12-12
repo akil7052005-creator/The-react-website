@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { FACE_GUEST_STATUS_LABELS, FACE_GUEST_STATUSES, FACE_SIDE_LABELS, FACE_SIDES, type FaceEventDto, type FaceGuestDto, type FaceGuestStatus } from '@weddyzone/shared'
+import { FACE_GUEST_STATUS_LABELS, FACE_GUEST_STATUSES, faceDeletionText, FACE_SIDE_LABELS, FACE_SIDES, type FaceEventDto, type FaceGuestDto, type FaceGuestStatus } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useFaceActions, useFaceGuests, useFaceReview } from '../../components/face/faceApi'
@@ -110,6 +110,7 @@ export function GuestsTab({ event, onReview }: { event: FaceEventDto; onReview: 
                   <td>{nf.format(g.photosFound)}</td>
                   <td>
                     <GuestStatus s={g.status} />
+                    <span className="pl-event fr-delete-note">{faceDeletionText(g.deleteOn, event.setup.retentionDays)}</span>
                   </td>
                   <td className="pl-c-action">
                     <div className="pl-actions">

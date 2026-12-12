@@ -268,6 +268,48 @@ describe('Face Recognition: People page', () => {
     expect(await prisma.faceGuestFace.count()).toBe(2)
   })
 
+  it('"Delete all" on the please-check screen: every listed please-check photo is taken from the guest, nothing else', async () => {
+    // A guest with one sure photo and three to check, in photos of their own.
+    const folderId = (await prisma.photo.findUniqueOrThrow({ where: { id: photos[0] } })).folderId
+    const start = photos.length
+    for (let i = 0; i < 4; i++) {
+      const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: 30 + i * 40, g: 200, b: 40 } } }).png().toBuffer()
+      photos.push((await A.agent.post(`/api/v1/selections/${project.id}/photos`).field('folderId', folderId ?? '').attach('file', png, `D${i}.png`).expect(201)).body.id)
+    }
+    await register('Dev', '98400 66666')
+    await A.agent.post(fr('/people/selfie')).send({ guestId: ids.Dev, descriptor: face(40) }).expect(200)
+    await add(start, [face(40)]).expect(200)
+    for (let i = 1; i < 4; i++) await add(start + i, [{ descriptor: face(40), low: true }]).expect(200)
+    const others = await summary()
+    expect((await A.agent.get(fr(`/people/${ids.Dev}`)).expect(200)).body.guest).toMatchObject({ photos: 1, doubtful: 3 })
+
+    const reject = (guest: string, photoIds: string[], agent = A.agent) => agent.post(fr(`/people/${ids[guest]}/reject`)).send({ photoIds })
+    // The screen lists the photos to check; one sure photo in the list is left alone, as it is not "to check".
+    const done = (await reject('Dev', [photos[start], photos[start + 1], photos[start + 2]]).expect(200)).body
+    expect(done.guest).toMatchObject({ photos: 1, doubtful: 1 })
+    const rows = await prisma.faceMatch.findMany({ where: { faceGuestId: ids.Dev }, orderBy: { createdAt: 'asc' } })
+    const row = (i: number) => rows.find((m) => m.photoId === photos[start + i])
+    expect(row(0)).toMatchObject({ removed: false, doubtful: false })
+    expect(row(1)).toMatchObject({ removed: true, doubtful: false })
+    expect(row(2)).toMatchObject({ removed: true, doubtful: false })
+    expect(row(3)).toMatchObject({ removed: false, doubtful: true })
+    // The same list again changes nothing.
+    expect((await reject('Dev', [photos[start + 1], photos[start + 2]]).expect(200)).body.guest).toMatchObject({ photos: 1, doubtful: 1 })
+    // As with "Not this person", a rejected photo stays off when the photos are read again.
+    await add(start + 1, [{ descriptor: face(40), low: true }]).expect(200)
+    expect((await A.agent.get(fr(`/people/${ids.Dev}`)).expect(200)).body.guest).toMatchObject({ photos: 1, doubtful: 1 })
+    // The last one to check.
+    expect((await reject('Dev', [photos[start + 3]]).expect(200)).body.guest).toMatchObject({ photos: 1, doubtful: 0 })
+    // Other guests are untouched.
+    expect(await summary()).toEqual([...others.slice(0, -1), [others.length, 'Dev', 1, 0]])
+
+    // Another studio cannot; the list must have at least one photo and real ids.
+    await reject('Dev', [photos[start + 3]], B.agent).expect(404)
+    await reject('Dev', []).expect(400)
+    await A.agent.post(fr(`/people/${ids.Dev}/reject`)).send({ photoIds: ['not-an-id'] }).expect(400)
+    await A.agent.delete(fr(`/guests/${ids.Dev}`)).expect(204)
+  })
+
   it('removing the setup removes all face data', async () => {
     await A.agent.delete(fr()).expect(204)
     expect(await Promise.all([prisma.faceGuest.count(), prisma.faceMatch.count(), prisma.facePeoplePhoto.count()])).toEqual([0, 0, 0])

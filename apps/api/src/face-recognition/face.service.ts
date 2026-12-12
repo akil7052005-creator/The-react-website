@@ -6,7 +6,7 @@ import {
   FACE_DEFAULT_THRESHOLD,
   FACE_NOT_FOUND_MESSAGE,
   faceEventStatus,
-  faceRetentionEnd,
+  faceGuestDeleteOn,
   faceWindowState,
   istDateTime,
   renderFaceMessage,
@@ -201,7 +201,6 @@ export class FaceService {
       coverUrl: e.coverKey ? `/api/v1/face-recognition/${e.projectId}/cover?v=${e.updatedAt.getTime()}` : null,
       folders: folders.map((f) => ({ id: f.id, name: f.name, photos: f._count.photos })),
       stats: { guests: c.guests, scanned: c.scanned, faces: c.faces, matched: c.matched, delivered: c.delivered },
-      retentionEndsOn: faceRetentionEnd(e.project.event.date, e.retentionDays).toISOString(),
       available: true,
     }
   }
@@ -301,7 +300,7 @@ export class FaceService {
 
   // ---------------------------------------------------------------- guests
 
-  guestDto(g: FaceGuest & { _count?: { matches: number } }, projectId: string): FaceGuestDto {
+  guestDto(g: FaceGuest & { _count?: { matches: number } }, projectId: string, retention: { eventDate: Date; retentionDays: number }): FaceGuestDto {
     return {
       id: g.id,
       name: g.name,
@@ -312,6 +311,8 @@ export class FaceService {
       selfieUrl: `/api/v1/face-recognition/${projectId}/guests/${g.id}/selfie`,
       registeredAt: g.createdAt.toISOString(),
       sentAt: g.sentAt?.toISOString() ?? null,
+      // Each guest has their own day: the retention days after their photos were sent.
+      deleteOn: faceGuestDeleteOn(g.sentAt, retention.eventDate, retention.retentionDays)?.toISOString() ?? null,
     }
   }
 
@@ -350,7 +351,7 @@ export class FaceService {
     const unclear = new Set<string>()
     const read = await this.prisma.faceGuestFace.findMany({ where: { faceGuestId: { in: rows.map((r) => r.id) }, descriptor: null, descriptor2: null }, select: { faceGuestId: true, selfieKey: true } })
     for (const f of read) if (rows.some((r) => r.id === f.faceGuestId && r.selfieKey === f.selfieKey)) unclear.add(f.faceGuestId)
-    return rows.map((g) => ({ ...this.guestDto({ ...g, _count: { matches: counts.get(g.id) ?? 0 } }, e.projectId), ...(unclear.has(g.id) ? { selfieUnclear: true } : {}) }))
+    return rows.map((g) => ({ ...this.guestDto({ ...g, _count: { matches: counts.get(g.id) ?? 0 } }, e.projectId, { eventDate: e.project.event.date, retentionDays: e.retentionDays }), ...(unclear.has(g.id) ? { selfieUnclear: true } : {}) }))
   }
 
   private async guest(studioId: string, projectId: string, guestId: string) {
@@ -397,7 +398,7 @@ export class FaceService {
       source: m.source as 'ai' | 'manual',
       thumbUrl: fileUrls.studio(byId.get(m.photoId)!.thumbFileId ?? byId.get(m.photoId)!.fileId),
     }))
-    return { guest: this.guestDto({ ...g, _count: { matches: live.length } }, e.projectId), matches: items }
+    return { guest: this.guestDto({ ...g, _count: { matches: live.length } }, e.projectId, { eventDate: e.project.event.date, retentionDays: e.retentionDays }), matches: items }
   }
 
   /** The project's photos, for "Add missed photos". */

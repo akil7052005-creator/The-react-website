@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { join } from 'node:path'
 import { gradientPng } from '../../apps/api/src/common/png'
 import { login, uniqueTag } from './helpers'
 
@@ -10,6 +11,8 @@ import { login, uniqueTag } from './helpers'
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Desktop run only'))
 
+const SHOTS = process.env.FACE_SHOT_DIR
+const shot = async (page: Page, name: string) => void (SHOTS && (await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true })))
 const tag = uniqueTag()
 const customer = `Meera ${tag}`
 let project: { id: string }
@@ -59,6 +62,15 @@ test('studio: the sidebar item, enable for an event, set up the QR', async ({ pa
   await expect(page).toHaveURL(new RegExp(`/face-recognition/${project.id}`))
   await expect(page.getByRole('heading', { name: `${customer} Wedding`, level: 1 })).toBeVisible()
 
+  // Each guest's data is deleted 30 days after that guest's photos are sent (a new event); Never keeps it.
+  const retention = page.getByLabel('Delete guest data after')
+  await expect(retention).toHaveValue('30')
+  await expect(page.getByText('Deletes 30 days after photos are sent')).toBeVisible()
+  await retention.selectOption({ label: 'Never' })
+  await expect(page.getByText('Guest data is kept indefinitely.')).toBeVisible()
+  await shot(page, 'setup-never')
+  await retention.selectOption({ label: '30 days' })
+
   await page.getByText('Guests can register').click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Open: guests can register')).toBeVisible()
@@ -105,6 +117,9 @@ test('studio: find, review, send; the guest opens only their gallery', async ({ 
   await expect(row).toContainText('Groom')
 
   await expect(row).toContainText('Waiting')
+  // Not sent yet: the rule, with no date.
+  await expect(row).toContainText('Deletes 30 days after photos are sent')
+  await shot(page, 'guests-unsent')
 
   // What the People tab does in the studio's browser: read the guest's photo and each wedding photo. The
   // same face in all three photos means Kavin is in all three.
@@ -133,9 +148,16 @@ test('studio: find, review, send; the guest opens only their gallery', async ({ 
   const gallery = /\/p\/([A-Za-z0-9_-]{22,})/.exec(sentTo)![1]
   await wa.close()
 
+  // Sent: this guest's own deletion date.
+  await page.goto(`/face-recognition/${project.id}?tab=guests`)
+  await expect(row).toContainText('Sent')
+  await expect(row).toContainText(/Guest data is deleted on \d{1,2} \w{3} \d{4}/)
+  await shot(page, 'guests-sent')
+
   const guest = await (await context.browser()!.newContext()).newPage()
   await guest.goto(`/p/${gallery}`)
   await expect(guest.getByText(/Hi Kavin, here are your 2 photos/)).toBeVisible()
+  await expect(guest.getByText(/Available until/)).toBeVisible()
   await expect(guest.locator('.fg-gallery img')).toHaveCount(2)
   await guest.getByRole('button', { name: 'Open photo 1' }).click()
   await expect(guest.getByRole('dialog', { name: 'Photo 1 of 2' })).toBeVisible()

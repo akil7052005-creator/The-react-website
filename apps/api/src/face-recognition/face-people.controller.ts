@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { faceConfirmSchema, faceOriginalSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FaceOriginal, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
+import { faceConfirmSchema, faceOriginalSchema, faceRejectSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FaceOriginal, type FaceReject, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
 import type { Response } from 'express'
 import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
@@ -79,6 +79,18 @@ export class FacePeopleController {
     @Body(zod(faceConfirmSchema)) body: FaceConfirm,
   ) {
     return this.people.confirm(studioId, projectId, guestId, body)
+  }
+
+  @Post(':guestId/reject')
+  @HttpCode(200)
+  @ApiZodBody(faceRejectSchema)
+  reject(
+    @StudioId() studioId: string,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('guestId', ParseUUIDPipe) guestId: string,
+    @Body(zod(faceRejectSchema)) body: FaceReject,
+  ) {
+    return this.people.rejectPhotos(studioId, projectId, guestId, body)
   }
 
   @Post(':guestId/second-check')
