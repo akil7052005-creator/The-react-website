@@ -33,6 +33,12 @@ export function formatBytes(n: number) {
   return `${Math.max(1, Math.round(n / 1024))} KB`
 }
 
+/** "45s", "3m 10s". */
+function tookText(ms: number) {
+  const s = Math.round(ms / 1000)
+  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`
+}
+
 /** The reminder shown in the upload box and on the event page. */
 export const ORIGINALS_REMINDER = 'Originals are not stored online. Keep your original folder on this computer until delivery.'
 
@@ -380,9 +386,14 @@ export function UploadFoldersModal({
           r.secondCheckFailed ? 'The second face check could not run on this computer.' : '',
         ].filter(Boolean)
         const again = unfinished.length ? `${unfinished.join(' ')} Press “Look again for missed photos” on the People page. ` : ''
+        // Where the wait after the last upload went, when it was long enough to notice.
+        const t = r.timings
+        const took = t && t.waitMs + t.lookMs + t.checkMs >= 5_000
+          ? `After the upload, the face check took ${tookText(t.waitMs + t.lookMs + t.checkMs)} (reading ${tookText(t.waitMs)}, second look ${tookText(t.lookMs)}, double-check ${tookText(t.checkMs)}${t.passes > 1 ? `, ${t.passes} passes` : ''}). `
+          : ''
         const show = unfinished.length ? toast.warning : toast.success
         show(`Looked for guests in ${r.read.toLocaleString('en-IN')} photo${r.read === 1 ? '' : 's'}`, {
-          description: guess + again + (r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.'),
+          description: guess + again + took + (r.read < r.queued ? 'The rest are listed on the People page as still to read.' : 'Check them on the Face Recognition People page.'),
           duration: unfinished.length ? 20_000 : 10_000,
         })
       }

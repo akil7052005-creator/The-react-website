@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../lib/api', () => ({ api: { post: vi.fn(), get: vi.fn() } }))
 vi.mock('./engine', () => ({ loadFaceEngine: vi.fn(), readFaces: vi.fn(), readSelfie: vi.fn() }))
-vi.mock('./secondCheck', () => ({ secondCheck: vi.fn() }))
+vi.mock('./secondCheck', () => ({ secondCheck: vi.fn(), createSecondCheckSession: vi.fn() }))
 
 import { api } from '../../lib/api'
 import { readFaces } from './engine'
-import { secondCheck } from './secondCheck'
+import { createSecondCheckSession, secondCheck } from './secondCheck'
 import { createRun, createUploadReader, lookAgain, readPhoto } from './reading'
 
 const post = vi.mocked(api.post)
@@ -19,6 +19,7 @@ describe('reading photos, then looking again with what was learned', () => {
     post.mockReset()
     vi.mocked(readFaces).mockReset()
     vi.mocked(secondCheck).mockReset().mockResolvedValue(0)
+    vi.mocked(createSecondCheckSession).mockReset().mockImplementation(() => ({ memory: { faces: new Map(), selfies: new Map() }, open: vi.fn(), close: vi.fn() }))
   })
 
   const read = (faces: ReturnType<typeof face>[]) => vi.mocked(readFaces).mockResolvedValueOnce({ aspect: 1.5, faces })
@@ -280,6 +281,35 @@ describe('reading photos, then looking again with what was learned', () => {
       await reader.done()
       expect(post).toHaveBeenCalledTimes(1 + 3 * 3)
       expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(3)
+    })
+
+    it('shares one session between the passes, and lets the second model go once, after the last pass', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockResolvedValue(1)
+      post.mockResolvedValue(result([], 0, 0))
+      await reader.done()
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(3)
+      expect(vi.mocked(createSecondCheckSession)).toHaveBeenCalledTimes(1)
+      const session = vi.mocked(createSecondCheckSession).mock.results[0].value
+      for (const call of vi.mocked(secondCheck).mock.calls) expect(call[3]).toBe(session)
+      expect(session.close).toHaveBeenCalledTimes(1)
+    })
+
+    it('lets the second model go when the check fails', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockRejectedValue(new Error('no model'))
+      post.mockResolvedValue(result([], 0, 0))
+      await reader.done()
+      expect(vi.mocked(createSecondCheckSession).mock.results[0].value.close).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports where the time after the upload went, and how many passes were made', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockResolvedValueOnce(1).mockResolvedValue(0)
+      post.mockResolvedValue(result([], 0, 0))
+      const out = await reader.done()
+      expect(out.timings?.passes).toBe(2)
+      for (const ms of [out.timings!.waitMs, out.timings!.lookMs, out.timings!.checkMs]) expect(ms).toBeGreaterThanOrEqual(0)
     })
 
     it('does not go on when the second face check cannot run', async () => {

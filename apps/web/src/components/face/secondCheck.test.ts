@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { alignment, auraWorkerCount, takeTurns } from './aura'
-import { secondCheck } from './secondCheck'
+import { createSecondCheckSession, secondCheck } from './secondCheck'
 
 const { get, post, auraNumbers, loadAura, closeAura } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auraNumbers: vi.fn(), loadAura: vi.fn(), closeAura: vi.fn() }))
 vi.mock('../../lib/api', () => ({ api: { get, post } }))
@@ -65,6 +65,55 @@ describe('the second check', () => {
     expect(most).toBe(3)
     expect((post.mock.calls[0][1] as { photoIds: string[] }).photoIds.sort()).toEqual(waiting.map((p) => p.photoId))
     expect(closeAura).toHaveBeenCalledOnce()
+  })
+
+  describe('a run of checks (an upload repeats the check)', () => {
+    it('keeps the model loaded between checks, works nothing out twice, and lets the model go at the end', async () => {
+      const session = createSecondCheckSession()
+      expect(await secondCheck('p1', undefined, undefined, session)).toBe(1)
+      const worked = auraNumbers.mock.calls.length
+      expect(worked).toBeGreaterThan(0)
+      // The same photos are still waiting (nothing was moved on the server in this test): the second check reuses what was worked out.
+      expect(await secondCheck('p1', undefined, undefined, session)).toBe(1)
+      expect(auraNumbers).toHaveBeenCalledTimes(worked)
+      expect(loadAura).toHaveBeenCalledOnce()
+      expect(closeAura).not.toHaveBeenCalled()
+      // The answer is the same as the first time.
+      expect(post).toHaveBeenLastCalledWith('/face-recognition/p1/people/g1/second-check', { photoIds: ['same'] })
+      session.close()
+      session.close()
+      expect(closeAura).toHaveBeenCalledOnce()
+    })
+
+    it('works out a photo again when the picture or the face changed', async () => {
+      const session = createSecondCheckSession()
+      await secondCheck('p1', undefined, undefined, session)
+      const worked = auraNumbers.mock.calls.length
+      get.mockImplementation(async (path: string) =>
+        path.endsWith('/people')
+          ? { guests: [{ guestId: 'g1', doubtful: 3, selfieUnclear: false, selfieUrl: 'selfie' }] }
+          : { photos: [photo('sure', false), { ...photo('same', true), box: [0.3, 0.3, 0.4, 0.4, 1.5] }, photo('stranger', true), photo('new', true)] },
+      )
+      await secondCheck('p1', undefined, undefined, session)
+      // 'same' (a new face box) and 'new' are worked out; the rest is reused.
+      expect(auraNumbers.mock.calls.length - worked).toBe(2)
+    })
+
+    it('tries a photo again in the next check when it failed the first time', async () => {
+      const session = createSecondCheckSession()
+      let failed = false
+      auraNumbers.mockImplementation(async (canvas: { url: string }) => {
+        if (canvas.url === 'same' && !failed) {
+          failed = true
+          throw new Error('busy')
+        }
+        return canvas.url === 'stranger' ? OTHER : SAME
+      })
+      expect(await secondCheck('p1', undefined, undefined, session)).toBe(0)
+      expect(post).not.toHaveBeenCalled()
+      expect(await secondCheck('p1', undefined, undefined, session)).toBe(1)
+      expect(post).toHaveBeenLastCalledWith('/face-recognition/p1/people/g1/second-check', { photoIds: ['same'] })
+    })
   })
 
   it('lets the model go when saving fails', async () => {

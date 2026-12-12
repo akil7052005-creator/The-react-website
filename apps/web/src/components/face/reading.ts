@@ -8,7 +8,7 @@
 import type { FacePeopleDto, FacePeopleScanResult } from '@weddyzone/shared'
 import { api } from '../../lib/api'
 import { loadFaceEngine, readFaces, readSelfie } from './engine'
-import { secondCheck } from './secondCheck'
+import { createSecondCheckSession, secondCheck } from './secondCheck'
 
 export const peopleBase = (projectId: string) => `/face-recognition/${projectId}/people`
 
@@ -149,6 +149,8 @@ export interface UploadReading {
   unchecked?: number
   /** The second face check could not run on this computer. */
   secondCheckFailed?: boolean
+  /** Where the time after the last upload went (ms): waiting for the reading to catch up, the second look, the second face check. */
+  timings?: { waitMs: number; lookMs: number; checkMs: number; passes: number }
 }
 
 /**
@@ -190,34 +192,48 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
      * result as pressing Look again afterwards. When the first pass finds nothing more, nothing extra is done.
      */
     async done() {
+      const t0 = performance.now()
       await chain
       if (!stopped) {
+        const timings = { waitMs: performance.now() - t0, lookMs: 0, checkMs: 0, passes: 0 }
         run.again = true
         let checked = 0
-        for (let pass = 0; pass < MAX_PASSES && !stopped; pass++) {
-          const stillLearning = await lookAgain(
-            projectId,
-            run,
-            (done, total) => onChange({ ...state, checking: { done, total } }),
-            () => stopped,
-            true,
-            RETRY_WAITS_MS,
-            true,
-          )
-          if (stopped) break
-          // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
-          const added = await secondCheck(projectId, undefined, () => stopped).catch(() => {
-            state.secondCheckFailed = true
-            return null
-          })
-          if (added === null) break
-          checked += added
-          // Another pass only when it can find more: the check added photos, or the look had not settled yet.
-          if (!run.left.size || !(added > 0 || stillLearning)) break
+        // The passes share one session: the second model stays loaded and nothing is worked out twice.
+        const session = createSecondCheckSession()
+        try {
+          for (let pass = 0; pass < MAX_PASSES && !stopped; pass++) {
+            timings.passes++
+            const lookStart = performance.now()
+            const stillLearning = await lookAgain(
+              projectId,
+              run,
+              (done, total) => onChange({ ...state, checking: { done, total } }),
+              () => stopped,
+              true,
+              RETRY_WAITS_MS,
+              true,
+            )
+            timings.lookMs += performance.now() - lookStart
+            if (stopped) break
+            // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
+            const checkStart = performance.now()
+            const added = await secondCheck(projectId, undefined, () => stopped, session).catch(() => {
+              state.secondCheckFailed = true
+              return null
+            })
+            timings.checkMs += performance.now() - checkStart
+            if (added === null) break
+            checked += added
+            // Another pass only when it can find more: the check added photos, or the look had not settled yet.
+            if (!run.left.size || !(added > 0 || stillLearning)) break
+          }
+        } finally {
+          session.close()
         }
         run.left.clear()
         run.kept = 0
         state.added = run.added + checked
+        state.timings = timings
         state.byLook = run.byLook
         state.unchecked = run.missed.size
         onChange({ ...state })
