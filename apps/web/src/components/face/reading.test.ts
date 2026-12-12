@@ -75,6 +75,20 @@ describe('reading photos, then looking again with what was learned', () => {
     expect(post).toHaveBeenCalledTimes(1 + 3)
   })
 
+  it('says whether it stopped while still learning, and keeps the held faces when asked to', async () => {
+    const run = createRun()
+    read([face('a')])
+    post.mockResolvedValueOnce(result([], 1, 0))
+    await readPhoto('p1', 'photo-A', new Blob(['x']), run)
+    post.mockResolvedValue(result([], 1, 0))
+    expect(await lookAgain('p1', run, undefined, undefined, false, undefined, true)).toBe(true)
+    expect(run.left.size).toBe(1)
+
+    post.mockResolvedValue(result([0], 0, 1))
+    expect(await lookAgain('p1', run, undefined, undefined, true)).toBe(false)
+    expect(run.left.size).toBe(0)
+  })
+
   it('sends what each person wears with their face; only Look again says so, and it keeps saying so when it re-sends', async () => {
     // Step 1 (Find guests): the look goes along, the Look-again flag does not.
     const one = createRun()
@@ -218,6 +232,64 @@ describe('reading photos, then looking again with what was learned', () => {
       const out = await reader.done()
       expect(out).toMatchObject({ unchecked: 0, added: 1 })
       expect(out.secondCheckFailed).toBeUndefined()
+    })
+
+    it('makes no extra pass when the second face check adds nothing: one look, one check', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      post.mockResolvedValueOnce(result([], 0, 0))
+      await reader.done()
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(1)
+    })
+
+    it('looks again and checks again while the second face check keeps adding photos (what Look again would do next)', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockResolvedValueOnce(2).mockResolvedValueOnce(1).mockResolvedValue(0)
+      post.mockResolvedValue(result([], 0, 0))
+      const out = await reader.done()
+      // Step 1, then pass 1 (the check added 2), pass 2 (added 1), pass 3 (added 0: stop).
+      expect(post).toHaveBeenCalledTimes(1 + 3)
+      expect(post.mock.calls.slice(1).every((c) => (c[1] as { again?: boolean }).again === true)).toBe(true)
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(3)
+      expect(out.added).toBe(3)
+    })
+
+    it('stops once nothing is left to look at, even if the check added photos', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockResolvedValue(4)
+      post.mockResolvedValueOnce(result([0], 0, 1))
+      const out = await reader.done()
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(1)
+      expect(out.added).toBe(1 + 4)
+    })
+
+    it('repeats at most three passes, however much the check keeps adding', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockResolvedValue(1)
+      post.mockResolvedValue(result([], 0, 0))
+      await reader.done()
+      expect(post).toHaveBeenCalledTimes(1 + 3)
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(3)
+    })
+
+    it('makes another pass when the second look had not settled, even if the check added nothing', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 1, 0) }])
+      // Every look keeps learning, so the three rounds of a pass end unsettled.
+      post.mockResolvedValue(result([], 1, 0))
+      await reader.done()
+      expect(post).toHaveBeenCalledTimes(1 + 3 * 3)
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(3)
+    })
+
+    it('does not go on when the second face check cannot run', async () => {
+      const reader = await upload([{ faces: [face('a')], reply: result([], 0, 0) }])
+      vi.mocked(secondCheck).mockRejectedValue(new Error('no model'))
+      post.mockResolvedValue(result([], 0, 0))
+      const out = await reader.done()
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(secondCheck)).toHaveBeenCalledTimes(1)
+      expect(out.secondCheckFailed).toBe(true)
     })
 
     it('does nothing more when every face was taken in step 1, and not at all when it was stopped', async () => {

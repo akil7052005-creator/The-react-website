@@ -18,6 +18,8 @@ const MAX_KEPT_FACES = 50_000
 const SENDS_AT_ONCE = 3
 /** The second look is repeated while it keeps learning, up to this many times. */
 const MAX_LOOKS = 3
+/** An upload repeats "second look, then the second face check" while the check keeps adding photos (the guests then have more to be told by): at most this many times. */
+const MAX_PASSES = 3
 /** Waits (ms) before each retry of a photo that failed in the second look: a busy server or a dropped connection usually recovers. */
 const RETRY_WAITS_MS = [1500, 4000]
 
@@ -77,8 +79,11 @@ async function sendWithRetry(projectId: string, photoId: string, aspect: number,
  * earlier uploads of the same event).
  * A photo that fails is tried again a couple of times (a busy server, a dropped connection); one that still
  * fails is listed in `run.missed`, and, when nothing new was learned, is the only one sent again next round.
+ * `keep`: the held faces are not let go at the end, because another look will follow (an upload does the second
+ * look again after the second face check). Returns true when it stopped while still learning (the last round
+ * learned something, but the limit of rounds was reached), so another look would still find more.
  */
-export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean, always = false, waits = RETRY_WAITS_MS) {
+export async function lookAgain(projectId: string, run: Run, onProgress?: (done: number, total: number) => void, stopped?: () => boolean, always = false, waits = RETRY_WAITS_MS, keep = false) {
   let known = always ? -1 : 0
   for (let look = 0; look < MAX_LOOKS && run.left.size && (run.learned !== known || run.missed.size); look++) {
     // Nothing new was learned since the last round: only the photos that failed are sent again.
@@ -99,10 +104,14 @@ export async function lookAgain(projectId: string, run: Run, onProgress?: (done:
       }
     }
     await Promise.all(Array.from({ length: SENDS_AT_ONCE }, sendSome))
-    if (halted) return
+    if (halted) return false
   }
-  run.left.clear()
-  run.kept = 0
+  const stillLearning = run.left.size > 0 && run.learned !== known
+  if (!keep) {
+    run.left.clear()
+    run.kept = 0
+  }
+  return stillLearning
 }
 
 /** Reads the guest photos not read yet. Returns how many failed. */
@@ -176,27 +185,39 @@ export function createUploadReader(projectId: string, onChange: (r: UploadReadin
      * The second look is the strong one (as "Look again" on the People page): the server compares with more of
      * each guest's found photos and, where a face is unclear, by what they wear. It uses the faces kept from the
      * first look, so no photo is opened again; both steps are done within the first upload.
+     * What the second face check adds teaches the server more about each guest, so the second look is made once
+     * more, and the check again, for as long as that keeps finding photos (at most MAX_PASSES times): the same
+     * result as pressing Look again afterwards. When the first pass finds nothing more, nothing extra is done.
      */
     async done() {
       await chain
       if (!stopped) {
         run.again = true
-        await lookAgain(
-          projectId,
-          run,
-          (done, total) => onChange({ ...state, checking: { done, total } }),
-          () => stopped,
-          true,
-        )
-        // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
-        state.added =
-          run.added +
-          (stopped
-            ? 0
-            : await secondCheck(projectId, undefined, () => stopped).catch(() => {
-                state.secondCheckFailed = true
-                return 0
-              }))
+        let checked = 0
+        for (let pass = 0; pass < MAX_PASSES && !stopped; pass++) {
+          const stillLearning = await lookAgain(
+            projectId,
+            run,
+            (done, total) => onChange({ ...state, checking: { done, total } }),
+            () => stopped,
+            true,
+            RETRY_WAITS_MS,
+            true,
+          )
+          if (stopped) break
+          // AuraFace's second opinion on the "please check" photos. If it can't run here, they stay for the studio.
+          const added = await secondCheck(projectId, undefined, () => stopped).catch(() => {
+            state.secondCheckFailed = true
+            return null
+          })
+          if (added === null) break
+          checked += added
+          // Another pass only when it can find more: the check added photos, or the look had not settled yet.
+          if (!run.left.size || !(added > 0 || stillLearning)) break
+        }
+        run.left.clear()
+        run.kept = 0
+        state.added = run.added + checked
         state.byLook = run.byLook
         state.unchecked = run.missed.size
         onChange({ ...state })
