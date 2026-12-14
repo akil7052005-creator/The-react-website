@@ -12,26 +12,32 @@ describe('which engine this computer uses', () => {
   })
   afterEach(() => localStorage.clear())
 
-  it('is the standard engine until someone switches the Accurate one on', () => {
-    expect(getEngine()).toBe('standard')
-    setEngine('accurate')
-    expect(localStorage.getItem(ENGINE_KEY)).toBe('accurate')
+  it('is the Accurate engine until someone switches to the standard one', () => {
     expect(getEngine()).toBe('accurate')
     setEngine('standard')
-    expect(localStorage.getItem(ENGINE_KEY)).toBeNull()
+    expect(localStorage.getItem(ENGINE_KEY)).toBe('standard')
     expect(getEngine()).toBe('standard')
+    setEngine('accurate')
+    expect(localStorage.getItem(ENGINE_KEY)).toBeNull()
+    expect(getEngine()).toBe('accurate')
   })
 
-  it('stays on the standard engine where the browser can’t run the Accurate one', () => {
-    setEngine('accurate')
+  it('a computer that chose the Accurate engine in the beta keeps it', () => {
+    localStorage.setItem(ENGINE_KEY, 'accurate')
+    expect(getEngine()).toBe('accurate')
+  })
+
+  it('uses the standard engine where the browser can’t run the Accurate one', () => {
     supported.mockReturnValue(false)
+    expect(getEngine()).toBe('standard')
+    setEngine('accurate')
     expect(getEngine()).toBe('standard')
   })
 
   it('tells the page when it changes', () => {
     const seen = vi.fn()
     window.addEventListener('face-engine-changed', seen)
-    setEngine('accurate')
+    setEngine('standard')
     expect(seen).toHaveBeenCalledTimes(1)
     window.removeEventListener('face-engine-changed', seen)
   })

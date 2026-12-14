@@ -11,6 +11,8 @@ import { login, uniqueTag } from './helpers'
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Desktop run only'))
+// These tests are about the standard engine (face-api): the Accurate engine is the default, so this computer chooses the standard one.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('face-engine', 'standard')))
 
 const SAMPLES = process.env.FACE_SAMPLE_DIR
 const SHOTS = process.env.FACE_SHOT_DIR

@@ -385,7 +385,7 @@ export function UploadFoldersModal({
         const guess = r.byLook ? `${r.byLook.toLocaleString('en-IN')} found only by what the guest wears: please check ${r.byLook === 1 ? 'it' : 'them'}. ` : ''
         // The second look and the second face check run unseen: say so when they could not finish, so the studio presses Look again.
         const unfinished = [
-          r.engineFailed ? 'The Accurate engine could not start on this computer, so no photo was read.' : '',
+          r.engineFailed ? 'The Accurate engine could not start on this computer, so no photo was read. Untick “Use the Accurate engine” in this window to use the standard engine.' : '',
           r.unchecked ? `${r.unchecked.toLocaleString('en-IN')} photo${r.unchecked === 1 ? '' : 's'} could not be checked a second time.` : '',
           r.secondCheckFailed ? 'The second face check could not run on this computer.' : '',
         ].filter(Boolean)

@@ -59,8 +59,10 @@ function expectOwnPhotos(found: Awaited<ReturnType<typeof foundFor>>) {
 }
 
 function watch(page: Page) {
-  const seen = { faceApi: 0, standardPhoto: 0, accurate: 0, errors: [] as string[] }
+  const seen = { faceApi: 0, standardPhoto: 0, accurate: 0, photoFetches: 0, errors: [] as string[] }
   page.on('request', (r) => {
+    // The engine downloads a photo to read it with fetch; thumbnails on the page are images.
+    if (r.resourceType() === 'fetch' && /\/api\/v1\/files\/[^/?]+$/.test(r.url())) seen.photoFetches++
     if (/\/vendor\/face-api\//.test(r.url())) seen.faceApi++
     if (/\/people\/photo$/.test(r.url())) seen.standardPhoto++
     if (/\/people\/accurate$/.test(r.url())) seen.accurate++
@@ -88,11 +90,10 @@ test('studio: the Accurate engine finds guests in the originals while a folder u
   await (await chooser).setFiles(dir)
   const dialog = page.getByRole('dialog', { name: 'Select Folders to Upload' })
   await expect(dialog.getByTestId('find-guests')).toContainText('Find registered guests while uploading (2 registered)')
-  // The engine choice sits under it; switching it on is remembered on this computer.
+  // The engine choice sits under it, and the Accurate engine is the one in use unless this computer chose the standard one.
   const choice = dialog.getByTestId('engine-toggle').getByRole('checkbox')
-  await expect(choice).not.toBeChecked()
-  await choice.check()
-  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBe('accurate')
+  await expect(choice).toBeChecked()
+  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBeNull()
   const started = Date.now()
   await dialog.getByTestId('start-upload').click()
   await expect(page.getByText(`Looked for guests in ${files.length} photos`)).toBeVisible({ timeout: 800_000 })
@@ -120,8 +121,8 @@ test('studio: Find guests and Look again on the People page with the Accurate en
   await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
   await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
 
-  // Chosen before the page opens (the page reads new guest photos with the standard engine when it opens, if that is the one in use).
-  await page.evaluate(() => localStorage.setItem('face-engine', 'accurate'))
+  // The Accurate engine is the default: nothing is chosen on this computer.
+  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBeNull()
   await page.goto(`/face-recognition/${p.id}?tab=people`)
   await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 60_000 })
   await expect(page.getByTestId('engine-toggle').getByRole('checkbox')).toBeChecked()
@@ -136,9 +137,15 @@ test('studio: Find guests and Look again on the People page with the Accurate en
 
   // Look again reads every photo once more: nobody loses a photo, nothing is listed twice.
   await expect(page.getByRole('button', { name: 'Look again for missed photos' })).toBeVisible()
+  const downloaded = seen.photoFetches
+  const startedAgain = Date.now()
   await page.getByRole('button', { name: 'Look again for missed photos' }).click()
   await expect(page.locator('.fr-progress')).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('.fr-progress')).toHaveCount(0, { timeout: 600_000 })
+  console.log(`Look again took ${((Date.now() - startedAgain) / 1000).toFixed(0)} s, ${seen.photoFetches - downloaded} photos downloaded again`)
+  // The readings of the first run were kept on this computer: Look again only compares them, nothing is downloaded or read twice.
+  expect(downloaded).toBeGreaterThanOrEqual(files.length)
+  expect(seen.photoFetches).toBe(downloaded)
   const again = await foundFor(page, p.id)
   for (const [g, l] of Object.entries(again)) {
     expect(l.sure.length).toBeGreaterThanOrEqual(first[g].sure.length)
@@ -146,8 +153,8 @@ test('studio: Find guests and Look again on the People page with the Accurate en
   }
   expectOwnPhotos(again)
 
-  // Switched off again: the standard engine is back.
+  // Unticked: the standard engine is chosen on this computer.
   await page.getByTestId('engine-toggle').getByRole('checkbox').uncheck()
-  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBeNull()
+  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBe('standard')
   expect(seen.errors).toEqual([])
 })
