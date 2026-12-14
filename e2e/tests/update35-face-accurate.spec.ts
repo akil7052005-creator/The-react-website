@@ -1,0 +1,153 @@
+import { expect, test, type Page } from '@playwright/test'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { login, uniqueTag } from './helpers'
+
+// The Accurate engine (beta): YuNet + AuraFace, read and compared in the browser. FACE_RECOGNITION_ENABLED=true, demo
+// studio on VIP, and FACE_SAMPLE_DIR (a folder of face photos: selfie.jpg and priya_1.jpg register the guests; david_*,
+// priya_*, elena_*, marcus_* and noface.jpg are the photos). Skipped in a normal run. The real models run in the browser.
+
+test.describe.configure({ mode: 'serial' })
+test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Desktop run only'))
+
+const SAMPLES = process.env.FACE_SAMPLE_DIR
+const tag = uniqueTag()
+const fr = '/api/v1/face-recognition'
+
+async function on(page: Page) {
+  const me = await (await page.request.get('/api/v1/auth/me')).json()
+  return me.features?.facePeople === true && me.studio?.plan?.code === 'ALL_ACCESS'
+}
+
+async function setup(page: Page, name: string, photos: { name: string; mimeType: string; buffer: Buffer }[] = []) {
+  const project = await (await page.request.post('/api/v1/selections/details', { data: { customerName: `${name} ${tag}`, customerPhone: '98450 22334', eventName: `${name} ${tag} Wedding`, quota: 5 } })).json()
+  const folder = await (await page.request.post(`/api/v1/selections/${project.id}/folders`, { data: { name: 'Edited' } })).json()
+  for (const file of photos) expect((await page.request.post(`/api/v1/selections/${project.id}/photos`, { multipart: { folderId: folder.id, file } })).ok()).toBe(true)
+  const event = await (await page.request.post(`${fr}/events`, { data: { projectId: project.id } })).json()
+  await page.request.put(`${fr}/${project.id}`, { data: { ...event.setup, enabled: true } })
+  return { id: project.id as string, code: event.code as string }
+}
+
+async function register(page: Page, code: string, name: string, phone: string, photo: Buffer) {
+  const r = await page.request.post(`/api/v1/public/face/${code}/register`, {
+    multipart: { name, phone, consent: 'true', deviceId: `device-e2e-${name.toLowerCase()}-aaaaaaaa`, selfie: { name: 'me.jpg', mimeType: 'image/jpeg', buffer: photo } },
+  })
+  expect(r.status()).toBe(201)
+}
+
+/** What each guest was found in: sure photos (by file name) and photos to check. */
+async function foundFor(page: Page, projectId: string) {
+  const photos = await (await page.request.get(`${fr}/${projectId}/photos`)).json()
+  const nameOf = new Map(photos.data.map((x: { photoId: string; name: string | null }) => [x.photoId, x.name]))
+  const people = await (await page.request.get(`${fr}/${projectId}/people`)).json()
+  const out: Record<string, { sure: string[]; check: string[] }> = {}
+  for (const g of people.guests as { guestId: string; name: string }[]) {
+    const d = await (await page.request.get(`${fr}/${projectId}/people/${g.guestId}`)).json()
+    const name = (x: { photoId: string }) => String(nameOf.get(x.photoId))
+    out[g.name] = { sure: d.photos.filter((x: { doubtful: boolean }) => !x.doubtful).map(name), check: d.photos.filter((x: { doubtful: boolean }) => x.doubtful).map(name) }
+  }
+  return out
+}
+
+/** Each guest is found in their own pictures, and never surely in another person's solo picture. */
+function expectOwnPhotos(found: Awaited<ReturnType<typeof foundFor>>) {
+  for (const [guest, list] of Object.entries(found)) {
+    expect(list.sure.length, `${guest} has sure photos`).toBeGreaterThan(0)
+    const others = ['david', 'priya', 'elena', 'marcus'].filter((o) => o !== guest.toLowerCase())
+    expect(list.sure.filter((n) => others.some((o) => n.startsWith(`${o}_`))), `${guest}: other people's solo photos`).toEqual([])
+  }
+}
+
+function watch(page: Page) {
+  const seen = { faceApi: 0, standardPhoto: 0, accurate: 0, errors: [] as string[] }
+  page.on('request', (r) => {
+    if (/\/vendor\/face-api\//.test(r.url())) seen.faceApi++
+    if (/\/people\/photo$/.test(r.url())) seen.standardPhoto++
+    if (/\/people\/accurate$/.test(r.url())) seen.accurate++
+  })
+  page.on('pageerror', (e) => seen.errors.push(e.message))
+  return seen
+}
+
+test('studio: the Accurate engine finds guests in the originals while a folder uploads', async ({ page }) => {
+  test.setTimeout(900_000)
+  await login(page)
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
+  const seen = watch(page)
+  const p = await setup(page, 'Esha')
+  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
+  const dir = join(test.info().outputPath('shoot'), 'Reception')
+  mkdirSync(dir, { recursive: true })
+  const files = readdirSync(SAMPLES!).filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
+  for (const f of files) copyFileSync(join(SAMPLES!, f), join(dir, f))
+
+  await page.goto(`/photo-selection/${p.id}`)
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('.ef-actions .ef-btn', { hasText: 'Upload Folder' }).click()
+  await (await chooser).setFiles(dir)
+  const dialog = page.getByRole('dialog', { name: 'Select Folders to Upload' })
+  await expect(dialog.getByTestId('find-guests')).toContainText('Find registered guests while uploading (2 registered)')
+  // The engine choice sits under it; switching it on is remembered on this computer.
+  const choice = dialog.getByTestId('engine-toggle').getByRole('checkbox')
+  await expect(choice).not.toBeChecked()
+  await choice.check()
+  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBe('accurate')
+  const started = Date.now()
+  await dialog.getByTestId('start-upload').click()
+  await expect(page.getByText(`Looked for guests in ${files.length} photos`)).toBeVisible({ timeout: 800_000 })
+  console.log(`${files.length} photos uploaded and read by the Accurate engine in ${((Date.now() - started) / 1000).toFixed(0)} s`)
+
+  // Only the Accurate engine ran: no face-api model was fetched and no standard face was sent.
+  expect(seen.faceApi).toBe(0)
+  expect(seen.standardPhoto).toBe(0)
+  expect(seen.accurate).toBeGreaterThanOrEqual(files.length)
+  const people = await (await page.request.get(`${fr}/${p.id}/people?engine=accurate`)).json()
+  expect(people.pending).toEqual([])
+  const found = await foundFor(page, p.id)
+  for (const [g, l] of Object.entries(found)) console.log(`  ${g}: sure ${l.sure.join(', ')}${l.check.length ? ` | check ${l.check.join(', ')}` : ''}`)
+  expectOwnPhotos(found)
+  expect(seen.errors).toEqual([])
+})
+
+test('studio: Find guests and Look again on the People page with the Accurate engine', async ({ page }) => {
+  test.setTimeout(900_000)
+  await login(page)
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
+  const seen = watch(page)
+  const files = readdirSync(SAMPLES!).filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
+  const p = await setup(page, 'Farah', files.map((f) => ({ name: f, mimeType: 'image/jpeg', buffer: readFileSync(join(SAMPLES!, f)) })))
+  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
+
+  // Chosen before the page opens (the page reads new guest photos with the standard engine when it opens, if that is the one in use).
+  await page.evaluate(() => localStorage.setItem('face-engine', 'accurate'))
+  await page.goto(`/face-recognition/${p.id}?tab=people`)
+  await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 60_000 })
+  await expect(page.getByTestId('engine-toggle').getByRole('checkbox')).toBeChecked()
+  await page.getByRole('button', { name: 'Find guests' }).click()
+  await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read', { timeout: 600_000 })
+  await expect(page.getByText(/more found for your guests|No more photos found/)).toBeVisible({ timeout: 600_000 })
+  expect(seen.faceApi).toBe(0)
+  expect(seen.standardPhoto).toBe(0)
+  const first = await foundFor(page, p.id)
+  for (const [g, l] of Object.entries(first)) console.log(`  ${g}: sure ${l.sure.length}, check ${l.check.length}`)
+  expectOwnPhotos(first)
+
+  // Look again reads every photo once more: nobody loses a photo, nothing is listed twice.
+  await expect(page.getByRole('button', { name: 'Look again for missed photos' })).toBeVisible()
+  await page.getByRole('button', { name: 'Look again for missed photos' }).click()
+  await expect(page.locator('.fr-progress')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('.fr-progress')).toHaveCount(0, { timeout: 600_000 })
+  const again = await foundFor(page, p.id)
+  for (const [g, l] of Object.entries(again)) {
+    expect(l.sure.length).toBeGreaterThanOrEqual(first[g].sure.length)
+    expect(new Set([...l.sure, ...l.check]).size).toBe(l.sure.length + l.check.length)
+  }
+  expectOwnPhotos(again)
+
+  // Switched off again: the standard engine is back.
+  await page.getByTestId('engine-toggle').getByRole('checkbox').uncheck()
+  expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBeNull()
+  expect(seen.errors).toEqual([])
+})

@@ -5,7 +5,7 @@ const BASE = '/vendor/auraface'
 /** The model reads a square picture of this many pixels. */
 export const AURA_SIDE = 112
 
-interface Runtime {
+export interface Runtime {
   env: { wasm: { wasmPaths: string; numThreads: number } }
   Tensor: new (type: 'float32', data: Float32Array, dims: number[]) => unknown
   InferenceSession: {
@@ -17,16 +17,31 @@ interface Runtime {
   }
 }
 
+/** A file of /public/vendor/auraface as a full address (served as it is, not built into the app). */
+export const vendorFile = (file: string) => new URL(`${BASE}/${file}`, self.location.origin).href
+
+let runtime: Promise<Runtime> | null = null
+
+/** The model runtime, loaded once per page or worker (the Accurate engine's face finder runs on the same one). */
+export function loadRuntime() {
+  return (runtime ??= (async () => {
+    const ort = (await import(/* @vite-ignore */ vendorFile('ort.wasm.min.mjs'))) as Runtime
+    ort.env.wasm.wasmPaths = vendorFile('')
+    // One thread each: more would need the whole site to be cross-origin isolated. Several workers are used instead.
+    ort.env.wasm.numThreads = 1
+    return ort
+  })().catch((e: unknown) => {
+    runtime = null
+    throw e
+  }))
+}
+
 /** Loads the runtime and the model; returns "the numbers of this face" (`input`: 3 × 112 × 112, from -1 to 1). */
 export async function openAuraModel() {
-  const at = (file: string) => new URL(`${BASE}/${file}`, self.location.origin).href
-  const ort = (await import(/* @vite-ignore */ at('ort.wasm.min.mjs'))) as Runtime
-  ort.env.wasm.wasmPaths = at('')
-  // One thread each: more would need the whole site to be cross-origin isolated. Several workers are used instead.
-  ort.env.wasm.numThreads = 1
+  const ort = await loadRuntime()
   const parts = await Promise.all(
     ['auraface.1.bin', 'auraface.2.bin'].map(async (file) => {
-      const res = await fetch(at(file))
+      const res = await fetch(vendorFile(file))
       if (!res.ok) throw new Error(`Could not load the second face check (${res.status})`)
       return new Uint8Array(await res.arrayBuffer())
     }),

@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { faceGuestLabel, type FaceCoverDto, type FaceEventDto, type FaceGuestOriginalsDto, type FaceGuestPhotosDto, type FacePeopleDto, type FacePeopleGuestDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { EngineToggle } from '../../components/face/accurate/EngineToggle'
+import { scanAccurate } from '../../components/face/accurate/peopleRun'
+import { getEngine } from '../../components/face/accurate/pref'
 import { loadFaceEngine, fetchPicture } from '../../components/face/engine'
 import { faceKeys, useFaceActions } from '../../components/face/faceApi'
 import { PhotoZoom } from '../../components/face/PhotoZoom'
@@ -129,6 +132,11 @@ function useScanner(projectId: string) {
       busy.current = true
       stop.current = false
       try {
+        // The Accurate engine (beta) reads and compares on this computer; it has its own run.
+        if (getEngine() === 'accurate') {
+          if (photos) await scanAccurate({ projectId, again, originals, progress: (text, done = 0, total = 0) => setProgress({ text, done, total }), stopped: () => stop.current, refresh })
+          return
+        }
         setProgress({ text: 'Getting the face finder ready…', done: 0, total: 0 })
         await loadFaceEngine()
         const first = await api.get<FacePeopleDto>(peopleBase(projectId))
@@ -490,6 +498,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
             <span>Read from the original photos on this computer (clearer). You’ll choose their folder.</span>
           </label>
         )}
+        <EngineToggle disabled={Boolean(progress)} />
         {progress ? (
           <div className="fr-progress" role="status" aria-live="polite">
             <p>{progress.text}</p>

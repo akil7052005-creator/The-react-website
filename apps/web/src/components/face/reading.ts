@@ -21,7 +21,7 @@ const MAX_LOOKS = 3
 /** An upload repeats "second look, then the second face check" while the check keeps adding photos (the guests then have more to be told by): at most this many times. */
 const MAX_PASSES = 3
 /** Waits (ms) before each retry of a photo that failed in the second look: a busy server or a dropped connection usually recovers. */
-const RETRY_WAITS_MS = [1500, 4000]
+export const RETRY_WAITS_MS = [1500, 4000]
 
 type ReadFace = Awaited<ReturnType<typeof readFaces>>['faces'][number]
 type SentFace = Pick<ReadFace, 'box' | 'descriptor'> & { low?: true; look?: string }
@@ -53,10 +53,10 @@ async function send(projectId: string, photoId: string, aspect: number, faces: S
   if (run) remember(run, photoId, aspect, faces, result)
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** A request that would fail the same way again (the photo is gone, the data is refused) is not repeated. */
-const worthRetrying = (e: unknown) => {
+export const worthRetrying = (e: unknown) => {
   const status = (e as { status?: number } | null)?.status
   return status === undefined || status === 0 || status === 429 || status >= 500
 }
@@ -149,6 +149,10 @@ export interface UploadReading {
   unchecked?: number
   /** The second face check could not run on this computer. */
   secondCheckFailed?: boolean
+  /** Read by the Accurate engine (beta) instead of the standard one. */
+  engine?: 'accurate'
+  /** The Accurate engine could not start on this computer: no photo was read. */
+  engineFailed?: boolean
   /** Where the time after the last upload went (ms): waiting for the reading to catch up, the second look, the second face check. */
   timings?: { waitMs: number; lookMs: number; checkMs: number; passes: number }
 }

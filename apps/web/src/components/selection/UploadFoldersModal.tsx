@@ -15,6 +15,9 @@ import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 import { useFaceLive } from '../face/faceApi'
+import { EngineToggle } from '../face/accurate/EngineToggle'
+import { getEngine } from '../face/accurate/pref'
+import { createAccurateUploadReader } from '../face/accurate/uploadReader'
 import { createUploadReader, peopleBase, type UploadReading } from '../face/reading'
 import { Modal } from '../Modal'
 import { Spinner } from '../ui'
@@ -322,7 +325,7 @@ export function UploadFoldersModal({
     if (findGuests && guestCount > 0 && photoFolders.length) {
       try {
         await api.post(`${peopleBase(selectionId)}/folders`, { folderIds: photoFolders })
-        faceReader.current = createUploadReader(selectionId, setReading)
+        faceReader.current = (getEngine() === 'accurate' ? createAccurateUploadReader : createUploadReader)(selectionId, setReading)
         setReading({ ...faceReader.current.state })
       } catch {
         toast.error('Guests won’t be looked for during this upload. Use “Find guests” on the People page afterwards.')
@@ -382,6 +385,7 @@ export function UploadFoldersModal({
         const guess = r.byLook ? `${r.byLook.toLocaleString('en-IN')} found only by what the guest wears: please check ${r.byLook === 1 ? 'it' : 'them'}. ` : ''
         // The second look and the second face check run unseen: say so when they could not finish, so the studio presses Look again.
         const unfinished = [
+          r.engineFailed ? 'The Accurate engine could not start on this computer, so no photo was read.' : '',
           r.unchecked ? `${r.unchecked.toLocaleString('en-IN')} photo${r.unchecked === 1 ? '' : 's'} could not be checked a second time.` : '',
           r.secondCheckFailed ? 'The second face check could not run on this computer.' : '',
         ].filter(Boolean)
@@ -389,7 +393,7 @@ export function UploadFoldersModal({
         // Where the wait after the last upload went, when it was long enough to notice.
         const t = r.timings
         const took = t && t.waitMs + t.lookMs + t.checkMs >= 5_000
-          ? `After the upload, the face check took ${tookText(t.waitMs + t.lookMs + t.checkMs)} (reading ${tookText(t.waitMs)}, second look ${tookText(t.lookMs)}, double-check ${tookText(t.checkMs)}${t.passes > 1 ? `, ${t.passes} passes` : ''}). `
+          ? `After the upload, the face check took ${tookText(t.waitMs + t.lookMs + t.checkMs)} (reading ${tookText(t.waitMs)}, second look ${tookText(t.lookMs)}${r.engine === 'accurate' ? '' : `, double-check ${tookText(t.checkMs)}`}${t.passes > 1 ? `, ${t.passes} passes` : ''}). `
           : ''
         const show = unfinished.length ? toast.warning : toast.success
         show(`Looked for guests in ${r.read.toLocaleString('en-IN')} photo${r.read === 1 ? '' : 's'}`, {
@@ -700,6 +704,7 @@ export function UploadFoldersModal({
             </span>
           </label>
         )}
+        {!busy && !finished && faceQ.data && guestCount > 0 && findGuests && <EngineToggle />}
         <p className="uf-hint">
           <i className="bi bi-info-circle" /> Each subfolder becomes an album. Picking a folder that’s already in this event adds only the photos not uploaded yet, so nothing is uploaded twice.
         </p>

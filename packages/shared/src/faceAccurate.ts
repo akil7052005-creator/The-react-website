@@ -1,0 +1,120 @@
+// Face Recognition's "Accurate engine" (beta): the studio's browser finds the faces with YuNet and reads them with
+// AuraFace (512 numbers), compares them with the guests' registration photos right there, and sends only the
+// photos that are a guest's. The faces of everyone else never leave the browser. Two faces are compared by
+// their cosine similarity (both of length 1): 1 = the same person, around 0 = strangers.
+//
+// The limits come from public test photos (LFW, small blurry copies of them, and CPLFW with turned faces), where
+// 0.36 lets in about as many strangers as "sure" does for the standard engine (0.48) and 0.30 fewer than its
+// "please check" (0.58), while finding far more of the same person.
+
+import { z } from 'zod'
+import { FACE_PEOPLE_MAX_FACES } from './facePeople'
+
+/** At least this alike to a guest's registration photo: sure. */
+export const FACE_AURA_SURE = 0.36
+/** Less alike than sure but at least this: "please check". Less than this: not that guest. */
+export const FACE_AURA_CHECK = 0.3
+/** Another guest this nearly as alike makes it "please check". */
+export const FACE_AURA_TIE = 0.05
+/** A face found by comparing with a guest's other photos at this event counts this much less than one found by their registration photo. */
+export const FACE_AURA_MORE_PENALTY = 0.04
+/** A found face teaches the engine what the guest looks like at this event only when it is at least this alike to their registration photo. */
+export const FACE_AURA_LEARN = 0.45
+/** At most this many of a guest's found faces are compared with. */
+export const FACE_AURA_MORE_MAX = 16
+/** A face narrower than this (pixels, in the photo) is never "sure". */
+export const FACE_AURA_LOW_PX = 70
+
+export const faceSimilarity = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  let sum = 0
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i]
+  return sum
+}
+
+const best = (face: ArrayLike<number>, list: ArrayLike<number>[]) => {
+  let top = -Infinity
+  for (const r of list) top = Math.max(top, faceSimilarity(face, r))
+  return top
+}
+
+export interface AuraFace {
+  numbers: ArrayLike<number>
+  /** Tiny or blurry: never sure. */
+  low?: boolean
+}
+export interface AuraGuest {
+  id: string
+  /** One per registration photo; each is compared separately. */
+  selfies: ArrayLike<number>[]
+  /** Faces of this guest already found at this event (see pickExamples). Count a little less than a registration photo. */
+  more?: ArrayLike<number>[]
+}
+export interface AuraAllocation {
+  /** Index into the photo's faces. */
+  face: number
+  guest: string
+  doubtful: boolean
+  /** How alike the face is to the guest's registration photo(s), whatever it was matched with. */
+  own: number
+  /** How alike it is to the guest (the better of the registration photos and, a little discounted, the found faces). */
+  sim: number
+}
+
+/**
+ * Which guest each face of ONE photo is. The most alike pairs are taken first, a face goes to one guest only, and a
+ * guest is in a photo once. Faces that are nobody registered are not returned.
+ */
+export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAllocation[] {
+  const sims = faces.map((f) => guests.map((g) => Math.max(best(f.numbers, g.selfies), g.more?.length ? best(f.numbers, g.more) - FACE_AURA_MORE_PENALTY : -Infinity)))
+  const pairs: { face: number; guest: number; s: number }[] = []
+  sims.forEach((row, face) => row.forEach((s, guest) => s >= FACE_AURA_CHECK && pairs.push({ face, guest, s })))
+  const faceDone = new Set<number>()
+  const guestDone = new Set<number>()
+  const out: AuraAllocation[] = []
+  for (const p of pairs.sort((a, b) => b.s - a.s)) {
+    if (faceDone.has(p.face) || guestDone.has(p.guest)) continue
+    faceDone.add(p.face)
+    guestDone.add(p.guest)
+    const other = Math.max(-Infinity, ...sims[p.face].filter((_, g) => g !== p.guest))
+    const doubtful = p.s < FACE_AURA_SURE || Boolean(faces[p.face].low) || p.s - other < FACE_AURA_TIE
+    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: best(faces[p.face].numbers, guests[p.guest].selfies), sim: p.s })
+  }
+  return out
+}
+
+/**
+ * Which of a guest's found faces to compare with: from the most to the least alike to their registration photo,
+ * spread evenly, so a few different looks of the guest are covered rather than the same one many times.
+ */
+export function pickExamples<T extends { own: number }>(found: T[], max = FACE_AURA_MORE_MAX): T[] {
+  const taught = found.filter((f) => f.own >= FACE_AURA_LEARN).sort((a, b) => b.own - a.own)
+  if (taught.length <= max) return taught
+  return Array.from({ length: max }, (_, i) => taught[Math.round((i * (taught.length - 1)) / (max - 1))])
+}
+
+// ---------------------------------------------------------------- request
+
+const share = z.number().min(-1).max(2)
+
+/**
+ * One photo as the Accurate engine saw it. `guests`: the guests it was compared with (those whose registration photo
+ * could be read); `faces`: how many faces it held that were big enough to read; `matches`: the faces that are a guest's
+ * (box = [x, y, width, height] as shares of the photo; aspect = width / height).
+ */
+export const faceAccurateSchema = z.object({
+  photoId: z.string().uuid(),
+  aspect: z.number().min(0.05).max(20),
+  guests: z.array(z.string().uuid()).min(1).max(1000),
+  faces: z.number().int().min(0).max(1000),
+  matches: z
+    .array(z.object({ guestId: z.string().uuid(), box: z.tuple([share, share, share, share]), similarity: z.number().min(-1).max(1), doubtful: z.boolean() }))
+    .max(FACE_PEOPLE_MAX_FACES),
+})
+export type FaceAccurate = z.output<typeof faceAccurateSchema>
+
+/** `added`: photos newly given to a guest (or moved from "please check" to sure); `maybe`: photos newly waiting for the studio. */
+export interface FaceAccurateResult {
+  ok: true
+  added: number
+  maybe: number
+}

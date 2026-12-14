@@ -12,6 +12,8 @@ import {
   LOOK_FACE_MAX,
   ORIGINAL_TYPES,
   pickMoreFaces,
+  type FaceAccurate,
+  type FaceAccurateResult,
   type FaceConfirm,
   type FaceReject,
   type FaceCoverDto,
@@ -121,11 +123,12 @@ export class FacePeopleService {
   }
 
   /** The chosen folders' photos, split into those searched for every guest and those still to search. */
-  private async progress(e: Pick<FaceEvent, 'id' | 'projectId' | 'scanFolderIds'>, all = false) {
+  private async progress(e: Pick<FaceEvent, 'id' | 'projectId' | 'scanFolderIds'>, all = false, accurate = false) {
     const [photos, read, guests] = await Promise.all([
       this.prisma.photo.findMany({ where: this.faces.scanWhere(e), select: photoSelect, orderBy: { position: 'asc' } }),
       this.prisma.facePeoplePhoto.findMany({ where: { faceEventId: e.id }, select: { photoId: true, seen: true } }),
-      this.samples(this.prisma, e.id),
+      // The Accurate engine reads the registration photos itself: every registered guest counts, not only those the standard engine could read.
+      accurate ? this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { selfieKey: true } }).then((g) => g.map((x) => ({ key: x.selfieKey }))) : this.samples(this.prisma, e.id),
     ])
     const seen = new Map(read.map((r) => [r.photoId, new Set(r.seen)]))
     // "All": every photo, to be looked at again (once there is someone to look for).
@@ -178,11 +181,11 @@ export class FacePeopleService {
     return row
   }
 
-  async list(studioId: string, projectId: string, all = false): Promise<FacePeopleDto> {
+  async list(studioId: string, projectId: string, all = false, accurate = false): Promise<FacePeopleDto> {
     const e = await this.event(studioId, projectId)
     const [rows, progress, guests] = await Promise.all([
       this.guestRows(e),
-      this.progress(e, all),
+      this.progress(e, all, accurate),
       this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { id: true, selfieKey: true, selfie2Key: true, face: { select: { selfieKey: true } } }, orderBy: { createdAt: 'asc' } }),
     ])
     const base = `/api/v1/face-recognition/${e.projectId}/guests`
@@ -190,7 +193,8 @@ export class FacePeopleService {
       guests: rows.map((r) => r.dto),
       scanned: progress.scanned,
       pending: progress.pending.map((p) => ({ ...original(p), url: fileUrls.studio(p.fileId) })),
-      selfies: guests.filter((g) => g.face?.selfieKey !== g.selfieKey).map((g) => ({ guestId: g.id, url: `${base}/${g.id}/selfie`, url2: g.selfie2Key ? `${base}/${g.id}/selfie2` : null })),
+      // The Accurate engine reads every guest's registration photos itself, whatever the standard engine has read.
+      selfies: guests.filter((g) => accurate || g.face?.selfieKey !== g.selfieKey).map((g) => ({ guestId: g.id, url: `${base}/${g.id}/selfie`, url2: g.selfie2Key ? `${base}/${g.id}/selfie2` : null })),
     }
   }
 
@@ -325,6 +329,57 @@ export class FacePeopleService {
       await tx.facePeoplePhoto.upsert({ where: { faceEventId_photoId: key }, create: { ...key, ...data }, update: data })
       for (const g of touched) await this.settle(tx, g)
       result.taken = [...taken].sort((x, y) => x - y)
+    })
+    return result
+  }
+
+  /**
+   * One photo as the Accurate engine (YuNet + AuraFace, read and compared in the studio's browser) saw it: only the faces
+   * that are a guest's come here, nothing about anyone else. The same photo can be sent again (the engine learns what a
+   * guest looks like at this event as it goes): a guest told "not this person" is left alone, one already sure keeps the
+   * photo, one who was only "please check" can become sure. A face another guest surely holds already is "please check".
+   * These matches carry no 128-number face, so the standard engine's learning and second check never touch them.
+   */
+  async addAccurate(studioId: string, projectId: string, b: FaceAccurate): Promise<FaceAccurateResult> {
+    const e = await this.event(studioId, projectId)
+    if (!(await this.prisma.photo.findFirst({ where: { ...this.faces.scanWhere(e), id: b.photoId }, select: { id: true } }))) throw notFound('Photo')
+    const compared = [...new Set(b.guests)]
+    const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id, id: { in: compared } }, select: { id: true, selfieKey: true } })
+    if (guests.length !== compared.length) throw badRequest('Choose guests of this event')
+    const known = new Set(compared)
+    if (b.matches.some((m) => !known.has(m.guestId)) || new Set(b.matches.map((m) => m.guestId)).size !== b.matches.length) throw badRequest('Invalid matches')
+    const result: FaceAccurateResult = { ok: true, added: 0, maybe: 0 }
+    await this.change(e.id, async (tx) => {
+      const rows = await tx.faceMatch.findMany({ where: { photoId: b.photoId, guest: { faceEventId: e.id } }, select: { id: true, faceGuestId: true, removed: true, doubtful: true, box: true } })
+      const touched = new Set<string>()
+      for (const m of b.matches) {
+        const old = rows.find((r) => r.faceGuestId === m.guestId)
+        // "Not this person" stays off.
+        if (old?.removed) continue
+        const box = [...m.box, b.aspect]
+        // This very face is another guest's for sure: this one waits for the studio.
+        const doubtful = m.doubtful || rows.some((r) => r.faceGuestId !== m.guestId && !r.removed && !r.doubtful && sameFace(r.box, box))
+        const data = { box, similarity: m.similarity, basis: 'aura' }
+        if (!old) {
+          const made = await tx.faceMatch.create({ data: { faceGuestId: m.guestId, photoId: b.photoId, source: 'ai', doubtful, ...data }, select: { id: true } })
+          rows.push({ id: made.id, faceGuestId: m.guestId, removed: false, doubtful, box })
+          touched.add(m.guestId)
+          result[doubtful ? 'maybe' : 'added']++
+        } else if (old.doubtful && !doubtful) {
+          await tx.faceMatch.update({ where: { id: old.id }, data: { ...data, doubtful: false } })
+          touched.add(m.guestId)
+          result.added++
+        }
+        // Already sure, or still "please check": left as it is.
+      }
+      const key = { faceEventId: e.id, photoId: b.photoId }
+      const [row, faceCount] = await Promise.all([
+        tx.facePeoplePhoto.findUnique({ where: { faceEventId_photoId: key } }),
+        tx.faceMatch.count({ where: { photoId: b.photoId, removed: false, guest: { faceEventId: e.id } } }),
+      ])
+      const data = { faceCount, seen: [...new Set([...(row?.seen ?? []), ...guests.map((g) => g.selfieKey)])], scannedAt: new Date() }
+      await tx.facePeoplePhoto.upsert({ where: { faceEventId_photoId: key }, create: { ...key, ...data }, update: data })
+      for (const g of touched) await this.settle(tx, g)
     })
     return result
   }

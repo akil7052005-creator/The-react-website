@@ -5,6 +5,7 @@
 
 import { isMobileDevice } from '../selection/upload/copyPool'
 import type { AuraRequest, AuraResponse } from './aura.worker'
+import { alignFive, type Affine, type Point } from './alignment'
 import { AURA_SIDE as SIDE, openAuraModel } from './auraModel'
 
 /** Cosine similarity from which two faces are one person: no more strangers get through than at 0.48 today (public test faces). */
@@ -14,40 +15,13 @@ export const AURA_SURE_FOUND = 0.4
 /** A sure photo stays sure from this similarity to the guest's own photo (stops 9 in 10 strangers, public test faces). */
 export const AURA_KEEP = 0.3
 
-type Point = { x: number; y: number }
-
-/** Where the eyes, the nose tip and the mouth corners belong in the 112x112 picture the model reads. */
-const TEMPLATE = [
-  [38.2946, 51.6963],
-  [73.5318, 51.5014],
-  [56.0252, 71.7366],
-  [41.5493, 92.3655],
-  [70.7299, 92.2041],
-]
-
-const mean = (list: number[][]) => [list.reduce((t, p) => t + p[0], 0) / list.length, list.reduce((t, p) => t + p[1], 0) / list.length]
-
 /** From the 68 landmarks: the turn, size and shift that bring a face's five points to their places (setTransform order). */
-export function alignment(points: Point[]): [number, number, number, number, number, number] {
-  const centre = (from: Point[]) => mean(from.map((p) => [p.x, p.y]))
-  const source = [centre(points.slice(36, 42)), centre(points.slice(42, 48)), centre([points[30]]), centre([points[48]]), centre([points[54]])]
-  const ms = mean(source)
-  const md = mean(TEMPLATE)
-  let dot = 0
-  let cross = 0
-  let size = 0
-  source.forEach((p, i) => {
-    const sx = p[0] - ms[0]
-    const sy = p[1] - ms[1]
-    const dx = TEMPLATE[i][0] - md[0]
-    const dy = TEMPLATE[i][1] - md[1]
-    dot += sx * dx + sy * dy
-    cross += sx * dy - sy * dx
-    size += sx * sx + sy * sy
-  })
-  const a = dot / size
-  const b = cross / size
-  return [a, b, -b, a, md[0] - (a * ms[0] - b * ms[1]), md[1] - (b * ms[0] + a * ms[1])]
+export function alignment(points: Point[]): Affine {
+  const centre = (from: Point[]) => {
+    const n = from.length
+    return { x: from.reduce((t, p) => t + p.x, 0) / n, y: from.reduce((t, p) => t + p.y, 0) / n }
+  }
+  return alignFive([centre(points.slice(36, 42)), centre(points.slice(42, 48)), points[30], points[48], points[54]])
 }
 
 /** How alike two faces' numbers are (both of length 1): 1 = the same. */

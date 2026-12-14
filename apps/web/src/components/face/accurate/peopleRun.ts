@@ -1,0 +1,100 @@
+// The People page's "Find guests" / "Look again" with the Accurate engine (beta): the guests' registration photos and
+// then every photo still to read are read on this computer, compared right here, and only the photos that are a
+// guest's are sent. Same buttons and progress as the standard engine.
+
+import type { FacePeopleDto } from '@weddyzone/shared'
+import { toast } from 'sonner'
+import { api } from '../../../lib/api'
+import type { DirEntryHandle, FileEntryHandle } from '../../selection/localCopy'
+import { fetchPicture } from '../engine'
+import { findOriginals } from '../originals'
+import { peopleBase } from '../reading'
+import { closeAccurate, loadAccurate } from './pool'
+import { createAccurateRun, inParallel, lookAgain, readAndSend, readGuests } from './run'
+
+const nf = new Intl.NumberFormat('en-IN')
+const count = (n: number) => `${nf.format(n)} photo${n === 1 ? '' : 's'}`
+/** Stop after this many photos in a row fail (no internet, signed out). */
+const MAX_FAILS = 5
+
+export interface AccurateScan {
+  projectId: string
+  /** `again`: every photo is read again, not only the new ones (Look again). */
+  again: boolean
+  /** The folder on this computer to read from instead of the smaller stored copies. */
+  originals?: DirEntryHandle
+  progress: (text: string, done?: number, total?: number) => void
+  stopped: () => boolean
+  /** Called now and then while photos are read, so the page shows what has been found so far. */
+  refresh: () => void
+}
+
+/** Runs the whole thing; the caller shows errors (a thrown error is "could not read the photos"). */
+export async function scanAccurate(o: AccurateScan) {
+  const { projectId, again } = o
+  o.progress('Getting the Accurate engine ready (about 80 MB the first time)…', 0, 0)
+  const pool = await loadAccurate()
+  try {
+    const first = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate`)
+    const { guests, failed: noPhoto } = await readGuests(pool, first.selfies, (i, n) => o.progress(`Reading guest photo ${i} of ${n}`, i, n), o.stopped)
+    if (o.stopped()) return void toast.success('Stopped.')
+    if (!guests.length) return void toast.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
+
+    const data = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate${again ? '&all=1' : ''}`)
+    if (!data.pending.length) return void toast.success('No new photos to read')
+    const run = createAccurateRun(guests)
+    let found = new Map<string, FileEntryHandle>()
+    if (o.originals) {
+      o.progress('Finding the originals…', 0, 0)
+      found = await findOriginals(o.originals, data.pending)
+      if (found.size < data.pending.length) toast.info(`${nf.format(data.pending.length - found.size)} originals not found: their stored copies are read instead.`)
+    }
+
+    let failed = noPhoto
+    let row = 0
+    let read = 0
+    let lastRefresh = Date.now()
+    let fatal: unknown = null
+    await inParallel(
+      data.pending,
+      2,
+      async (p) => {
+        o.progress(again ? `Looking again for missed photos… ${nf.format(read + 1)} of ${nf.format(data.pending.length)}` : `Reading photo ${nf.format(read + 1)} of ${nf.format(data.pending.length)}`, read, data.pending.length)
+        try {
+          const handle = found.get(p.photoId)
+          const stored = () => fetchPicture(p.url).then((b) => readAndSend(projectId, pool, run, p.photoId, b))
+          // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
+          if (handle) await handle.getFile().then((f) => readAndSend(projectId, pool, run, p.photoId, f)).catch(stored)
+          else await stored()
+          row = 0
+        } catch (e) {
+          failed++
+          if (++row >= MAX_FAILS) fatal = e
+        }
+        read++
+        if (Date.now() - lastRefresh > 8000) {
+          lastRefresh = Date.now()
+          o.refresh()
+        }
+      },
+      () => o.stopped() || fatal !== null,
+    )
+    if (fatal) throw fatal
+
+    // What the guests' sure photos teach is used on every photo kept: no photo is opened twice.
+    if (!o.stopped()) {
+      const text = again ? 'Looking again for missed photos' : 'Checking the photos once more with the guests found'
+      await lookAgain(projectId, run, (i, n) => o.progress(`${text}: ${nf.format(i + 1)} of ${nf.format(n)}`, i, n), o.stopped)
+    }
+
+    if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)
+    else if (o.stopped()) toast.success('Stopped. What was read is saved.')
+    else {
+      const text = (run.added ? `${count(run.added)} more found for your guests.` : 'No more photos found.') + (run.maybe ? ` ${count(run.maybe)} to check.` : '')
+      if (run.missed.size) toast.warning(`${text} ${count(run.missed.size)} could not be checked the second time: press Look again once more.`)
+      else toast.success(text)
+    }
+  } finally {
+    closeAccurate()
+  }
+}

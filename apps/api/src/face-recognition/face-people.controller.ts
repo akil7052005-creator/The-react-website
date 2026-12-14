@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { faceConfirmSchema, faceOriginalSchema, faceRejectSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceConfirm, type FaceOriginal, type FaceReject, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
+import { faceAccurateSchema, faceConfirmSchema, faceOriginalSchema, faceRejectSchema, faceSecondCheckSchema, facePeopleFoldersSchema, facePeopleScanSchema, facePeopleSelfieSchema, type FaceAccurate, type FaceConfirm, type FaceOriginal, type FaceReject, type FaceSecondCheck, type FacePeopleFolders, type FacePeopleScan, type FacePeopleSelfie } from '@weddyzone/shared'
 import type { Response } from 'express'
 import { StudioId } from '../auth/auth.decorators'
 import { ApiZodBody, zod } from '../common/zod'
@@ -16,9 +16,9 @@ export class FacePeopleController {
   constructor(private readonly people: FacePeopleService) {}
 
   @Get()
-  list(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Query('all') all?: string) {
-    // ?all=1: every photo of the chosen folders, to look at them all again.
-    return this.people.list(studioId, projectId, all === '1')
+  list(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Query('all') all?: string, @Query('engine') engine?: string) {
+    // ?all=1: every photo of the chosen folders, to look at them all again. ?engine=accurate: against every registered guest.
+    return this.people.list(studioId, projectId, all === '1', engine === 'accurate')
   }
 
   @Post('photo')
@@ -26,6 +26,14 @@ export class FacePeopleController {
   @ApiZodBody(facePeopleScanSchema)
   addPhoto(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(zod(facePeopleScanSchema)) body: FacePeopleScan) {
     return this.people.addPhoto(studioId, projectId, body)
+  }
+
+  // The Accurate engine (beta): a photo read and compared in the browser; only the faces that are a guest's arrive.
+  @Post('accurate')
+  @HttpCode(200)
+  @ApiZodBody(faceAccurateSchema)
+  accurate(@StudioId() studioId: string, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(zod(faceAccurateSchema)) body: FaceAccurate) {
+    return this.people.addAccurate(studioId, projectId, body)
   }
 
   @Post('selfie')
