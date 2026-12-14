@@ -3,23 +3,40 @@
 // photos that are a guest's. The faces of everyone else never leave the browser. Two faces are compared by
 // their cosine similarity (both of length 1): 1 = the same person, around 0 = strangers.
 //
-// The limits come from public test photos (LFW, small blurry copies of them, and CPLFW with turned faces), where
-// 0.36 lets in about as many strangers as "sure" does for the standard engine (0.48) and 0.30 fewer than its
-// "please check" (0.58), while finding far more of the same person.
+// The limits come from public test photos, and they matter most for the faces your guests really have. AuraFace was
+// trained mostly on Western faces, so strangers look more alike to it among Indian faces. Measured on pairs of
+// different people (FairFace: 698 Indian women, 702 Indian men, 1,400 White; clear, and shrunk to an 80 px face), the
+// share of strangers that scored at least:
+//                        0.36      0.42      0.48
+//   Indian women         1.04 %    0.20 %    0.046 %
+//   Indian men           0.52 %    0.10 %    0.026 %
+//   White                0.16 %    0.04 %    0.018 %
+// (the public LFW set the first limits, 0.36 and 0.30, came from: 0.009 % at 0.36). At 0.36 that was about ten wrong
+// photos per Indian woman guest in an event of 1,000 faces; at 0.48 it is about one in two events. Between 0.42 and
+// 0.48 the photo waits for the studio ("please check") instead of being given to the guest. The price: a guest whose
+// registration photo looks little like them at the event (0.34 to 0.40) is no longer found on the first look.
 
 import { z } from 'zod'
 import { FACE_PEOPLE_MAX_FACES } from './facePeople'
 
 /** At least this alike to a guest's registration photo: sure. */
-export const FACE_AURA_SURE = 0.36
+export const FACE_AURA_SURE = 0.48
 /** Less alike than sure but at least this: "please check". Less than this: not that guest. */
-export const FACE_AURA_CHECK = 0.3
+export const FACE_AURA_CHECK = 0.42
 /** Another guest this nearly as alike makes it "please check". */
 export const FACE_AURA_TIE = 0.05
-/** A face found by comparing with a guest's other photos at this event counts this much less than one found by their registration photo. */
-export const FACE_AURA_MORE_PENALTY = 0.04
+/**
+ * A face found by comparing with a guest's other photos at this event counts this much less than one found by their
+ * registration photo: a base, plus a step for each doubling of how many faces it was compared with. (The more faces a
+ * stranger is compared with, the likelier one of them looks like them: 16 faces let in about 16 times more strangers.)
+ */
+export const FACE_AURA_MORE_BASE = 0.02
+export const FACE_AURA_MORE_STEP = 0.03
+export const faceMoreTax = (count: number) => FACE_AURA_MORE_BASE + FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
+/** The same for a guest's several registration photos: the best of 2 lets in about twice as many strangers as 1. */
+export const faceSelfieTax = (count: number) => FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
 /** A found face teaches the engine what the guest looks like at this event only when it is at least this alike to their registration photo. */
-export const FACE_AURA_LEARN = 0.45
+export const FACE_AURA_LEARN = 0.52
 /** At most this many of a guest's found faces are compared with. */
 export const FACE_AURA_MORE_MAX = 16
 /** A face narrower than this (pixels, in the photo) is never "sure". */
@@ -54,7 +71,7 @@ export interface AuraAllocation {
   face: number
   guest: string
   doubtful: boolean
-  /** How alike the face is to the guest's registration photo(s), whatever it was matched with. */
+  /** How alike the face is to the guest's registration photo(s) (less the tax for having several), whatever it was matched with. */
   own: number
   /** How alike it is to the guest (the better of the registration photos and, a little discounted, the found faces). */
   sim: number
@@ -65,7 +82,8 @@ export interface AuraAllocation {
  * guest is in a photo once. Faces that are nobody registered are not returned.
  */
 export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAllocation[] {
-  const sims = faces.map((f) => guests.map((g) => Math.max(best(f.numbers, g.selfies), g.more?.length ? best(f.numbers, g.more) - FACE_AURA_MORE_PENALTY : -Infinity)))
+  const own = (f: AuraFace, g: AuraGuest) => best(f.numbers, g.selfies) - faceSelfieTax(g.selfies.length)
+  const sims = faces.map((f) => guests.map((g) => Math.max(own(f, g), g.more?.length ? best(f.numbers, g.more) - faceMoreTax(g.more.length) : -Infinity)))
   const pairs: { face: number; guest: number; s: number }[] = []
   sims.forEach((row, face) => row.forEach((s, guest) => s >= FACE_AURA_CHECK && pairs.push({ face, guest, s })))
   const faceDone = new Set<number>()
@@ -77,7 +95,7 @@ export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAlloca
     guestDone.add(p.guest)
     const other = Math.max(-Infinity, ...sims[p.face].filter((_, g) => g !== p.guest))
     const doubtful = p.s < FACE_AURA_SURE || Boolean(faces[p.face].low) || p.s - other < FACE_AURA_TIE
-    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: best(faces[p.face].numbers, guests[p.guest].selfies), sim: p.s })
+    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: own(faces[p.face], guests[p.guest]), sim: p.s })
   }
   return out
 }
@@ -112,9 +130,14 @@ export const faceAccurateSchema = z.object({
 })
 export type FaceAccurate = z.output<typeof faceAccurateSchema>
 
-/** `added`: photos newly given to a guest (or moved from "please check" to sure); `maybe`: photos newly waiting for the studio. */
+/**
+ * `added`: photos newly given to a guest (or moved from "please check" to sure); `maybe`: photos newly waiting for the
+ * studio (or moved from sure to "please check"); `dropped`: photos taken from a guest because the engine no longer
+ * finds them in it (the studio's own "yes" and "not this person" are never changed).
+ */
 export interface FaceAccurateResult {
   ok: true
   added: number
   maybe: number
+  dropped: number
 }

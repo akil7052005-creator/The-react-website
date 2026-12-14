@@ -5,6 +5,8 @@ import {
   allocateFaces,
   FACE_MORE_AGAIN_MAX,
   FACE_MORE_MAX,
+  FACE_AURA_CHECK,
+  FACE_AURA_SURE,
   FACE_SURE_DISTANCE,
   FACE_CHECK_DISTANCE,
   faceDistance,
@@ -336,21 +338,27 @@ export class FacePeopleService {
   /**
    * One photo as the Accurate engine (YuNet + AuraFace, read and compared in the studio's browser) saw it: only the faces
    * that are a guest's come here, nothing about anyone else. The same photo can be sent again (the engine learns what a
-   * guest looks like at this event as it goes): a guest told "not this person" is left alone, one already sure keeps the
-   * photo, one who was only "please check" can become sure. A face another guest surely holds already is "please check".
+   * guest looks like at this event as it goes, and Look again judges every photo afresh): the latest word of the engine
+   * replaces its own earlier one, so a guest can become sure, go back to "please check", or lose a photo the engine no
+   * longer finds them in. What the studio decided is never changed: "not this person", "yes, this is them", a guest it has
+   * already reviewed or sent, and photos it added itself. A face another guest surely holds already is "please check".
    * These matches carry no 128-number face, so the standard engine's learning and second check never touch them.
    */
   async addAccurate(studioId: string, projectId: string, b: FaceAccurate): Promise<FaceAccurateResult> {
     const e = await this.event(studioId, projectId)
     if (!(await this.prisma.photo.findFirst({ where: { ...this.faces.scanWhere(e), id: b.photoId }, select: { id: true } }))) throw notFound('Photo')
     const compared = [...new Set(b.guests)]
-    const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id, id: { in: compared } }, select: { id: true, selfieKey: true } })
+    const guests = await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id, id: { in: compared } }, select: { id: true, selfieKey: true, status: true } })
     if (guests.length !== compared.length) throw badRequest('Choose guests of this event')
     const known = new Set(compared)
     if (b.matches.some((m) => !known.has(m.guestId)) || new Set(b.matches.map((m) => m.guestId)).size !== b.matches.length) throw badRequest('Invalid matches')
-    const result: FaceAccurateResult = { ok: true, added: 0, maybe: 0 }
+    const result: FaceAccurateResult = { ok: true, added: 0, maybe: 0, dropped: 0 }
+    // A guest the studio has already reviewed or sent keeps what they have: the engine only adds to those.
+    const open = new Set(guests.filter((g) => g.status !== 'REVIEWED' && g.status !== 'SENT').map((g) => g.id))
+    // The engine's own earlier word: not removed or confirmed by the studio, not added by hand.
+    const engineOwn = (r: { basis: string; confirmed: boolean; removed: boolean; source: string }) => r.basis === 'aura' && !r.confirmed && !r.removed && r.source === 'ai'
     await this.change(e.id, async (tx) => {
-      const rows = await tx.faceMatch.findMany({ where: { photoId: b.photoId, guest: { faceEventId: e.id } }, select: { id: true, faceGuestId: true, removed: true, doubtful: true, box: true } })
+      const rows = await tx.faceMatch.findMany({ where: { photoId: b.photoId, guest: { faceEventId: e.id } }, select: { id: true, faceGuestId: true, removed: true, doubtful: true, box: true, basis: true, confirmed: true, source: true, similarity: true } })
       const touched = new Set<string>()
       for (const m of b.matches) {
         const old = rows.find((r) => r.faceGuestId === m.guestId)
@@ -362,15 +370,38 @@ export class FacePeopleService {
         const data = { box, similarity: m.similarity, basis: 'aura' }
         if (!old) {
           const made = await tx.faceMatch.create({ data: { faceGuestId: m.guestId, photoId: b.photoId, source: 'ai', doubtful, ...data }, select: { id: true } })
-          rows.push({ id: made.id, faceGuestId: m.guestId, removed: false, doubtful, box })
+          rows.push({ id: made.id, faceGuestId: m.guestId, removed: false, doubtful, box, basis: 'aura', confirmed: false, source: 'ai', similarity: m.similarity })
           touched.add(m.guestId)
           result[doubtful ? 'maybe' : 'added']++
         } else if (old.doubtful && !doubtful) {
           await tx.faceMatch.update({ where: { id: old.id }, data: { ...data, doubtful: false } })
+          old.doubtful = false
+          old.similarity = m.similarity
           touched.add(m.guestId)
           result.added++
+        } else if (engineOwn(old) && m.similarity > (old.similarity ?? -1)) {
+          // Found again and more alike than before: the better reading is kept (sure or not stays as it was).
+          await tx.faceMatch.update({ where: { id: old.id }, data })
+          old.similarity = m.similarity
         }
-        // Already sure, or still "please check": left as it is.
+        // Otherwise (sure and still sure, still "please check", or the studio's own word): left as it is.
+      }
+      // What the engine matched under its older, looser limits is judged by today's: less alike than "please check" is
+      // taken off, less alike than sure waits for the studio. It depends only on how alike the face was, so a run
+      // that is stopped half way, or one that has not learned the guests' looks yet, loses nothing it had earned.
+      for (const r of rows) {
+        if (!engineOwn(r) || !open.has(r.faceGuestId) || r.similarity === null) continue
+        if (r.similarity < FACE_AURA_CHECK) {
+          await tx.faceMatch.delete({ where: { id: r.id } })
+          r.removed = true
+          touched.add(r.faceGuestId)
+          result.dropped++
+        } else if (!r.doubtful && r.similarity < FACE_AURA_SURE) {
+          await tx.faceMatch.update({ where: { id: r.id }, data: { doubtful: true } })
+          r.doubtful = true
+          touched.add(r.faceGuestId)
+          result.maybe++
+        }
       }
       const key = { faceEventId: e.id, photoId: b.photoId }
       const [row, faceCount] = await Promise.all([

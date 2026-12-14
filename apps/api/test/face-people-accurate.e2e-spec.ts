@@ -67,8 +67,8 @@ describe('Face Recognition: the Accurate engine records what the browser found',
   })
 
   it('records a sure face and a "please check" face, and marks the photo as read for everyone it was compared with', async () => {
-    const r = (await send(0, ['Ravi', 'Sara'], [{ guest: 'Ravi', face: 0, similarity: 0.52 }, { guest: 'Sara', face: 1, similarity: 0.33, doubtful: true }], 3).expect(200)).body
-    expect(r).toEqual({ ok: true, added: 1, maybe: 1 })
+    const r = (await send(0, ['Ravi', 'Sara'], [{ guest: 'Ravi', face: 0, similarity: 0.52 }, { guest: 'Sara', face: 1, similarity: 0.45, doubtful: true }], 3).expect(200)).body
+    expect(r).toEqual({ ok: true, added: 1, maybe: 1, dropped: 0 })
     expect(await detail('Ravi')).toEqual([[0, false]])
     expect(await detail('Sara')).toEqual([[0, true]])
     const row = await prisma.facePeoplePhoto.findFirstOrThrow({ where: { photoId: photos[0] } })
@@ -81,8 +81,8 @@ describe('Face Recognition: the Accurate engine records what the browser found',
   })
 
   it('looking again: a sure photo stays, a "please check" photo can become sure, nothing is added twice', async () => {
-    const again = (await send(0, ['Ravi', 'Sara'], [{ guest: 'Ravi', face: 0 }, { guest: 'Sara', face: 1, similarity: 0.41 }]).expect(200)).body
-    expect(again).toEqual({ ok: true, added: 1, maybe: 0 })
+    const again = (await send(0, ['Ravi', 'Sara'], [{ guest: 'Ravi', face: 0 }, { guest: 'Sara', face: 1, similarity: 0.5 }]).expect(200)).body
+    expect(again).toEqual({ ok: true, added: 1, maybe: 0, dropped: 0 })
     expect(await detail('Ravi')).toEqual([[0, false]])
     expect(await detail('Sara')).toEqual([[0, false]])
     expect(await prisma.faceMatch.count()).toBe(2)
@@ -92,7 +92,7 @@ describe('Face Recognition: the Accurate engine records what the browser found',
   })
 
   it('a face that is already another guest’s for sure waits for the studio', async () => {
-    const r = (await send(1, ['Ravi', 'Sara'], [{ guest: 'Ravi', face: 0, similarity: 0.6 }, { guest: 'Sara', face: 0, similarity: 0.4 }]).expect(200)).body
+    const r = (await send(1, ['Ravi', 'Sara'], [{ guest: 'Ravi', face: 0, similarity: 0.6 }, { guest: 'Sara', face: 0, similarity: 0.45 }]).expect(200)).body
     expect(r).toMatchObject({ added: 1, maybe: 1 })
     expect(await detail('Ravi')).toEqual([[0, false], [1, false]])
     expect(await detail('Sara')).toEqual([[0, false], [1, true]])
@@ -107,7 +107,7 @@ describe('Face Recognition: the Accurate engine records what the browser found',
   })
 
   it('a photo with no guest in it is recorded as read', async () => {
-    expect((await send(2, ['Ravi', 'Sara'], [], 4).expect(200)).body).toEqual({ ok: true, added: 0, maybe: 0 })
+    expect((await send(2, ['Ravi', 'Sara'], [], 4).expect(200)).body).toEqual({ ok: true, added: 0, maybe: 0, dropped: 0 })
     const row = await prisma.facePeoplePhoto.findFirstOrThrow({ where: { photoId: photos[2] } })
     expect(row.faceCount).toBe(0)
     expect(row.seen).toHaveLength(2)
@@ -135,6 +135,44 @@ describe('Face Recognition: the Accurate engine records what the browser found',
     // Not a valid request at all.
     await A.agent.post(fr('/people/accurate')).send({ photoId: photos[3], aspect: 1.33, guests: [ids.Ravi], faces: 0, matches: [{ guestId: ids.Ravi, box: [0, 0, 1], similarity: 2, doubtful: false }] }).expect(400)
     expect(await prisma.faceMatch.count({ where: { photoId: photos[3] } })).toBe(0)
+  })
+
+  it('matches made under the older, looser limits are judged by today’s limits when the photo is looked at again', async () => {
+    // Photo 3 as an older version of the engine left it (it let in faces from 0.30 and called them sure from 0.36).
+    const at = (guest: string, similarity: number, extra: Record<string, unknown> = {}) =>
+      prisma.faceMatch.create({ data: { faceGuestId: ids[guest], photoId: photos[3], box: boxOf(0).concat(1.33), similarity, basis: 'aura', source: 'ai', doubtful: false, ...extra } })
+    const loose = await at('Ravi', 0.45) // sure, but under 0.48
+    const weak = await at('Sara', 0.33) // under "please check": not them
+    const row = (id: string) => prisma.faceMatch.findUnique({ where: { id } })
+    const r = (await send(3, ['Ravi', 'Sara'], [], 3).expect(200)).body
+    expect(r).toEqual({ ok: true, added: 0, maybe: 1, dropped: 1 })
+    expect(await row(loose.id)).toMatchObject({ doubtful: true })
+    expect(await row(weak.id)).toBeNull()
+    // The same look again changes nothing more.
+    expect((await send(3, ['Ravi', 'Sara'], [], 3).expect(200)).body).toEqual({ ok: true, added: 0, maybe: 0, dropped: 0 })
+    // A better reading of the same face in a later look makes it sure again.
+    expect((await send(3, ['Ravi'], [{ guest: 'Ravi', face: 0, similarity: 0.62 }]).expect(200)).body).toMatchObject({ added: 1, dropped: 0 })
+    expect(await row(loose.id)).toMatchObject({ doubtful: false, similarity: 0.62 })
+    await prisma.faceMatch.delete({ where: { id: loose.id } })
+  })
+
+  it('what the studio decided is never changed by the stricter limits', async () => {
+    const at = (guest: string, similarity: number, extra: Record<string, unknown>) =>
+      prisma.faceMatch.create({ data: { faceGuestId: ids[guest], photoId: photos[3], box: boxOf(0).concat(1.33), similarity, basis: 'aura', source: 'ai', doubtful: false, ...extra } })
+    const yes = await at('Ravi', 0.35, { doubtful: false, confirmed: true }) // the studio said "yes, this is them"
+    const byHand = await at('Sara', 0.2, { source: 'manual' })
+    const standard = await prisma.faceMatch.create({ data: { faceGuestId: ids.Sara, photoId: photos[2], box: boxOf(0).concat(1.33), similarity: 0.1, basis: 'face', source: 'ai', doubtful: false } })
+    expect((await send(3, ['Ravi', 'Sara'], [], 3).expect(200)).body).toMatchObject({ maybe: 0, dropped: 0 })
+    expect((await send(2, ['Ravi', 'Sara'], [], 3).expect(200)).body).toMatchObject({ maybe: 0, dropped: 0 })
+    for (const m of [yes, byHand, standard]) expect(await prisma.faceMatch.findUnique({ where: { id: m.id } })).toMatchObject({ doubtful: m.doubtful })
+    // A guest the studio has reviewed keeps their photos too.
+    await prisma.faceMatch.delete({ where: { id: yes.id } })
+    const loose = await at('Ravi', 0.45, { confirmed: false })
+    await prisma.faceGuest.update({ where: { id: ids.Ravi }, data: { status: 'REVIEWED' } })
+    expect((await send(3, ['Ravi'], [], 3).expect(200)).body).toMatchObject({ maybe: 0, dropped: 0 })
+    expect(await prisma.faceMatch.findUnique({ where: { id: loose.id } })).toMatchObject({ doubtful: false })
+    await prisma.faceGuest.update({ where: { id: ids.Ravi }, data: { status: 'MATCHED' } })
+    await prisma.faceMatch.deleteMany({ where: { id: { in: [byHand.id, standard.id, loose.id] } } })
   })
 
   it('goes with the guest and the event', async () => {

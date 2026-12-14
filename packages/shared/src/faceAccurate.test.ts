@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allocateAura, FACE_AURA_LEARN, FACE_AURA_MORE_PENALTY, faceAccurateSchema, pickExamples } from './faceAccurate'
+import { allocateAura, FACE_AURA_CHECK, FACE_AURA_LEARN, FACE_AURA_SURE, faceAccurateSchema, faceMoreTax, faceSelfieTax, pickExamples } from './faceAccurate'
 
 /** A unit-length vector pointing `degrees` away from the first axis: its similarity to [1, 0] is cos(degrees). */
 const turn = (degrees: number) => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
@@ -12,9 +12,22 @@ describe('the Accurate engine: which guest a face is', () => {
 
   it('sure when alike, "please check" when only nearly, nobody when not', () => {
     expect(who([{ numbers: turn(30) }], [priya, arun])).toEqual([{ face: 0, guest: 'priya', doubtful: false }]) // 0.87 against 0.5
-    expect(who([{ numbers: turn(70) }], [priya, { id: 'far', selfies: [turn(170)] }])).toEqual([{ face: 0, guest: 'priya', doubtful: true }]) // 0.34
-    expect(who([{ numbers: turn(75) }], [priya, { id: 'far', selfies: [turn(175)] }])).toEqual([]) // 0.26
+    expect(who([{ numbers: turn(63) }], [priya, { id: 'far', selfies: [turn(170)] }])).toEqual([{ face: 0, guest: 'priya', doubtful: true }]) // 0.45
+    expect(who([{ numbers: turn(70) }], [priya, { id: 'far', selfies: [turn(175)] }])).toEqual([]) // 0.34
     expect(who([{ numbers: turn(0) }], [])).toEqual([])
+  })
+
+  it('the limits sit where the measured stranger rates put them', () => {
+    // The old limits (0.36 and 0.30) let in about 1 % of strangers among Indian women: do not loosen them without new measurements.
+    expect(FACE_AURA_SURE).toBeGreaterThanOrEqual(0.45)
+    expect(FACE_AURA_CHECK).toBeGreaterThanOrEqual(0.4)
+    expect(FACE_AURA_CHECK).toBeLessThan(FACE_AURA_SURE)
+    const at = (similarity: number) => [Math.sqrt(1 - similarity ** 2), similarity] // alike to [0, 1] by exactly this much
+    const guest = { id: 'priya', selfies: [[0, 1]] }
+    expect(who([{ numbers: at(FACE_AURA_SURE + 0.005) }], [guest])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+    expect(who([{ numbers: at(FACE_AURA_SURE - 0.005) }], [guest])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
+    expect(who([{ numbers: at(FACE_AURA_CHECK + 0.005) }], [guest])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
+    expect(who([{ numbers: at(FACE_AURA_CHECK - 0.005) }], [guest])).toEqual([])
   })
 
   it('"please check" when another guest is nearly as alike, or the face is tiny or blurry', () => {
@@ -27,6 +40,15 @@ describe('the Accurate engine: which guest a face is', () => {
   it('compares with each of a guest’s photos separately', () => {
     const two = { id: 'priya', selfies: [[1, 0], [0, 1]] }
     expect(who([{ numbers: turn(88) }], [two])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+  })
+
+  it('a guest with several registration photos needs a little more: the best of two lets in more strangers', () => {
+    const one = { id: 'priya', selfies: [[1, 0]] }
+    const two = { id: 'priya', selfies: [[1, 0], [-1, 0]] }
+    const at = (similarity: number) => [similarity, Math.sqrt(1 - similarity ** 2)]
+    expect(who([{ numbers: at(FACE_AURA_SURE + 0.01) }], [one])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+    expect(who([{ numbers: at(FACE_AURA_SURE + 0.01) }], [two])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
+    expect(allocateAura([{ numbers: at(0.7) }], [two])[0].own).toBeCloseTo(0.7 - faceSelfieTax(2), 5)
   })
 
   it('a guest is in a photo once: the more alike face gets them', () => {
@@ -45,10 +67,22 @@ describe('the Accurate engine: which guest a face is', () => {
   it('reports how alike the face is to the registration photo, apart from the found faces', () => {
     const guest = { id: 'priya', selfies: [[1, 0]], more: [turn(80)] }
     const [a] = allocateAura([{ numbers: turn(80) }], [guest])
-    // 0.17 to the registration photo; the found face is a perfect match, less the penalty.
+    // 0.17 to the registration photo; the found face is a perfect match, less the tax for one found face.
     expect(a.own).toBeCloseTo(Math.cos((80 * Math.PI) / 180), 5)
-    expect(a.sim).toBeCloseTo(1 - FACE_AURA_MORE_PENALTY, 5)
+    expect(a.sim).toBeCloseTo(1 - faceMoreTax(1), 5)
     expect(a.doubtful).toBe(false)
+  })
+
+  it('the more found faces a face is compared with, the more alike it must be to count', () => {
+    expect(faceMoreTax(16)).toBeGreaterThan(faceMoreTax(4))
+    expect(faceMoreTax(4)).toBeGreaterThan(faceMoreTax(1))
+    // A face that is 0.56 alike to the nearest of 16 found faces is not sure, but is alike enough to one of 1 found face.
+    const at = (similarity: number) => [similarity, Math.sqrt(1 - similarity ** 2)]
+    const far = (n: number) => Array.from({ length: n }, (_, i) => (i === 0 ? [1, 0] : [-1, 0]))
+    const few = { id: 'priya', selfies: [[-1, 0]], more: far(1) }
+    const many = { id: 'priya', selfies: [[-1, 0]], more: far(16) }
+    expect(who([{ numbers: at(0.56) }], [few])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+    expect(who([{ numbers: at(0.56) }], [many])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
   })
 
   it('a face far from the registration photo is not matched without a found face', () => {
@@ -60,7 +94,7 @@ describe('which found faces teach the engine', () => {
   const found = (own: number) => ({ own })
 
   it('only faces alike enough to the registration photo, the most alike first', () => {
-    expect(pickExamples([found(0.2), found(0.5), found(0.9), found(FACE_AURA_LEARN)]).map((f) => f.own)).toEqual([0.9, 0.5, FACE_AURA_LEARN])
+    expect(pickExamples([found(0.2), found(0.6), found(0.9), found(FACE_AURA_LEARN)]).map((f) => f.own)).toEqual([0.9, 0.6, FACE_AURA_LEARN])
   })
 
   it('at most the limit, spread from the most to the least alike', () => {
