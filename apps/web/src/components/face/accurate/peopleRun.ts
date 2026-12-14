@@ -10,7 +10,7 @@ import { fetchPicture } from '../engine'
 import { findOriginals } from '../originals'
 import { peopleBase } from '../reading'
 import { closeAccurate, loadAccurate } from './pool'
-import { createAccurateRun, inParallel, lookAgain, readAndSend, readGuests } from './run'
+import { createAccurateRun, inParallel, keptReading, lookAgain, matchKept, readAndSend, readGuests } from './run'
 
 const nf = new Intl.NumberFormat('en-IN')
 const count = (n: number) => `${nf.format(n)} photo${n === 1 ? '' : 's'}`
@@ -53,19 +53,27 @@ export async function scanAccurate(o: AccurateScan) {
     let failed = noPhoto
     let row = 0
     let read = 0
+    let reused = 0
     let lastRefresh = Date.now()
     let fatal: unknown = null
     await inParallel(
       data.pending,
-      2,
+      // Reading is done by the engine's workers, two photos at a time keep them busy; photos read before only need telling the server, which waits on the network.
+      4,
       async (p) => {
         o.progress(again ? `Looking again for missed photos… ${nf.format(read + 1)} of ${nf.format(data.pending.length)}` : `Reading photo ${nf.format(read + 1)} of ${nf.format(data.pending.length)}`, read, data.pending.length)
         try {
           const handle = found.get(p.photoId)
-          const stored = () => fetchPicture(p.url).then((b) => readAndSend(projectId, pool, run, p.photoId, b))
-          // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
-          if (handle) await handle.getFile().then((f) => readAndSend(projectId, pool, run, p.photoId, f)).catch(stored)
-          else await stored()
+          const kept = await keptReading(projectId, p.photoId, Boolean(handle))
+          if (kept) {
+            await matchKept(projectId, run, p.photoId, kept)
+            reused++
+          } else {
+            const stored = () => fetchPicture(p.url).then((b) => readAndSend(projectId, pool, run, p.photoId, b))
+            // An original the browser can't open (RAW, HEIC) falls back to the stored copy.
+            if (handle) await handle.getFile().then((f) => readAndSend(projectId, pool, run, p.photoId, f, true)).catch(stored)
+            else await stored()
+          }
           row = 0
         } catch (e) {
           failed++
@@ -91,8 +99,9 @@ export async function scanAccurate(o: AccurateScan) {
     else if (o.stopped()) toast.success('Stopped. What was read is saved.')
     else {
       const text = (run.added ? `${count(run.added)} more found for your guests.` : 'No more photos found.') + (run.maybe ? ` ${count(run.maybe)} to check.` : '')
+      const kept = reused ? ` ${count(reused)} already read on this computer were not read again.` : ''
       if (run.missed.size) toast.warning(`${text} ${count(run.missed.size)} could not be checked the second time: press Look again once more.`)
-      else toast.success(text)
+      else toast.success(text + kept)
     }
   } finally {
     closeAccurate()

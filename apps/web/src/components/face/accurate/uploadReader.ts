@@ -41,7 +41,7 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
       void (async () => {
         try {
           const { pool, run } = await ready
-          await readAndSend(projectId, pool, run, photoId, file)
+          await readAndSend(projectId, pool, run, photoId, file, true)
           state.read++
         } catch {
           state.failed++

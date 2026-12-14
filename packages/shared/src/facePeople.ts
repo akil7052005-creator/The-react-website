@@ -214,7 +214,8 @@ export interface FacePeopleDto {
   scanned: number
   pending: (FaceOriginalDto & { url: string })[]
   /** Guest photos still to be read in the browser. */
-  selfies: { guestId: string; url: string; url2: string | null }[]
+  /** `key`, `key2`: what each is stored under; they change when the guest takes a new photo (an older server leaves them out). */
+  selfies: { guestId: string; url: string; url2: string | null; key?: string; key2?: string | null }[]
 }
 
 export interface FaceGuestPhotosDto {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { alignment, auraWorkerCount, takeTurns } from './aura'
+import { accurateWorkerCount, alignment, auraWorkerCount, takeTurns } from './aura'
 import { createSecondCheckSession, secondCheck } from './secondCheck'
 
 const { get, post, auraNumbers, loadAura, closeAura } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auraNumbers: vi.fn(), loadAura: vi.fn(), closeAura: vi.fn() }))
@@ -158,6 +158,13 @@ describe('reading several faces at once', () => {
     expect(auraWorkerCount(false, 8, 4)).toBe(2)
     expect(auraWorkerCount(false, 2, 8)).toBe(1)
     expect(auraWorkerCount(true, 8, 8)).toBe(1)
+    // The Accurate engine takes a fourth worker where there is room for it, and is otherwise the same.
+    expect(accurateWorkerCount(false, 8, 8)).toBe(4)
+    expect(accurateWorkerCount(false, 16, 8)).toBe(4)
+    expect(accurateWorkerCount(false, 8, 4)).toBe(2)
+    expect(accurateWorkerCount(false, 4, 8)).toBe(2)
+    expect(accurateWorkerCount(false, 2, 8)).toBe(1)
+    expect(accurateWorkerCount(true, 8, 8)).toBe(1)
   })
 })
 

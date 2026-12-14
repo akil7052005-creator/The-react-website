@@ -196,7 +196,7 @@ export class FacePeopleService {
       scanned: progress.scanned,
       pending: progress.pending.map((p) => ({ ...original(p), url: fileUrls.studio(p.fileId) })),
       // The Accurate engine reads every guest's registration photos itself, whatever the standard engine has read.
-      selfies: guests.filter((g) => accurate || g.face?.selfieKey !== g.selfieKey).map((g) => ({ guestId: g.id, url: `${base}/${g.id}/selfie`, url2: g.selfie2Key ? `${base}/${g.id}/selfie2` : null })),
+      selfies: guests.filter((g) => accurate || g.face?.selfieKey !== g.selfieKey).map((g) => ({ guestId: g.id, url: `${base}/${g.id}/selfie`, url2: g.selfie2Key ? `${base}/${g.id}/selfie2` : null, key: g.selfieKey, key2: g.selfie2Key })),
     }
   }
 

@@ -86,8 +86,8 @@ describe('Face Recognition: People page', () => {
     ])
     expect(list.pending).toHaveLength(4)
     expect(list.selfies).toEqual([
-      { guestId: ids.Priya, url: fr(`/guests/${ids.Priya}/selfie`), url2: fr(`/guests/${ids.Priya}/selfie2`) },
-      { guestId: ids.Arun, url: fr(`/guests/${ids.Arun}/selfie`), url2: null },
+      { guestId: ids.Priya, url: fr(`/guests/${ids.Priya}/selfie`), url2: fr(`/guests/${ids.Priya}/selfie2`), key: expect.any(String), key2: expect.any(String) },
+      { guestId: ids.Arun, url: fr(`/guests/${ids.Arun}/selfie`), url2: null, key: expect.any(String), key2: null },
     ])
     await A.agent.get(fr(`/guests/${ids.Priya}/selfie2`)).expect(200).expect('Content-Type', /image\/jpeg/)
     await A.agent.get(fr(`/guests/${ids.Arun}/selfie2`)).expect(404)

@@ -7,6 +7,7 @@ import { allocateAura, FACE_AURA_LOW_PX, pickExamples, type AuraAllocation, type
 import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
+import { faceCache, type CachedPhoto } from './faceCache'
 import { PHOTO_OPTIONS, SAFE_EDGE, SELFIE_OPTIONS, type Detected, type DetectedFace } from './protocol'
 import type { Pool } from './pool'
 
@@ -74,11 +75,16 @@ export async function readGuests(pool: Pool, selfies: FacePeopleDto['selfies'], 
     pool.size,
     async (s) => {
       const seen: Float32Array[] = []
-      for (const url of [s.url, s.url2]) {
+      for (const [url, key] of [[s.url, s.key], [s.url2, s.key2]] as const) {
         if (!url) continue
         try {
-          const numbers = await readSelfie(pool, url)
-          if (numbers) seen.push(numbers)
+          // A photo read before (it has the same key until the guest takes a new one) is not read again.
+          const kept = key ? await faceCache.selfie(key) : null
+          const numbers = kept ?? (await readSelfie(pool, url))
+          if (numbers) {
+            seen.push(numbers)
+            if (!kept && key) void faceCache.keepSelfie(key, numbers)
+          }
         } catch {
           // Counted below when neither photo could be read.
         }
@@ -130,21 +136,37 @@ async function findFaces(pool: Pool, picture: Blob): Promise<Detected> {
   }
 }
 
-/** Reads one photo's faces, works out which guests they are and tells the server (and keeps the faces for the second look). */
-export async function readAndSend(projectId: string, pool: Pool, run: AccurateRun, photoId: string, picture: Blob) {
-  const found = await findFaces(pool, picture)
-  const numbers = await Promise.all(found.faces.map((f: DetectedFace) => pool.embed(f.input)))
-  const faces: HeldFace[] = found.faces.map((f, i) => ({ numbers: numbers[i], box: f.box, low: f.px < FACE_AURA_LOW_PX }))
+/** Works out which guests a photo's faces are, tells the server, and keeps the faces for the second look. */
+async function match(projectId: string, run: AccurateRun, photoId: string, aspect: number, faces: HeldFace[]) {
   const alloc = allocateAura(faces, run.guests)
-  await send(projectId, run, photoId, found.aspect, faces, alloc)
+  await send(projectId, run, photoId, aspect, faces, alloc)
   run.kept -= run.held.get(photoId)?.faces.length ?? 0
   if (faces.length && run.kept + faces.length <= MAX_KEPT_FACES) {
-    run.held.set(photoId, { aspect: found.aspect, faces, sent: signature(alloc), alloc })
+    run.held.set(photoId, { aspect, faces, sent: signature(alloc), alloc })
     run.kept += faces.length
   } else {
     run.held.delete(photoId)
   }
 }
+
+/**
+ * Reads one photo's faces, keeps them on this computer, works out which guests they are and tells the server.
+ * `original`: the picture is the original, not the smaller stored copy.
+ */
+export async function readAndSend(projectId: string, pool: Pool, run: AccurateRun, photoId: string, picture: Blob, original = false) {
+  const found = await findFaces(pool, picture)
+  const numbers = await Promise.all(found.faces.map((f: DetectedFace) => pool.embed(f.input)))
+  // Kept before the server is told, so a photo the server fails on is not read again either.
+  void faceCache.keepPhoto(projectId, photoId, { aspect: found.aspect, original, faces: found.faces.map((f, i) => ({ box: f.box, px: f.px, numbers: numbers[i] })) })
+  await match(projectId, run, photoId, found.aspect, found.faces.map((f, i) => ({ numbers: numbers[i], box: f.box, low: f.px < FACE_AURA_LOW_PX })))
+}
+
+/** A photo read before on this computer (null when it was not, or only from a smaller copy than the originals being read now). */
+export const keptReading = (projectId: string, photoId: string, wantOriginal: boolean) => faceCache.photo(projectId, photoId, wantOriginal)
+
+/** The same as readAndSend for a photo already read: nothing is opened or read, its faces are only compared. */
+export const matchKept = (projectId: string, run: AccurateRun, photoId: string, kept: CachedPhoto) =>
+  match(projectId, run, photoId, kept.aspect, kept.faces.map((f) => ({ numbers: f.numbers, box: f.box, low: f.px < FACE_AURA_LOW_PX })))
 
 /** What each guest's sure faces teach: true when any guest's examples changed since the last look. */
 function learnExamples(run: AccurateRun) {

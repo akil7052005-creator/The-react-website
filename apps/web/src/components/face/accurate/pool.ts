@@ -2,7 +2,7 @@
 // its own copy of the models (about 350 MB), so a phone or a small computer gets fewer. A photo's faces are found
 // by one worker, then read by whichever workers are free.
 
-import { auraWorkerCount } from '../aura'
+import { accurateWorkerCount } from '../aura'
 import type { AccurateMessage, AccurateRequest, AccurateResponse, Detected, DetectOptions } from './protocol'
 
 export interface Pool {
@@ -66,7 +66,7 @@ async function startWorkers(count: number) {
 }
 
 async function open(): Promise<Pool> {
-  const workers = await startWorkers(auraWorkerCount())
+  const workers = await startWorkers(accurateWorkerCount())
   const turn = inTurns(workers)
   return {
     size: workers.length,
