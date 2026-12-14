@@ -37,8 +37,14 @@ export const FACE_AURA_MORE_STEP = 0.03
 export const faceMoreTax = (count: number) => FACE_AURA_MORE_BASE + FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
 /** The same for a guest's several registration photos: the best of 2 lets in about twice as many strangers as 1. */
 export const faceSelfieTax = (count: number) => FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
-/** A found face teaches the engine what the guest looks like at this event only when it is at least this alike to their registration photo. */
-export const FACE_AURA_LEARN = 0.52
+/**
+ * A found face teaches the engine what the guest looks like at this event when it is at least this alike to their
+ * registration photo: every face that is sure by the registration photo. Simulated events (public photos of 158 people
+ * with 10 or more pictures each, 60 guests, about 6,700 faces, plus Indian strangers): with a registration photo that
+ * looks a little less like the guest than usual, learning from every sure face finds 87 % of their photos sure instead
+ * of 82 %, and with one that looks much less like them 71 % instead of 54 %, for about the same number of wrong photos.
+ */
+export const FACE_AURA_LEARN = 0.48
 /** At most this many of a guest's found faces are compared with. */
 export const FACE_AURA_MORE_MAX = 16
 /** A face narrower than this (pixels, in the photo) is never "sure". */
