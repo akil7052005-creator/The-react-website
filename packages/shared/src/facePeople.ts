@@ -216,6 +216,12 @@ export interface FacePeopleDto {
   /** Guest photos still to be read in the browser. */
   /** `key`, `key2`: what each is stored under; they change when the guest takes a new photo (an older server leaves them out). */
   selfies: { guestId: string; url: string; url2: string | null; key?: string; key2?: string | null }[]
+  /**
+   * Only for the Accurate engine: faces of the guests the studio said "Yes, this is them" to (a few for each guest, spread
+   * across their photos). The engine finds each again among the faces it read, and learns from it what the guest looks
+   * like at this event. `box`: [x, y, width, height, photo width / height].
+   */
+  taught?: { guestId: string; photoId: string; box: number[] }[]
 }
 
 export interface FaceGuestPhotosDto {

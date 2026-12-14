@@ -3,7 +3,7 @@
 // never leave this tab. Faces nobody was found for are kept in memory (until the run ends) for a second look: what
 // the guests' sure photos teach about how they look at this event finds the photos missed at first.
 
-import { allocateAura, FACE_AURA_LOW_PX, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
+import { allocateAura, FACE_AURA_LOW_PX, faceSimilarity, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
@@ -38,8 +38,16 @@ interface Held {
   alloc: AuraAllocation[]
 }
 
-export function createAccurateRun(guests: RunGuest[]) {
-  return { guests, held: new Map<string, Held>(), missed: new Set<string>(), kept: 0, added: 0, maybe: 0, looks: 0 }
+/** A face of a guest the studio said "Yes, this is them" to: where it is in the photo, as the server lists it. */
+export type TaughtFace = NonNullable<FacePeopleDto['taught']>[number]
+/** The studio's faces as read: what each guest certainly looks like at this event. */
+interface Confirmed {
+  own: number
+  numbers: Float32Array
+}
+
+export function createAccurateRun(guests: RunGuest[], taught: TaughtFace[] = []) {
+  return { guests, taught, confirmed: new Map<string, Confirmed[]>(), confirmedLooked: false, held: new Map<string, Held>(), missed: new Set<string>(), kept: 0, added: 0, maybe: 0, looks: 0 }
 }
 export type AccurateRun = ReturnType<typeof createAccurateRun>
 
@@ -168,15 +176,59 @@ export const keptReading = (projectId: string, photoId: string, wantOriginal: bo
 export const matchKept = (projectId: string, run: AccurateRun, photoId: string, kept: CachedPhoto) =>
   match(projectId, run, photoId, kept.aspect, kept.faces.map((f) => ({ numbers: f.numbers, box: f.box, low: f.px < FACE_AURA_LOW_PX })))
 
-/** What each guest's sure faces teach: true when any guest's examples changed since the last look. */
+/** The face of `faces` at the place the studio confirmed (the nearest whose middle is inside that box), or null. */
+function faceAt<T extends { box: number[] }>(faces: T[], box: number[]): T | null {
+  const [x, y, w, h] = box
+  let best: T | null = null
+  let nearest = Infinity
+  for (const f of faces) {
+    const dx = Math.abs(f.box[0] + f.box[2] / 2 - (x + w / 2))
+    const dy = Math.abs(f.box[1] + f.box[3] / 2 - (y + h / 2))
+    if (dx < w / 2 && dy < h / 2 && dx + dy < nearest) {
+      nearest = dx + dy
+      best = f
+    }
+  }
+  return best
+}
+
+/**
+ * Finds again, among the faces read, the faces the studio said "Yes" to: a photo read in this run, or read before on this
+ * computer (kept for a week). A photo that is neither is left out (Look again reads every photo, so none is missed there).
+ */
+async function readConfirmed(projectId: string, run: AccurateRun) {
+  if (run.confirmedLooked) return
+  run.confirmedLooked = true
+  const byGuest = new Map(run.guests.map((g) => [g.id, g]))
+  const byPhoto = new Map<string, TaughtFace[]>()
+  for (const t of run.taught) if (byGuest.has(t.guestId)) byPhoto.set(t.photoId, [...(byPhoto.get(t.photoId) ?? []), t])
+  await inParallel([...byPhoto], 8, async ([photoId, list]) => {
+    const faces = run.held.get(photoId)?.faces ?? (await faceCache.photo(projectId, photoId))?.faces
+    if (!faces?.length) return
+    for (const t of list) {
+      const face = faceAt(faces, t.box)
+      const guest = byGuest.get(t.guestId)
+      if (!face || !guest) continue
+      const own = Math.max(...guest.selfies.map((s) => faceSimilarity(face.numbers, s)))
+      run.confirmed.set(t.guestId, [...(run.confirmed.get(t.guestId) ?? []), { own, numbers: face.numbers }])
+    }
+  })
+}
+
+/** What each guest's sure faces, and the faces the studio confirmed, teach: true when any guest's examples changed since the last look. */
 function learnExamples(run: AccurateRun) {
-  const found = new Map<string, { own: number; numbers: Float32Array }[]>()
+  const certain = new Set<Float32Array>([...run.confirmed.values()].flatMap((list) => list.map((c) => c.numbers)))
+  const found = new Map<string, { own: number; numbers: Float32Array; confirmed?: boolean }[]>()
   for (const h of run.held.values()) {
-    for (const a of h.alloc) if (!a.doubtful) found.set(a.guest, [...(found.get(a.guest) ?? []), { own: a.own, numbers: h.faces[a.face].numbers }])
+    for (const a of h.alloc) {
+      const numbers = h.faces[a.face].numbers
+      if (!a.doubtful && !certain.has(numbers)) found.set(a.guest, [...(found.get(a.guest) ?? []), { own: a.own, numbers }])
+    }
   }
   let changed = false
   for (const g of run.guests) {
-    const next = pickExamples(found.get(g.id) ?? []).map((f) => f.numbers)
+    const studio = (run.confirmed.get(g.id) ?? []).map((c) => ({ ...c, confirmed: true }))
+    const next = pickExamples([...(found.get(g.id) ?? []), ...studio]).map((f) => f.numbers)
     if (next.length !== g.more.length || next.some((n, i) => n !== g.more[i])) {
       g.more = next
       changed = true
@@ -191,6 +243,7 @@ function learnExamples(run: AccurateRun) {
  * A photo the server could not be told about is listed in `run.missed` and tried again in the next round.
  */
 export async function lookAgain(projectId: string, run: AccurateRun, onProgress?: (done: number, total: number) => void, stopped?: () => boolean) {
+  await readConfirmed(projectId, run)
   for (let look = 0; look < MAX_LOOKS && !stopped?.(); look++) {
     if (!learnExamples(run) && !run.missed.size) break
     run.looks++

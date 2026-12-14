@@ -7,14 +7,16 @@
 // trained mostly on Western faces, so strangers look more alike to it among Indian faces. Measured on pairs of
 // different people (FairFace: 698 Indian women, 702 Indian men, 1,400 White; clear, and shrunk to an 80 px face), the
 // share of strangers that scored at least:
-//                        0.36      0.42      0.48
-//   Indian women         1.04 %    0.20 %    0.046 %
-//   Indian men           0.52 %    0.10 %    0.026 %
-//   White                0.16 %    0.04 %    0.018 %
+//                        0.36      0.40      0.42      0.48
+//   Indian women         1.06 %    0.35 %    0.21 %    0.042 %
+//   Indian men           0.51 %    0.17 %    0.10 %    0.022 %
+//   White                0.15 %    0.06 %    0.04 %    0.013 %
 // (the public LFW set the first limits, 0.36 and 0.30, came from: 0.009 % at 0.36). At 0.36 that was about ten wrong
-// photos per Indian woman guest in an event of 1,000 faces; at 0.48 it is about one in two events. Between 0.42 and
+// photos per Indian woman guest in an event of 1,000 faces; at 0.48 it is about one in two events. Between 0.40 and
 // 0.48 the photo waits for the studio ("please check") instead of being given to the guest. The price: a guest whose
-// registration photo looks little like them at the event (0.34 to 0.40) is no longer found on the first look.
+// registration photo looks little like them at the event (0.34 to 0.40) is not found on the first look; the faces the
+// studio says "yes" to teach the engine what that guest looks like at this event (see pickExamples), so Look again
+// finds more of them without letting anyone else in.
 
 import { z } from 'zod'
 import { FACE_PEOPLE_MAX_FACES } from './facePeople'
@@ -22,7 +24,7 @@ import { FACE_PEOPLE_MAX_FACES } from './facePeople'
 /** At least this alike to a guest's registration photo: sure. */
 export const FACE_AURA_SURE = 0.48
 /** Less alike than sure but at least this: "please check". Less than this: not that guest. */
-export const FACE_AURA_CHECK = 0.42
+export const FACE_AURA_CHECK = 0.40
 /** Another guest this nearly as alike makes it "please check". */
 export const FACE_AURA_TIE = 0.05
 /**
@@ -101,13 +103,22 @@ export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAlloca
 }
 
 /**
- * Which of a guest's found faces to compare with: from the most to the least alike to their registration photo,
- * spread evenly, so a few different looks of the guest are covered rather than the same one many times.
+ * Which of a guest's found faces to compare with. The faces the studio said "yes" to come first, whatever they looked
+ * like to the engine (the studio is sure of them); then the sure ones that are at least FACE_AURA_LEARN alike to the
+ * registration photo, from the most to the least alike, spread evenly, so a few different looks of the guest are
+ * covered rather than the same one many times. The studio's faces take at most half the room when there are others.
  */
-export function pickExamples<T extends { own: number }>(found: T[], max = FACE_AURA_MORE_MAX): T[] {
-  const taught = found.filter((f) => f.own >= FACE_AURA_LEARN).sort((a, b) => b.own - a.own)
-  if (taught.length <= max) return taught
-  return Array.from({ length: max }, (_, i) => taught[Math.round((i * (taught.length - 1)) / (max - 1))])
+export function pickExamples<T extends { own: number; confirmed?: boolean }>(found: T[], max = FACE_AURA_MORE_MAX): T[] {
+  const spread = (list: T[], n: number): T[] => {
+    if (n <= 0) return []
+    if (list.length <= n) return list
+    if (n === 1) return [list[0]]
+    return Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))])
+  }
+  const byOwn = (a: T, b: T) => b.own - a.own
+  const rest = found.filter((f) => !f.confirmed && f.own >= FACE_AURA_LEARN).sort(byOwn)
+  const confirmed = spread(found.filter((f) => f.confirmed).sort(byOwn), max - Math.min(rest.length, Math.floor(max / 2)))
+  return [...confirmed, ...spread(rest, max - confirmed.length)]
 }
 
 // ---------------------------------------------------------------- request

@@ -175,6 +175,21 @@ describe('Face Recognition: the Accurate engine records what the browser found',
     await prisma.faceMatch.deleteMany({ where: { id: { in: [byHand.id, standard.id, loose.id] } } })
   })
 
+  it('lists the faces the studio said "yes" to, for the Accurate engine to learn from', async () => {
+    const list = async (path: string) => (await A.agent.get(fr(path)).expect(200)).body
+    // Nothing is confirmed yet.
+    expect((await list('/people?engine=accurate')).taught).toEqual([])
+    // Photo 1 holds Sara as "please check" (box 0): the studio says yes.
+    await A.agent.post(fr(`/people/${ids.Sara}/confirm`)).send({ photoIds: [photos[1]] }).expect(200)
+    // A photo added by hand has no face to learn from.
+    await prisma.faceMatch.create({ data: { faceGuestId: ids.Sara, photoId: photos[2], source: 'manual', doubtful: false, confirmed: true } })
+    const accurate = await list('/people?engine=accurate')
+    expect(accurate.taught).toEqual([{ guestId: ids.Sara, photoId: photos[1], box: [...boxOf(0), 1.33] }])
+    // Only the Accurate engine is told (the standard engine's list is as it was).
+    expect(await list('/people')).not.toHaveProperty('taught')
+    await prisma.faceMatch.deleteMany({ where: { faceGuestId: ids.Sara, photoId: photos[2] } })
+  })
+
   it('goes with the guest and the event', async () => {
     await A.agent.delete(fr(`/guests/${ids.Ravi}`)).expect(204)
     expect(await prisma.faceMatch.count({ where: { faceGuestId: ids.Ravi } })).toBe(0)

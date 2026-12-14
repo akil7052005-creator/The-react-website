@@ -158,3 +158,49 @@ test('studio: Find guests and Look again on the People page with the Accurate en
   expect(await page.evaluate(() => localStorage.getItem('face-engine'))).toBe('standard')
   expect(seen.errors).toEqual([])
 })
+
+test('studio: the faces the studio says "Yes" to teach Look again what a guest looks like at the event', async ({ page }) => {
+  test.setTimeout(900_000)
+  await login(page)
+  test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
+  const seen = watch(page)
+  const files = readdirSync(SAMPLES!).filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
+  const p = await setup(page, 'Gita', files.map((f) => ({ name: f, mimeType: 'image/jpeg', buffer: readFileSync(join(SAMPLES!, f)) })))
+  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
+  await page.goto(`/face-recognition/${p.id}?tab=people`)
+  await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 60_000 })
+  await page.getByRole('button', { name: 'Find guests' }).click()
+  await expect(page.getByTestId('face-people-summary')).toContainText('0 still to read', { timeout: 600_000 })
+  await expect(page.getByText(/more found for your guests|No more photos found/)).toBeVisible({ timeout: 600_000 })
+  const first = await foundFor(page, p.id)
+  for (const [g, l] of Object.entries(first)) console.log(`  before: ${g}: sure ${l.sure.join(', ')}${l.check.length ? ` | check ${l.check.join(', ')}` : ''}`)
+
+  // The studio says "Yes" to every "please check" photo (what the Yes button does for a guest).
+  const people = await (await page.request.get(`${fr}/${p.id}/people`)).json()
+  const said = new Map<string, number>()
+  for (const g of people.guests as { guestId: string; name: string }[]) {
+    const d = await (await page.request.get(`${fr}/${p.id}/people/${g.guestId}`)).json()
+    const photoIds = d.photos.filter((x: { doubtful: boolean }) => x.doubtful).map((x: { photoId: string }) => x.photoId)
+    said.set(g.name, photoIds.length)
+    if (photoIds.length) expect((await page.request.post(`${fr}/${p.id}/people/${g.guestId}/confirm`, { data: { photoIds } })).ok()).toBe(true)
+  }
+  const told = await (await page.request.get(`${fr}/${p.id}/people?engine=accurate`)).json()
+  expect(told.taught.length).toBe([...said.values()].reduce((a, b) => a + b, 0))
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Look again for missed photos' }).click()
+  await expect(page.locator('.fr-progress')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('.fr-progress')).toHaveCount(0, { timeout: 600_000 })
+  const again = await foundFor(page, p.id)
+  for (const [g, l] of Object.entries(again)) {
+    console.log(`  after: ${g}: sure ${l.sure.join(', ')}${l.check.length ? ` | check ${l.check.join(', ')}` : ''}`)
+    // What the studio said yes to stays theirs, nobody loses a photo, nothing is listed twice.
+    for (const n of first[g].sure) expect(l.sure, `${g} keeps ${n}`).toContain(n)
+    for (const n of first[g].check) expect(l.sure, `${g}: yes to ${n} stays`).toContain(n)
+    expect(new Set([...l.sure, ...l.check]).size).toBe(l.sure.length + l.check.length)
+  }
+  // Nobody is let in wrongly by what they learned: each guest is found only in their own pictures.
+  expectOwnPhotos(again)
+  expect(seen.errors).toEqual([])
+})

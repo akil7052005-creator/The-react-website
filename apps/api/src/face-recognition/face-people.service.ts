@@ -69,6 +69,11 @@ type Photo = Prisma.PhotoGetPayload<{ select: typeof photoSelect }>
 /** Two boxes of one photo around the same face: one's centre is inside the other. */
 const sameFace = (a: number[], b: number[]) => b.length === 5 && Math.abs(a[0] + a[2] / 2 - (b[0] + b[2] / 2)) < a[2] / 2 && Math.abs(a[1] + a[3] / 2 - (b[1] + b[3] / 2)) < a[3] / 2
 
+/** The Accurate engine learns from at most this many of the faces the studio confirmed for each guest. */
+const TAUGHT_PER_GUEST = 24
+/** At most `n` of the list, spread evenly from the first to the last. */
+const spreadOut = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]))
+
 const thumbOf = (p: Photo) => fileUrls.studio(p.thumbFileId ?? p.fileId)
 const original = (p: Photo): FaceOriginalDto => ({ photoId: p.id, originalName: p.originalName, folder: p.folder, size: p.originalSize, relativePath: p.relativePath, sha256: p.sha256 })
 
@@ -191,12 +196,17 @@ export class FacePeopleService {
       this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { id: true, selfieKey: true, selfie2Key: true, face: { select: { selfieKey: true } } }, orderBy: { createdAt: 'asc' } }),
     ])
     const base = `/api/v1/face-recognition/${e.projectId}/guests`
+    // What the studio confirmed is certain: the Accurate engine learns from those faces (spread across each guest's photos).
+    const taught = accurate
+      ? rows.flatMap((r) => spreadOut(r.mine.filter((m) => m.confirmed && m.box.length === 5), TAUGHT_PER_GUEST).map((m) => ({ guestId: r.dto.guestId, photoId: m.photoId, box: m.box })))
+      : undefined
     return {
       guests: rows.map((r) => r.dto),
       scanned: progress.scanned,
       pending: progress.pending.map((p) => ({ ...original(p), url: fileUrls.studio(p.fileId) })),
       // The Accurate engine reads every guest's registration photos itself, whatever the standard engine has read.
       selfies: guests.filter((g) => accurate || g.face?.selfieKey !== g.selfieKey).map((g) => ({ guestId: g.id, url: `${base}/${g.id}/selfie`, url2: g.selfie2Key ? `${base}/${g.id}/selfie2` : null, key: g.selfieKey, key2: g.selfie2Key })),
+      ...(taught ? { taught } : {}),
     }
   }
 

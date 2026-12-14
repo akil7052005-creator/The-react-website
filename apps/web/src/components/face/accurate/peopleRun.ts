@@ -42,7 +42,7 @@ export async function scanAccurate(o: AccurateScan) {
 
     const data = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate${again ? '&all=1' : ''}`)
     if (!data.pending.length) return void toast.success('No new photos to read')
-    const run = createAccurateRun(guests)
+    const run = createAccurateRun(guests, data.taught)
     let found = new Map<string, FileEntryHandle>()
     if (o.originals) {
       o.progress('Finding the originals…', 0, 0)

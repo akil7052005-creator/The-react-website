@@ -19,6 +19,7 @@ describe('the Accurate engine: which guest a face is', () => {
 
   it('the limits sit where the measured stranger rates put them', () => {
     // The old limits (0.36 and 0.30) let in about 1 % of strangers among Indian women: do not loosen them without new measurements.
+    // "Please check" starts at 0.40 (0.35 % of strangers among Indian women, each one a tap to dismiss); sure stays at 0.48 (0.04 %).
     expect(FACE_AURA_SURE).toBeGreaterThanOrEqual(0.45)
     expect(FACE_AURA_CHECK).toBeGreaterThanOrEqual(0.4)
     expect(FACE_AURA_CHECK).toBeLessThan(FACE_AURA_SURE)
@@ -95,6 +96,24 @@ describe('which found faces teach the engine', () => {
 
   it('only faces alike enough to the registration photo, the most alike first', () => {
     expect(pickExamples([found(0.2), found(0.6), found(0.9), found(FACE_AURA_LEARN)]).map((f) => f.own)).toEqual([0.9, 0.6, FACE_AURA_LEARN])
+  })
+
+  it('the faces the studio confirmed come first, however little they looked like the registration photo', () => {
+    const faces = [{ own: 0.9 }, { own: 0.2, confirmed: true }, { own: 0.6 }, { own: 0.1, confirmed: true }, { own: 0.3 }]
+    expect(pickExamples(faces).map((f) => f.own)).toEqual([0.2, 0.1, 0.9, 0.6])
+  })
+
+  it('the studio’s faces take at most half the room when others are waiting, and all of it when none are', () => {
+    const studio = Array.from({ length: 30 }, (_, i) => ({ own: 0.1 + i * 0.01, confirmed: true }))
+    const learned = Array.from({ length: 30 }, (_, i) => ({ own: 0.9 - i * 0.01 }))
+    const mixed = pickExamples([...studio, ...learned], 16)
+    expect(mixed).toHaveLength(16)
+    expect(mixed.filter((f) => 'confirmed' in f)).toHaveLength(8)
+    expect(pickExamples(studio, 16)).toHaveLength(16)
+    // Spread across the studio's faces, not only the first ones.
+    expect(Math.max(...pickExamples(studio, 4).map((f) => f.own))).toBeCloseTo(0.39, 5)
+    expect(pickExamples(studio, 1)).toHaveLength(1)
+    expect(pickExamples(studio, 0)).toEqual([])
   })
 
   it('at most the limit, spread from the most to the least alike', () => {

@@ -21,7 +21,7 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
     const data = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate`)
     const { guests } = await readGuests(pool, data.selfies, undefined, () => stopped)
     if (!guests.length) throw new Error('No guest has a clear registration photo')
-    return { pool, run: createAccurateRun(guests) }
+    return { pool, run: createAccurateRun(guests, data.taught) }
   })()
   ready.catch(() => undefined)
 
