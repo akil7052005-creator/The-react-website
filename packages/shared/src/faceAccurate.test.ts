@@ -77,13 +77,15 @@ describe('the Accurate engine: which guest a face is', () => {
   it('the more found faces a face is compared with, the more alike it must be to count', () => {
     expect(faceMoreTax(16)).toBeGreaterThan(faceMoreTax(4))
     expect(faceMoreTax(4)).toBeGreaterThan(faceMoreTax(1))
-    // A face that is 0.56 alike to the nearest of 16 found faces is not sure, but is alike enough to one of 1 found face.
+    // A face that is 0.51 alike to the nearest of 16 found faces is not sure, but is alike enough to one of 1 found face.
     const at = (similarity: number) => [similarity, Math.sqrt(1 - similarity ** 2)]
     const far = (n: number) => Array.from({ length: n }, (_, i) => (i === 0 ? [1, 0] : [-1, 0]))
     const few = { id: 'priya', selfies: [[-1, 0]], more: far(1) }
     const many = { id: 'priya', selfies: [[-1, 0]], more: far(16) }
-    expect(who([{ numbers: at(0.56) }], [few])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
-    expect(who([{ numbers: at(0.56) }], [many])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
+    expect(who([{ numbers: at(0.51) }], [few])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+    expect(who([{ numbers: at(0.51) }], [many])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
+    // Many photos of one guest ask only a little more than one: they all look like the same person.
+    expect(faceMoreTax(16) - faceMoreTax(1)).toBeLessThan(0.03)
   })
 
   it('a face far from the registration photo is not matched without a found face', () => {

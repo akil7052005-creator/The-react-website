@@ -11,7 +11,7 @@ vi.mock('./faceCache', async (original) => {
 })
 
 import type { Pool } from './pool'
-import { createAccurateRun, keptReading, lookAgain, readAndSend } from './run'
+import { createAccurateRun, includeRead, keptReading, lookAgain, readAndSend } from './run'
 
 const at = (degrees: number) => Float32Array.from([Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)])
 /** Each picture's faces by how many degrees they are turned from the guest's registration photo (their box is by their place in the picture). */
@@ -132,5 +132,43 @@ describe('a small face', () => {
     for (const id of ['near', 'far']) await readAndSend('P', sized({ ...pictures, near: [40, 70] }), big, `big-${id}`, id as unknown as Blob)
     await lookAgain('P', big)
     expect(lastFor('big-far')).toEqual([['Priya', false]])
+  })
+})
+
+describe('photos read earlier on this computer join the second look', () => {
+  // The first face is 40 degrees from the registration photo (sure); the second is 75 degrees away (nobody on its own)
+  // but 35 from the first.
+  const pictures = { near: [40], far: [75] }
+
+  it('so an upload learns from the photos of an earlier one', async () => {
+    const pool = poolOf(pictures)
+    await readAndSend('E', pool, createAccurateRun([priya()]), 'earlier', 'near' as unknown as Blob)
+    await vi.waitFor(async () => expect(await keptReading('E', 'earlier', false)).not.toBeNull())
+
+    const alone = createAccurateRun([priya()])
+    await readAndSend('E', pool, alone, 'later', 'far' as unknown as Blob)
+    await lookAgain('E', alone)
+    expect(lastFor('later')).toEqual([])
+
+    post.mockClear()
+    const both = createAccurateRun([priya()])
+    await readAndSend('E', pool, both, 'later', 'far' as unknown as Blob)
+    await includeRead('E', both, ['earlier', 'later'], new Set())
+    // The earlier photo is only held: the server already knows it.
+    expect(sentFor('earlier')).toEqual([])
+    await lookAgain('E', both)
+    expect(lastFor('later')).toEqual([['Priya', false]])
+  })
+
+  it('and one the server has not compared with every guest yet is sent now', async () => {
+    const pool = poolOf(pictures)
+    await readAndSend('U', pool, createAccurateRun([priya()]), 'seen-by-one', 'near' as unknown as Blob)
+    await vi.waitFor(async () => expect(await keptReading('U', 'seen-by-one', false)).not.toBeNull())
+    post.mockClear()
+
+    const run = createAccurateRun([priya(), { id: 'Arun', selfies: [at(130)], more: [] }])
+    await includeRead('U', run, ['seen-by-one', 'never-read'], new Set(['seen-by-one', 'never-read']))
+    expect(lastFor('seen-by-one')).toEqual([['Priya', false]])
+    expect(sentFor('never-read')).toEqual([])
   })
 })

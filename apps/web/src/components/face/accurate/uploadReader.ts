@@ -6,7 +6,7 @@ import type { FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../../lib/api'
 import { peopleBase, type UploadReading } from '../reading'
 import { closeAccurate, loadAccurate } from './pool'
-import { createAccurateRun, lookAgain, readAndSend, readGuests } from './run'
+import { createAccurateRun, includeRead, lookAgain, readAndSend, readGuests, type AccurateRun } from './run'
 
 /** Photos read at the same time: while one photo's faces are being read, the next one's are being found. */
 const PHOTOS_AT_ONCE = 2
@@ -24,6 +24,19 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
     return { pool, run: createAccurateRun(guests, data.taught) }
   })()
   ready.catch(() => undefined)
+
+  /** The event's other photos already read on this computer join the second look; if that can't be done, it looks at this upload's alone. */
+  const addEarlier = async (run: AccurateRun) => {
+    try {
+      const [every, unread] = await Promise.all([
+        api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate&all=1`),
+        api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate`),
+      ])
+      await includeRead(projectId, run, every.pending.map((p) => p.photoId), new Set(unread.pending.map((p) => p.photoId)), () => stopped)
+    } catch {
+      // Nothing earlier to add, or the server could not be asked.
+    }
+  }
 
   const queue: { file: Blob; photoId: string }[] = []
   let active = 0
@@ -73,6 +86,7 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
         const { run } = await ready
         if (!stopped) {
           const lookStart = performance.now()
+          await addEarlier(run)
           await lookAgain(projectId, run, (done, total) => onChange({ ...state, checking: { done, total } }), () => stopped)
           timings.lookMs = performance.now() - lookStart
           timings.passes = run.looks

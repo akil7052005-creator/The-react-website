@@ -29,14 +29,18 @@ export const FACE_AURA_CHECK = 0.40
 export const FACE_AURA_TIE = 0.05
 /**
  * A face found by comparing with a guest's other photos at this event counts this much less than one found by their
- * registration photo: a base, plus a step for each doubling of how many faces it was compared with. (The more faces a
- * stranger is compared with, the likelier one of them looks like them: 16 faces let in about 16 times more strangers.)
+ * registration photo: a base, plus a small step for how many faces it was compared with. The step is small because the
+ * faces are all of one person, so they let in much the same strangers: measured, a stranger is only 1.1 times likelier
+ * to look like one of 16 photos of a person than like one of 4. On the simulated events this step (instead of 0.03)
+ * puts 2 to 3 more of a guest's photos in 100 straight into their photos and leaves fewer of them in "please check",
+ * for up to 3 more wrong photos in an event of 60 guests, and a few more strangers in "please check".
  */
 export const FACE_AURA_MORE_BASE = 0.02
-export const FACE_AURA_MORE_STEP = 0.03
+export const FACE_AURA_MORE_STEP = 0.01
 export const faceMoreTax = (count: number) => FACE_AURA_MORE_BASE + FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
-/** The same for a guest's several registration photos: the best of 2 lets in about twice as many strangers as 1. */
-export const faceSelfieTax = (count: number) => FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
+/** A guest with several registration photos needs a little more too: each is one more chance for a stranger to look alike. */
+export const FACE_AURA_SELFIE_STEP = 0.03
+export const faceSelfieTax = (count: number) => FACE_AURA_SELFIE_STEP * Math.log(Math.max(1, count))
 /**
  * A found face teaches the engine what the guest looks like at this event when it is at least this alike to their
  * registration photo: every face that is sure by the registration photo. Simulated events (public photos of 158 people

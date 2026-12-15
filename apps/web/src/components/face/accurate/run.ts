@@ -219,6 +219,31 @@ async function readConfirmed(projectId: string, run: AccurateRun) {
   })
 }
 
+/**
+ * Photos read earlier on this computer (an earlier upload, or an earlier run) join the second look, so what is found
+ * does not depend on the order the photos were uploaded in. Nothing is downloaded or read again. One the server still
+ * lists as `unread` (a guest registered since) is compared and sent now; the others are only held, and sent again only
+ * if the second look finds something new in them.
+ */
+export async function includeRead(projectId: string, run: AccurateRun, photoIds: string[], unread: Set<string>, stopped?: () => boolean) {
+  await inParallel(
+    photoIds.filter((id) => !run.held.has(id)),
+    4,
+    async (photoId) => {
+      const kept = await faceCache.photo(projectId, photoId)
+      if (!kept) return
+      // One the server can't be told about now stays unread, and Find guests tries it again.
+      if (unread.has(photoId)) return void (await matchKept(projectId, run, photoId, kept).catch(() => undefined))
+      if (!kept.faces.length || run.kept + kept.faces.length > MAX_KEPT_FACES) return
+      const faces = kept.faces.map((f) => held(f, f.numbers))
+      const alloc = allocateAura(faces, run.guests)
+      run.held.set(photoId, { aspect: kept.aspect, faces, sent: signature(alloc), alloc })
+      run.kept += faces.length
+    },
+    stopped,
+  )
+}
+
 /** What each guest's sure faces, and the faces the studio confirmed, teach: true when any guest's examples changed since the last look. */
 function learnExamples(run: AccurateRun) {
   const certain = new Set<Float32Array>([...run.confirmed.values()].flatMap((list) => list.map((c) => c.numbers)))

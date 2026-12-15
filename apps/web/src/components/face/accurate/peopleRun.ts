@@ -10,7 +10,7 @@ import { fetchPicture } from '../engine'
 import { findOriginals } from '../originals'
 import { peopleBase } from '../reading'
 import { closeAccurate, loadAccurate } from './pool'
-import { createAccurateRun, inParallel, keptReading, lookAgain, matchKept, readAndSend, readGuests } from './run'
+import { createAccurateRun, includeRead, inParallel, keptReading, lookAgain, matchKept, readAndSend, readGuests } from './run'
 
 const nf = new Intl.NumberFormat('en-IN')
 const count = (n: number) => `${nf.format(n)} photo${n === 1 ? '' : 's'}`
@@ -89,7 +89,14 @@ export async function scanAccurate(o: AccurateScan) {
     )
     if (fatal) throw fatal
 
-    // What the guests' sure photos teach is used on every photo kept: no photo is opened twice.
+    // What the guests' sure photos teach is used on every photo kept: no photo is opened twice. Find guests read only
+    // the new photos, so the ones read before on this computer join that second look too.
+    if (!o.stopped() && !again) {
+      await api
+        .get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate&all=1`)
+        .then((every) => includeRead(projectId, run, every.pending.map((p) => p.photoId), new Set(), o.stopped))
+        .catch(() => undefined)
+    }
     if (!o.stopped()) {
       const text = again ? 'Looking again for missed photos' : 'Checking the photos once more with the guests found'
       await lookAgain(projectId, run, (i, n) => o.progress(`${text}: ${nf.format(i + 1)} of ${nf.format(n)}`, i, n), o.stopped)
