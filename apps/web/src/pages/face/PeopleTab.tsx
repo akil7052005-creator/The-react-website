@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { EngineToggle } from '../../components/face/accurate/EngineToggle'
 import { scanAccurate } from '../../components/face/accurate/peopleRun'
-import { getEngine } from '../../components/face/accurate/pref'
+import { getEngine, useFaceEngine } from '../../components/face/accurate/pref'
 import { loadFaceEngine, fetchPicture } from '../../components/face/engine'
 import { faceKeys, useFaceActions } from '../../components/face/faceApi'
 import { PhotoZoom } from '../../components/face/PhotoZoom'
@@ -255,6 +255,29 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
   const sent = g.status === 'SENT'
   const shown = photos.filter((p) => p.doubtful === check)
   const remove = (photoId: string) => change.mutate(() => api.delete(`${base}/photos/${photoId}`))
+  /**
+   * "Yes to all": every photo listed to check is theirs, after one question. Photos found only by clothes and hair are
+   * left out: those are looked at one by one.
+   */
+  const byFace = shown.filter((p) => p.basis !== 'look').map((p) => p.photoId)
+  const confirmAll = () => {
+    const ids = byFace
+    const left = shown.length - ids.length
+    void confirm({
+      title: `Say yes to ${count(ids.length)} for ${g.name}?`,
+      message: `Only do this if every one of them is ${g.name}: take the wrong ones off with their ✕ first. They join ${g.name}’s photos and are sent with them.${left ? ` ${count(left)} marked “Possible match” stay here to be checked one by one.` : ''}`,
+      confirmLabel: 'Yes to all',
+      icon: 'check2-all',
+      onConfirm: async () => {
+        await change.mutateAsync(async () => {
+          let latest: FaceGuestPhotosDto | undefined
+          for (let i = 0; i < ids.length; i += 500) latest = await api.post<FaceGuestPhotosDto>(`${base}/confirm`, { photoIds: ids.slice(i, i + 500) })
+          return latest as FaceGuestPhotosDto
+        })
+        toast.success(`${count(ids.length)} added to ${g.name}. Press “Look again for missed photos” to find more of them.`, { duration: 10_000 })
+      },
+    })
+  }
   /** "Delete all": every photo listed to check is "Not this person", after one question (it cannot be undone for these photos). */
   const rejectAll = () => {
     const ids = shown.map((p) => p.photoId)
@@ -308,6 +331,11 @@ function Guest({ event, guestId, check, onPick, onReview, refresh }: { event: Fa
             <p className="muted">
               {g.phone.replace(/^\+91/, '+91 ')} · {count(g.photos)}
               {g.doubtful ? ` · ${nf.format(g.doubtful)} to check` : ''} <GuestStatus s={g.status} />
+              {check && byFace.length > 0 && (
+                <button type="button" className="btn btn-primary btn-sm fr-yes-all" title={`All ${nf.format(byFace.length)} of these are ${g.name}`} disabled={change.isPending} onClick={confirmAll}>
+                  <i className="bi bi-check2-all" aria-hidden="true" /> Yes to all
+                </button>
+              )}
               {check && shown.length > 0 && (
                 <button type="button" className="btn btn-ghost btn-sm fr-delete-all" title={`Reject all ${nf.format(shown.length)} photos to check`} disabled={change.isPending} onClick={rejectAll}>
                   <i className="bi bi-trash" aria-hidden="true" /> Delete all
@@ -437,6 +465,7 @@ function Circles({ g, onPick }: { g: FacePeopleGuestDto; onPick: (id: string) =>
 export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEventDto; personId: string | null; onPick: (id: string) => void; onReview: (guestId: string) => void }) {
   const { save } = useFaceActions(event.projectId)
   const scanner = useScanner(event.projectId)
+  const engine = useFaceEngine()
   const originals = useCopyOriginals(event.projectId)
   const q = useQuery({ queryKey: peopleKey(event.projectId), queryFn: () => api.get<FacePeopleDto>(peopleBase(event.projectId)) })
   const [folders, setFolders] = useState<string[]>(event.setup.scanFolderIds)
@@ -521,7 +550,11 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
           </div>
         )}
         {!progress && data!.scanned > 0 && (
-          <p className="muted">Look again reads every photo once more. It uses all of each guest’s found photos, by their faces and by the colours of their clothes and hair, to find the ones that were missed, and checks the less certain matches again.</p>
+          <p className="muted">
+            {engine === 'accurate'
+              ? 'Look again goes over every photo once more. It learns what each guest looks like from their sure photos and the ones you said “Yes” to, to find the ones that were missed.'
+              : 'Look again reads every photo once more. It uses all of each guest’s found photos, by their faces and by the colours of their clothes and hair, to find the ones that were missed, and checks the less certain matches again.'}
+          </p>
         )}
       </Card>
       <Card title={`Registered guests (${nf.format(guests.length)})`}>

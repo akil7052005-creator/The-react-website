@@ -3,7 +3,7 @@
 // never leave this tab. Faces nobody was found for are kept in memory (until the run ends) for a second look: what
 // the guests' sure photos teach about how they look at this event finds the photos missed at first.
 
-import { allocateAura, FACE_AURA_LOW_PX, faceSimilarity, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
+import { allocateAura, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceSimilarity, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
@@ -28,7 +28,11 @@ export interface RunGuest {
 interface HeldFace extends AuraFace {
   numbers: Float32Array
   box: [number, number, number, number]
+  /** Too small to teach the second look (see FACE_AURA_SMALL_PX). */
+  small: boolean
 }
+/** A face as read, ready to be compared. */
+const held = (f: { box: [number, number, number, number]; px: number }, numbers: Float32Array): HeldFace => ({ numbers, box: f.box, low: f.px < FACE_AURA_LOW_PX, small: f.px < FACE_AURA_SMALL_PX })
 interface Held {
   aspect: number
   faces: HeldFace[]
@@ -166,7 +170,7 @@ export async function readAndSend(projectId: string, pool: Pool, run: AccurateRu
   const numbers = await Promise.all(found.faces.map((f: DetectedFace) => pool.embed(f.input)))
   // Kept before the server is told, so a photo the server fails on is not read again either.
   void faceCache.keepPhoto(projectId, photoId, { aspect: found.aspect, original, faces: found.faces.map((f, i) => ({ box: f.box, px: f.px, numbers: numbers[i] })) })
-  await match(projectId, run, photoId, found.aspect, found.faces.map((f, i) => ({ numbers: numbers[i], box: f.box, low: f.px < FACE_AURA_LOW_PX })))
+  await match(projectId, run, photoId, found.aspect, found.faces.map((f, i) => held(f, numbers[i])))
 }
 
 /** A photo read before on this computer (null when it was not, or only from a smaller copy than the originals being read now). */
@@ -174,7 +178,7 @@ export const keptReading = (projectId: string, photoId: string, wantOriginal: bo
 
 /** The same as readAndSend for a photo already read: nothing is opened or read, its faces are only compared. */
 export const matchKept = (projectId: string, run: AccurateRun, photoId: string, kept: CachedPhoto) =>
-  match(projectId, run, photoId, kept.aspect, kept.faces.map((f) => ({ numbers: f.numbers, box: f.box, low: f.px < FACE_AURA_LOW_PX })))
+  match(projectId, run, photoId, kept.aspect, kept.faces.map((f) => held(f, f.numbers)))
 
 /** The face of `faces` at the place the studio confirmed (the nearest whose middle is inside that box), or null. */
 function faceAt<T extends { box: number[] }>(faces: T[], box: number[]): T | null {
@@ -221,8 +225,8 @@ function learnExamples(run: AccurateRun) {
   const found = new Map<string, { own: number; numbers: Float32Array; confirmed?: boolean }[]>()
   for (const h of run.held.values()) {
     for (const a of h.alloc) {
-      const numbers = h.faces[a.face].numbers
-      if (!a.doubtful && !certain.has(numbers)) found.set(a.guest, [...(found.get(a.guest) ?? []), { own: a.own, numbers }])
+      const { numbers, small } = h.faces[a.face]
+      if (!a.doubtful && !small && !certain.has(numbers)) found.set(a.guest, [...(found.get(a.guest) ?? []), { own: a.own, numbers }])
     }
   }
   let changed = false

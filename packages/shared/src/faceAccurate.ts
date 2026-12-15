@@ -47,8 +47,18 @@ export const faceSelfieTax = (count: number) => FACE_AURA_MORE_STEP * Math.log(M
 export const FACE_AURA_LEARN = 0.48
 /** At most this many of a guest's found faces are compared with. */
 export const FACE_AURA_MORE_MAX = 16
-/** A face narrower than this (pixels, in the photo) is never "sure". */
-export const FACE_AURA_LOW_PX = 70
+/**
+ * A face narrower than this (pixels, in the photo) is never "sure". Measured with a clear registration photo against
+ * faces shrunk to 56 px and to 80 px: strangers score the same (0.48 or more: 0.039 % and 0.042 % among Indian women,
+ * 0.021 % and 0.022 % among men) and the same person only a little less (74 % and 79 % reach 0.48). Nothing smaller
+ * than 56 px was measured.
+ */
+export const FACE_AURA_LOW_PX = 56
+/**
+ * A face narrower than this is a small one: only the largest few of them are read in a crowd (they take as long as
+ * any), and none teaches the second look what a guest looks like (a face the studio said "yes" to does).
+ */
+export const FACE_AURA_SMALL_PX = 70
 
 export const faceSimilarity = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   let sum = 0

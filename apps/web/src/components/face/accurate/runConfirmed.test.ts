@@ -98,3 +98,39 @@ describe('the faces the studio said "Yes" to teach the second look', () => {
     expect(lastFor('photo-b')).toEqual([])
   })
 })
+
+describe('a small face', () => {
+  /** A pool whose one face per picture is `px` pixels wide, turned `degrees` from the registration photo. */
+  const sized = (pictures: Record<string, [degrees: number, px: number]>): Pool => ({
+    size: 2,
+    detect: async (picture) => {
+      const [degrees, px] = pictures[picture as unknown as string]
+      return { aspect: 1.5, faces: [{ box: [0.1, 0.2, 0.2, 0.3], px, score: 0.9, input: at(degrees) }] }
+    },
+    embed: async (input) => input,
+    stop: () => undefined,
+  })
+
+  it('is sure from 56 pixels, and "please check" below that', async () => {
+    const pool = sized({ small: [30, 60], tiny: [30, 52] })
+    const run = createAccurateRun([priya()])
+    await readAndSend('P', pool, run, 'small-face', 'small' as unknown as Blob)
+    await readAndSend('P', pool, run, 'tiny-face', 'tiny' as unknown as Blob)
+    expect(lastFor('small-face')).toEqual([['Priya', false]])
+    expect(lastFor('tiny-face')).toEqual([['Priya', true]])
+  })
+
+  it('does not teach the second look, though it is sure; a face of 70 pixels does', async () => {
+    // The first face is 40 degrees away (0.77, sure); the second is 75 degrees away (0.26) but 35 from the first (0.82).
+    const pictures: Record<string, [number, number]> = { near: [40, 60], far: [75, 120] }
+    const small = createAccurateRun([priya()])
+    for (const id of ['near', 'far']) await readAndSend('P', sized(pictures), small, `small-${id}`, id as unknown as Blob)
+    await lookAgain('P', small)
+    expect(lastFor('small-far')).toEqual([])
+
+    const big = createAccurateRun([priya()])
+    for (const id of ['near', 'far']) await readAndSend('P', sized({ ...pictures, near: [40, 70] }), big, `big-${id}`, id as unknown as Blob)
+    await lookAgain('P', big)
+    expect(lastFor('big-far')).toEqual([['Priya', false]])
+  })
+})

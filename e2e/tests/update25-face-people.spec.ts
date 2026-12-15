@@ -169,6 +169,7 @@ test('studio: please check: an X on each photo (no “Not this person” button)
   const head = page.locator('.fr-person-head p', { hasText: 'to check' })
   await expect(head.locator('.fr-status')).toBeVisible()
   await expect(head.getByRole('button', { name: 'Delete all' })).toBeVisible()
+  await expect(head.getByRole('button', { name: 'Yes to all' })).toBeVisible()
 
   // The X does what "Not this person" did; Yes does what it did.
   await ask.getByRole('button', { name: 'Not this person' }).first().click()

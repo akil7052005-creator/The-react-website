@@ -176,17 +176,20 @@ test('studio: the faces the studio says "Yes" to teach Look again what a guest l
   const first = await foundFor(page, p.id)
   for (const [g, l] of Object.entries(first)) console.log(`  before: ${g}: sure ${l.sure.join(', ')}${l.check.length ? ` | check ${l.check.join(', ')}` : ''}`)
 
-  // The studio says "Yes" to every "please check" photo (what the Yes button does for a guest).
-  const people = await (await page.request.get(`${fr}/${p.id}/people`)).json()
-  const said = new Map<string, number>()
-  for (const g of people.guests as { guestId: string; name: string }[]) {
-    const d = await (await page.request.get(`${fr}/${p.id}/people/${g.guestId}`)).json()
-    const photoIds = d.photos.filter((x: { doubtful: boolean }) => x.doubtful).map((x: { photoId: string }) => x.photoId)
-    said.set(g.name, photoIds.length)
-    if (photoIds.length) expect((await page.request.post(`${fr}/${p.id}/people/${g.guestId}/confirm`, { data: { photoIds } })).ok()).toBe(true)
+  // The studio says "Yes to all" on each guest's "please check" screen.
+  let said = 0
+  for (const [name, list] of Object.entries(first)) {
+    if (!list.check.length) continue
+    await page.getByRole('button', { name: new RegExp(`${name} – please check`) }).click()
+    await page.getByRole('button', { name: 'Yes to all' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Yes to all' }).click()
+    await expect(page.getByText('Nothing left to check.')).toBeVisible()
+    await page.getByRole('button', { name: 'All guests' }).click()
+    said += list.check.length
   }
+  expect(said).toBeGreaterThan(0)
   const told = await (await page.request.get(`${fr}/${p.id}/people?engine=accurate`)).json()
-  expect(told.taught.length).toBe([...said.values()].reduce((a, b) => a + b, 0))
+  expect(told.taught.length).toBe(said)
 
   await page.reload()
   await page.getByRole('button', { name: 'Look again for missed photos' }).click()

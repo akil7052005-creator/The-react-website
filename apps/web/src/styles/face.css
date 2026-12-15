@@ -1049,6 +1049,10 @@ button.fr-photo:disabled {
   color: #1d1a1a;
 }
 /* "Delete all" in the please-check header, next to the status badge. */
+.fr-yes-all {
+  margin-left: 8px;
+}
+
 .fr-delete-all {
   margin-left: 8px;
   color: #b42318;
