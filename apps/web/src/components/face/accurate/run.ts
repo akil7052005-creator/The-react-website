@@ -207,7 +207,7 @@ async function readConfirmed(projectId: string, run: AccurateRun) {
   const byPhoto = new Map<string, TaughtFace[]>()
   for (const t of run.taught) if (byGuest.has(t.guestId)) byPhoto.set(t.photoId, [...(byPhoto.get(t.photoId) ?? []), t])
   await inParallel([...byPhoto], 8, async ([photoId, list]) => {
-    const faces = run.held.get(photoId)?.faces ?? (await faceCache.photo(projectId, photoId))?.faces
+    const faces: { box: number[]; numbers: Float32Array }[] | undefined = run.held.get(photoId)?.faces ?? (await faceCache.photo(projectId, photoId))?.faces
     if (!faces?.length) return
     for (const t of list) {
       const face = faceAt(faces, t.box)
