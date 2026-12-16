@@ -211,24 +211,25 @@ describe('the second look', () => {
 })
 
 describe('grouping the event’s faces', () => {
-  // Priya's registration photo is at 0 degrees. Three photos show her about 61 degrees away (0.49: only "please check",
-  // so nothing teaches the second look), one at 100 degrees (nobody on its own), and one holds a stranger at 200.
-  const pictures = { a: { faces: [{ degrees: 60.5 }] }, b: { faces: [{ degrees: 61 }] }, c: { faces: [{ degrees: 61.5 }] }, turned: { faces: [{ degrees: 100 }] }, other: { faces: [{ degrees: 200 }] } }
+  // Priya's registration photo is at 0 degrees. Three photos show her about 63 degrees away (0.45: "please check", and
+  // too unlike to teach the second look), one at 100 degrees (nobody on its own), and one holds a stranger at 200.
+  const pictures = { a: { faces: [{ degrees: 62.5 }] }, b: { faces: [{ degrees: 63 }] }, c: { faces: [{ degrees: 63.5 }] }, turned: { faces: [{ degrees: 100 }] }, other: { faces: [{ degrees: 200 }] } }
   const priya = () => [{ id: 'priya', selfies: [at(0)], more: [] }]
-  const read = async (pool: Pool) => {
+  const read = async (pool: Pool, from: Record<string, Seen> = pictures) => {
     const run = createAccurateRun(priya())
-    for (const p of Object.keys(pictures)) await readAndSend('proj', pool, run, p, p as unknown as Blob)
+    for (const p of Object.keys(from)) await readAndSend('proj', pool, run, p, p as unknown as Blob)
     return run
   }
+  const broken = (pool: Pool): Pool => ({ ...pool, pairs: async () => Promise.reject(new Error('the engine stopped')) })
 
-  it('makes the group’s faces hers, the turned one too, and tells the server', async () => {
+  it('gives her the turned face that is one person with hers, and tells the server', async () => {
     const pool = fakePool(pictures)
     const run = await read(pool)
     expect(send('a')[0].matches).toEqual([expect.objectContaining({ guestId: 'priya', doubtful: true })])
     expect(send('turned')[0].matches).toEqual([])
     post.mockClear()
     await lookAgain('proj', run, undefined, undefined, pool)
-    for (const p of ['a', 'b', 'c', 'turned']) expect(send(p).at(-1)!.matches).toEqual([expect.objectContaining({ guestId: 'priya', doubtful: false })])
+    expect(send('turned').at(-1)!.matches).toEqual([expect.objectContaining({ guestId: 'priya', doubtful: true })])
     expect(send('other')).toEqual([])
   })
 
@@ -236,8 +237,19 @@ describe('grouping the event’s faces', () => {
     const pool = fakePool(pictures)
     const run = await read(pool)
     post.mockClear()
-    await lookAgain('proj', run, undefined, undefined, { ...pool, pairs: async () => Promise.reject(new Error('the engine stopped')) })
+    await lookAgain('proj', run, undefined, undefined, broken(pool))
     expect(post).not.toHaveBeenCalled()
+  })
+
+  it('learns how she looks here from faces just under sure too', async () => {
+    // 61 degrees is 0.48 alike: "please check", but like enough to teach.
+    const nearly = { ...pictures, a: { faces: [{ degrees: 61 }] }, b: { faces: [{ degrees: 61 }] }, c: { faces: [{ degrees: 61 }] } }
+    const pool = fakePool(nearly)
+    const run = await read(pool, nearly)
+    post.mockClear()
+    await lookAgain('proj', run, undefined, undefined, broken(pool))
+    expect(send('turned').at(-1)!.matches).toEqual([expect.objectContaining({ guestId: 'priya', doubtful: false })])
+    expect(send('other')).toEqual([])
   })
 })
 

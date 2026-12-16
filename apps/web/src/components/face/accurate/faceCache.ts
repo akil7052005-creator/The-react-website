@@ -1,5 +1,5 @@
 // What the Accurate engine has already read, kept on THIS computer so the same photo is never read twice: the faces
-// of a photo (where each is and its 512 numbers) and the numbers of a guest's registration photo. Reading a face is
+// of a photo (where each is and its numbers, see numbers.ts) and the numbers of a guest's registration photo. Reading a face is
 // the slow part (about a quarter of a second per face), so Look again, Find guests for a guest who registered later,
 // and a run that was stopped all go straight to comparing.
 //
@@ -125,6 +125,6 @@ export function createFaceCache(store: Store | null, version: string, now: () =>
 }
 
 /** Anything that changes what a reading is (the models, the sizes it is read at) starts a fresh cache. */
-export const READING_VERSION = `2|${JSON.stringify(PHOTO_OPTIONS)}|${JSON.stringify(SELFIE_OPTIONS)}`
+export const READING_VERSION = `3|${JSON.stringify(PHOTO_OPTIONS)}|${JSON.stringify(SELFIE_OPTIONS)}`
 
 export const faceCache = createFaceCache(browserStore(), READING_VERSION)

@@ -8,11 +8,12 @@ import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
 import { faceCache, type CachedPhoto } from './faceCache'
+import { addReadings } from './numbers'
 import { facePairs } from './pairs'
 import { MIDDLE_EDGE, PHOTO_OPTIONS, SAFE_EDGE, SELFIE_OPTIONS, type Detected, type DetectedFace } from './protocol'
 import type { Pool } from './pool'
 
-/** Faces held back for the second look: at most this many, so a huge event can't use up the browser's memory (each is 512 numbers). */
+/** Faces held back for the second look: at most this many, so a huge event can't use up the browser's memory (each is 640 numbers). */
 const MAX_KEPT_FACES = 40_000
 /** The second look is repeated while it keeps learning, up to this many times. */
 const MAX_LOOKS = 3
@@ -71,17 +72,14 @@ export async function inParallel<T>(items: T[], limit: number, job: (item: T, i:
 const area = (f: { box: number[] }) => f.box[2] * f.box[3]
 
 /**
- * A face's 512 numbers. When `again` says the first reading could go either way, the face is read a second time as seen
+ * A face's numbers. When `again` says the first reading could go either way, the face is read a second time as seen
  * in a mirror and the two readings are added (the large face systems do this): the same person comes out more alike,
  * a stranger does not.
  */
 async function readFace(pool: Pool, input: Float32Array, again: (first: Float32Array) => boolean) {
   const first = await pool.embed(input)
   if (!again(first)) return first
-  const second = await pool.embed(input, true)
-  const sum = first.map((n, i) => n + second[i])
-  const length = Math.hypot(...sum) || 1
-  return sum.map((n) => n / length)
+  return addReadings(first, await pool.embed(input, true))
 }
 
 /** Whether a face's first reading is near enough to the limits, for some guest, that a second one can change the answer. */
@@ -273,14 +271,18 @@ export async function includeRead(projectId: string, run: AccurateRun, photoIds:
   )
 }
 
-/** What each guest's sure faces, and the faces the studio confirmed, teach: true when any guest's examples changed since the last look. */
+/**
+ * What each guest's found faces, and the faces the studio confirmed, teach: true when any guest's examples changed since
+ * the last look. A found face teaches when it is like enough to the registration photo (pickExamples), sure or not;
+ * one that is nearly as alike to another guest never does.
+ */
 function learnExamples(run: AccurateRun) {
   const certain = new Set<Float32Array>([...run.confirmed.values()].flatMap((list) => list.map((c) => c.numbers)))
   const found = new Map<string, { own: number; numbers: Float32Array; confirmed?: boolean }[]>()
   for (const h of run.held.values()) {
     for (const a of h.alloc) {
       const { numbers, small } = h.faces[a.face]
-      if (!a.doubtful && !small && !certain.has(numbers)) found.set(a.guest, [...(found.get(a.guest) ?? []), { own: a.own, numbers }])
+      if (!a.tie && !small && !certain.has(numbers)) found.set(a.guest, [...(found.get(a.guest) ?? []), { own: a.own, numbers }])
     }
   }
   let changed = false

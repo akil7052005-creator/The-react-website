@@ -50,6 +50,14 @@ describe('naming a group', () => {
     expect(allocateGroups(faces([70, 70]), [[0, 1]], [priya])).toEqual([])
   })
 
+  it('judges a large group by a tenth of it, so a lookalike in hundreds of photos is not swept in by a few faces', () => {
+    // 3 faces like her (0.47) among many that are not (0.09): enough in a group of 30, not in a group of 40.
+    const of = (count: number) => faces(Array.from({ length: count }, (_, i) => (i < 3 ? 62 : 85)))
+    const members = (count: number) => [Array.from({ length: count }, (_, i) => i)]
+    expect(allocateGroups(of(30), members(30), [priya])).toHaveLength(30)
+    expect(allocateGroups(of(40), members(40), [priya])).toEqual([])
+  })
+
   it('leaves a group two guests are nearly as alike to', () => {
     expect(allocateGroups(faces([15, 15]), [[0, 1]], [priya, { id: 'twin', selfies: [turn(30)] }])).toEqual([])
   })

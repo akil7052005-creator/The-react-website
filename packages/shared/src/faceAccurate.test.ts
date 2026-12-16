@@ -4,7 +4,7 @@ import { allocateAura, FACE_AURA_CHECK, FACE_AURA_LEARN, FACE_AURA_SURE, faceAcc
 /** A unit-length vector pointing `degrees` away from the first axis: its similarity to [1, 0] is cos(degrees). */
 const turn = (degrees: number) => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
 /** Who each face is, without how alike it was. */
-const who = (...args: Parameters<typeof allocateAura>) => allocateAura(...args).map(({ own: _own, sim: _sim, ...rest }) => rest)
+const who = (...args: Parameters<typeof allocateAura>) => allocateAura(...args).map(({ own: _own, sim: _sim, tie: _tie, ...rest }) => rest)
 
 describe('the Accurate engine: which guest a face is', () => {
   const priya = { id: 'priya', selfies: [[1, 0]] }
@@ -20,8 +20,9 @@ describe('the Accurate engine: which guest a face is', () => {
   it('the limits sit where the measured stranger rates put them', () => {
     // The old limits (0.36 and 0.30) let in about 1 % of strangers among Indian women: do not loosen them without new measurements.
     // Faces near the limits are read mirrored too, which lifts strangers: 0.50 and 0.42 let in as many as 0.48 and 0.40 did before.
+    // With SFace joined to AuraFace, 0.43 lets in no more than 0.42 did with AuraFace alone.
     expect(FACE_AURA_SURE).toBeGreaterThanOrEqual(0.5)
-    expect(FACE_AURA_CHECK).toBeGreaterThanOrEqual(0.42)
+    expect(FACE_AURA_CHECK).toBeGreaterThanOrEqual(0.43)
     expect(FACE_AURA_CHECK).toBeLessThan(FACE_AURA_SURE)
     const at = (similarity: number) => [Math.sqrt(1 - similarity ** 2), similarity] // alike to [0, 1] by exactly this much
     const guest = { id: 'priya', selfies: [[0, 1]] }
@@ -36,6 +37,9 @@ describe('the Accurate engine: which guest a face is', () => {
     expect(who([{ numbers: turn(10) }], [priya, twin])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
     expect(who([{ numbers: turn(0) }], [priya])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
     expect(who([{ numbers: turn(0), low: true }], [priya])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
+    // Only the near tie is marked as one: such a face teaches the second look nothing.
+    expect(allocateAura([{ numbers: turn(10) }], [priya, twin])[0].tie).toBe(true)
+    expect(allocateAura([{ numbers: turn(0), low: true }], [priya])[0].tie).toBeUndefined()
   })
 
   it('compares with each of a guest’s photos separately', () => {

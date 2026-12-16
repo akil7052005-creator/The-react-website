@@ -12,10 +12,17 @@ import { FACE_AURA_CHECK, FACE_AURA_SURE, FACE_AURA_TIE, ownSimilarity, type Aur
 
 /** Two groups of faces are one person when their faces are at least this alike on average. */
 export const FACE_AURA_GROUP = 0.45
-/** A group is judged by this many of its faces most like a guest's registration photo (their average). */
+/** A group is judged by this many of its faces most like a guest's registration photo (their average)... */
 export const FACE_AURA_GROUP_TOP = 3
+/**
+ * ...or by this share of them, when that is more. A relative who is not registered can be in hundreds of photos, and in
+ * a group that large a few faces look like the guest by chance: judged by 3 faces the whole group went to the guest
+ * (simulated with the public photos of two brothers, one registered: 107 wrong "please check" faces per event, against
+ * 25 judged by a tenth of the group). Groups of up to 30 faces are judged by 3, as before.
+ */
+export const FACE_AURA_GROUP_TOP_SHARE = 0.1
 /** A group averaging at least this is the guest's: its faces are "please check"... */
-export const FACE_AURA_GROUP_CHECK = 0.42
+export const FACE_AURA_GROUP_CHECK = 0.43
 /** ...and sure from this average. */
 export const FACE_AURA_GROUP_SURE = 0.48
 
@@ -63,10 +70,11 @@ export function groupFaces(all: Float32Array, size: number, photo: ArrayLike<num
 }
 
 /**
- * Which guest each group of faces is, and so what each of its faces is. A group is a guest's when its
- * FACE_AURA_GROUP_TOP faces most like the guest's registration photo average FACE_AURA_GROUP_CHECK or more (and no
- * other guest's average is nearly as high). Small faces don't count towards that (they do join and follow the group). The likeness reported for a face is at least the limit of what it is
- * called, since that is what the group vouches for.
+ * Which guest each group of faces is, and so what each of its faces is. A group is a guest's when its faces most like
+ * the guest's registration photo (FACE_AURA_GROUP_TOP of them, or FACE_AURA_GROUP_TOP_SHARE of a large group) average
+ * FACE_AURA_GROUP_CHECK or more, and no other guest's average is nearly as high. Small faces don't count towards that
+ * (they do join and follow the group). The likeness reported for a face is at least the limit of what it is called,
+ * since that is what the group vouches for.
  */
 export function allocateGroups(faces: AuraFace[], groups: number[][], guests: AuraGuest[]): AuraAllocation[] {
   const out: AuraAllocation[] = []
@@ -75,9 +83,10 @@ export function allocateGroups(faces: AuraFace[], groups: number[][], guests: Au
     if (!naming.includes(true)) continue
     let first = { score: -Infinity, guest: -1, own: [] as number[] }
     let second = -Infinity
+    const count = Math.max(FACE_AURA_GROUP_TOP, Math.ceil(naming.filter(Boolean).length * FACE_AURA_GROUP_TOP_SHARE))
     for (let g = 0; g < guests.length; g++) {
       const own = members.map((i) => ownSimilarity(faces[i], guests[g]))
-      const top = own.filter((_, i) => naming[i]).sort((a, b) => b - a).slice(0, FACE_AURA_GROUP_TOP)
+      const top = own.filter((_, i) => naming[i]).sort((a, b) => b - a).slice(0, count)
       const score = top.reduce((a, b) => a + b, 0) / top.length
       if (score > first.score) {
         second = first.score

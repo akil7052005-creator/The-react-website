@@ -1,9 +1,10 @@
 /// <reference lib="webworker" />
 // One copy of the Accurate engine off the main thread: YuNet finds the faces on a photo and cuts out each one aligned,
-// AuraFace reads one cut-out at a time. Several workers run side by side (pool.ts).
+// AuraFace and SFace read one cut-out at a time (see numbers.ts). Several workers run side by side (pool.ts).
 
 import { alignFive } from '../alignment'
 import { AURA_SIDE, loadRuntime, openAuraModel } from '../auraModel'
+import { joinReadings, sfaceInput } from './numbers'
 import { facePairs } from './pairs'
 import type { AccurateRequest, AccurateResponse, Detected, DetectOptions } from './protocol'
 import { decode, detectionEdges, mirrored, oneEach, oneEachAcross, padded, scaled, toInput, type Found } from './yunet'
@@ -13,12 +14,27 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope
 type Finder = (input: Float32Array, width: number, height: number) => Promise<Record<string, Float32Array>>
 let finder: Promise<Finder> | null = null
 let reader: ReturnType<typeof openAuraModel> | null = null
+let second: ReturnType<typeof openSecondReader> | null = null
+
+/** A model served from /public/vendor, ready to run. */
+async function openModel(path: string, what: string) {
+  const ort = await loadRuntime()
+  const res = await fetch(new URL(path, self.location.origin).href)
+  if (!res.ok) throw new Error(`Could not load ${what} (${res.status})`)
+  return { ort, session: await ort.InferenceSession.create(new Uint8Array(await res.arrayBuffer()), { executionProviders: ['wasm'] }) }
+}
+
+/** SFace: "the numbers of this face", from the same cut-out AuraFace reads. */
+async function openSecondReader() {
+  const { ort, session } = await openModel('/vendor/sface/sface.onnx', 'the second face reader')
+  return async (input: Float32Array) => {
+    const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', sfaceInput(input), [1, 3, AURA_SIDE, AURA_SIDE]) })
+    return Float32Array.from(out[session.outputNames[0]].data)
+  }
+}
 
 async function openFinder(): Promise<Finder> {
-  const ort = await loadRuntime()
-  const res = await fetch(new URL('/vendor/yunet/yunet-dynamic.onnx', self.location.origin).href)
-  if (!res.ok) throw new Error(`Could not load the face finder (${res.status})`)
-  const session = await ort.InferenceSession.create(new Uint8Array(await res.arrayBuffer()), { executionProviders: ['wasm'] })
+  const { ort, session } = await openModel('/vendor/yunet/yunet-dynamic.onnx', 'the face finder')
   return async (input, width, height) => {
     const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, height, width]) })
     return Object.fromEntries(session.outputNames.map((name) => [name, out[name].data]))
@@ -92,7 +108,7 @@ ctx.onmessage = async (e: MessageEvent<AccurateRequest>) => {
   const m = e.data
   try {
     if (m.op === 'load') {
-      await Promise.all([(finder ??= openFinder()), (reader ??= openAuraModel())])
+      await Promise.all([(finder ??= openFinder()), (reader ??= openAuraModel()), (second ??= openSecondReader())])
       ctx.postMessage({ id: m.id, ok: true } satisfies AccurateResponse)
     } else if (m.op === 'detect') {
       const detected = await detect(m.picture, m.options)
@@ -100,14 +116,16 @@ ctx.onmessage = async (e: MessageEvent<AccurateRequest>) => {
     } else if (m.op === 'pairs') {
       ctx.postMessage({ id: m.id, ok: true, pairs: facePairs(m.all, m.size, m.from, m.to, m.min) } satisfies AccurateResponse)
     } else {
-      const numbers = await (await (reader ??= openAuraModel()))(m.mirror ? mirrored(m.input, AURA_SIDE) : m.input)
-      const length = Math.hypot(...numbers) || 1
-      ctx.postMessage({ id: m.id, ok: true, numbers: Float32Array.from(numbers, (n) => n / length) } satisfies AccurateResponse)
+      const input = m.mirror ? mirrored(m.input, AURA_SIDE) : m.input
+      const aura = await (await (reader ??= openAuraModel()))(input)
+      const sface = await (await (second ??= openSecondReader()))(input)
+      ctx.postMessage({ id: m.id, ok: true, numbers: joinReadings(aura, sface) } satisfies AccurateResponse)
     }
   } catch (err) {
     if (m.op === 'load') {
       finder = null
       reader = null
+      second = null
     }
     ctx.postMessage({ id: m.id, ok: false, error: (err as Error).message || 'The Accurate engine stopped' } satisfies AccurateResponse)
   }

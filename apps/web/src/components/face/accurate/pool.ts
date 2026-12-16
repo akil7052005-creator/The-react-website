@@ -10,7 +10,7 @@ export interface Pool {
   size: number
   /** The faces of a picture, each cut out ready to be read. */
   detect(picture: Blob, options: DetectOptions): Promise<Detected>
-  /** One cut-out face's 512 numbers (length 1); `mirror`: of the face as seen in a mirror. `input` stays usable. */
+  /** One cut-out face's numbers (length 1, see numbers.ts); `mirror`: of the face as seen in a mirror. `input` stays usable. */
   embed(input: Float32Array, mirror?: boolean): Promise<Float32Array>
   /** Which faces of rows `from` to `to` of `all` are at least `min` alike to a later one (see facePairs). */
   pairs(all: Float32Array, size: number, from: number, to: number, min: number): Promise<number[]>

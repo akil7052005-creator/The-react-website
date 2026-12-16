@@ -1,12 +1,13 @@
-// Face Recognition's "Accurate engine" (beta): the studio's browser finds the faces with YuNet and reads them with
-// AuraFace (512 numbers), compares them with the guests' registration photos right there, and sends only the
-// photos that are a guest's. The faces of everyone else never leave the browser. Two faces are compared by
-// their cosine similarity (both of length 1): 1 = the same person, around 0 = strangers.
+// Face Recognition's "Accurate engine" (beta): the studio's browser finds the faces with YuNet and reads each with two
+// models, AuraFace and SFace (their numbers joined, 65 parts AuraFace and 35 SFace: see numbers.ts in the web app),
+// compares them with the guests' registration photos right there, and sends only the photos that are a guest's. The
+// faces of everyone else never leave the browser. Two faces are compared by the cosine similarity of their numbers
+// (both of length 1): 1 = the same person, around 0 = strangers.
 //
 // The limits come from public test photos, and they matter most for the faces your guests really have. AuraFace was
 // trained mostly on Western faces, so strangers look more alike to it among Indian faces. Measured on pairs of
 // different people (FairFace: 698 Indian women, 702 Indian men, 1,400 White; clear, and shrunk to an 80 px face), the
-// share of strangers that scored at least:
+// share of strangers that scored at least, with AuraFace alone:
 //                        0.36      0.40      0.42      0.48
 //   Indian women         1.06 %    0.35 %    0.21 %    0.042 %
 //   Indian men           0.51 %    0.17 %    0.10 %    0.022 %
@@ -24,6 +25,12 @@
 // face was read once, and more of the same person is found (public test pairs: clear faces matched 80 % before, 83 %
 // now; found at all 89 % before, 92 % now; turned faces found at all 59 % before, 65 % now). Comparing with a guest's
 // found faces is as strict as before (there the limits are 0.02 higher and the extra tax 0.02 lower).
+//
+// With SFace joined in, the limits are 0.50 and 0.43, where no more Indian strangers pass than with AuraFace alone at
+// 0.50 and 0.42 (among 1,159 Indian faces: 0.013 % reach 0.50, was 0.011 %; 0.09 % reach 0.43, was 0.10 % at 0.42), and
+// the same person is found more often (public test pairs, matched: clear 83 -> 88 in 100, blurred 74 -> 81, turned
+// 43 -> 51; found at all: 92 -> 94, 85 -> 89, 65 -> 74). On the simulated events, 2 to 9 more of a guest's photos in 100
+// are matched (the more the poorer the registration photo), with fewer wrong ones among them.
 
 import { z } from 'zod'
 import { FACE_PEOPLE_MAX_FACES } from './facePeople'
@@ -31,7 +38,7 @@ import { FACE_PEOPLE_MAX_FACES } from './facePeople'
 /** At least this alike to a guest's registration photo: sure. */
 export const FACE_AURA_SURE = 0.5
 /** Less alike than sure but at least this: "please check". Less than this: not that guest. */
-export const FACE_AURA_CHECK = 0.42
+export const FACE_AURA_CHECK = 0.43
 /** Another guest this nearly as alike makes it "please check". */
 export const FACE_AURA_TIE = 0.05
 /**
@@ -48,12 +55,13 @@ export const FACE_AURA_SELFIE_STEP = 0.03
 export const faceSelfieTax = (count: number) => FACE_AURA_SELFIE_STEP * Math.log(Math.max(1, count))
 /**
  * A found face teaches the engine what the guest looks like at this event when it is at least this alike to their
- * registration photo: every face that is sure by the registration photo. Simulated events (public photos of 158 people
- * with 10 or more pictures each, 60 guests, about 6,700 faces, plus Indian strangers): with a registration photo that
- * looks a little less like the guest than usual, learning from every sure face finds 87 % of their photos sure instead
- * of 82 %, and with one that looks much less like them 71 % instead of 54 %, for about the same number of wrong photos.
+ * registration photo: every face that is sure by the registration photo, and those just under, in "please check" (not
+ * ones that are nearly as alike to another guest). Simulated events (public photos of 158 people with 10 or more
+ * pictures each, 60 guests, about 6,700 faces, plus Indian strangers), with the two models: with a registration photo
+ * that looks much less like the guest than usual, learning from 0.48 instead of 0.50 matches 88 % of their photos
+ * instead of 84 %, for about the same number of wrong ones. Lower than 0.48 made single guests collect strangers.
  */
-export const FACE_AURA_LEARN = 0.5
+export const FACE_AURA_LEARN = 0.48
 /** At most this many of a guest's found faces are compared with. */
 export const FACE_AURA_MORE_MAX = 16
 /**
@@ -111,6 +119,8 @@ export interface AuraAllocation {
   face: number
   guest: string
   doubtful: boolean
+  /** Another guest is nearly as alike: such a face teaches nothing. */
+  tie?: boolean
   /** How alike the face is to the guest's registration photo(s) (less the tax for having several), whatever it was matched with. */
   own: number
   /** How alike it is to the guest (the best of the registration photos and, a little discounted, the found faces). */
@@ -169,15 +179,16 @@ export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAlloca
     faceDone.add(p.face)
     guestDone.add(p.guest)
     const other = Math.max(-Infinity, ...sims[p.face].filter((_, g) => g !== p.guest))
-    const doubtful = p.s < FACE_AURA_SURE || Boolean(faces[p.face].low) || p.s - other < FACE_AURA_TIE
-    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: ownSimilarity(faces[p.face], guests[p.guest]), sim: p.s })
+    const tie = p.s - other < FACE_AURA_TIE
+    const doubtful = p.s < FACE_AURA_SURE || Boolean(faces[p.face].low) || tie
+    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, ...(tie && { tie }), own: ownSimilarity(faces[p.face], guests[p.guest]), sim: p.s })
   }
   return out
 }
 
 /**
  * Which of a guest's found faces to compare with. The faces the studio said "yes" to come first, whatever they looked
- * like to the engine (the studio is sure of them); then the sure ones that are at least FACE_AURA_LEARN alike to the
+ * like to the engine (the studio is sure of them); then the found ones that are at least FACE_AURA_LEARN alike to the
  * registration photo, from the most to the least alike, spread evenly, so a few different looks of the guest are
  * covered rather than the same one many times. The studio's faces take at most half the room when there are others.
  */

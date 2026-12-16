@@ -1,0 +1,9 @@
+sface.onnx
+  SFace face recognition (face_recognition_sface_2021dec_int8.onnx, OpenCV Zoo:
+  github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface), by Yaoyao Zhong and the SFace authors,
+  Apache License 2.0 (SFACE-LICENSE.txt). Used as it is; only the file name was changed.
+
+  Not a licence matter of the file but of the data: neither the OpenCV Zoo page nor the authors' page says which face
+  pictures this file was trained on (their paper's experiments use research collections such as CASIA-WebFace and
+  MS-Celeb-1M, whose own terms are for research). Whether that reaches the weights is for the studio's owner to decide
+  before this engine is offered to customers.
