@@ -53,12 +53,13 @@ export const PLANS = [
     popular: true,
     sortOrder: 2,
     limits: {
-      eventsPerMonth: 10,
+      eventsPerMonth: null, // unlimited
       eventsTotal: null,
-      photosPerEvent: 3500,
+      photosPerEvent: null, // unlimited
       uploadGbPerMonth: 500,
       uploadGbTotal: null,
-      addonEvents: 5,
+      // No "+N events" add-on on an unlimited plan; its price stays on record.
+      addonEvents: null,
       addonEventsPricePaise: 49_900,
       favourites: false,
       albums: 50,
@@ -66,10 +67,10 @@ export const PLANS = [
       teamSeats: 1,
       includedCredits: 0,
       maxPhotoMb: 100,
-      maxFilesPerUpload: 3500,
+      maxFilesPerUpload: null, // unlimited
       uploadConcurrency: 4,
     },
-    features: ['10 new customer events a month', 'Up to 3,500 photos per event', '500 GB of uploads a month (all events)', '+5 events add-on any month', 'Pick with a heart'],
+    features: ['Unlimited customer events', 'Unlimited photos per event', '500 GB of uploads a month (all events)', 'Pick with a heart'],
     comingSoon: [],
   },
   {

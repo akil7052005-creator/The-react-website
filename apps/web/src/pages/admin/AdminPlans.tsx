@@ -34,7 +34,7 @@ const LIMIT_FIELDS: { key: NumericLimit; label: string; unit?: string; unlimited
   { key: 'teamSeats', label: 'Team seats', unlimited: false },
   { key: 'includedCredits', label: 'WhatsApp credits included', unlimited: false },
   { key: 'maxPhotoMb', label: 'Largest photo', unit: 'MB', unlimited: false, optional: true },
-  { key: 'maxFilesPerUpload', label: 'Photos per upload', unlimited: false, optional: true },
+  { key: 'maxFilesPerUpload', label: 'Photos per upload', unlimited: true, optional: true },
   { key: 'uploadConcurrency', label: 'Uploads at a time', unlimited: false, optional: true },
 ]
 
@@ -208,6 +208,7 @@ function PlanEditor({ plan, onClose }: { plan: AdminPlanDto; onClose: () => void
 }
 
 const limitText = (v: number | null, unit = '') => (v === null ? 'Unlimited' : `${formatNumber(v)}${unit}`)
+const perUploadText = (v: number | null) => (v === null ? 'Unlimited per upload' : `${formatNumber(v)} per upload`)
 
 /** Platform admin: prices, limits and features of the subscription plans. */
 export default function AdminPlans() {
@@ -265,7 +266,7 @@ export default function AdminPlans() {
                 ))}
               </ul>
               <p className="muted" style={{ margin: '0 0 12px', fontSize: 13.5 }}>
-                Uploads: up to {resolveUploadLimits(p.limits).maxPhotoMb} MB per photo · {formatNumber(resolveUploadLimits(p.limits).maxFilesPerUpload)} per upload · {resolveUploadLimits(p.limits).uploadConcurrency} at a time
+                Uploads: up to {resolveUploadLimits(p.limits).maxPhotoMb} MB per photo · {perUploadText(resolveUploadLimits(p.limits).maxFilesPerUpload)} · {resolveUploadLimits(p.limits).uploadConcurrency} at a time
               </p>
               <ul className="checklist">
                 {p.features.filter((f) => !limitFeature(f)).map((f) => (

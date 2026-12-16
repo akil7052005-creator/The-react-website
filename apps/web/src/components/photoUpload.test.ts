@@ -77,6 +77,11 @@ describe('fitBatch', () => {
     expect(f).toMatchObject({ overCap: 0, noRoom: 7 })
   })
 
+  it('no per-upload limit: every photo is queued', () => {
+    const f = fitBatch(photos(12_000), { maxFilesPerUpload: null, storageLeftBytes: null })
+    expect([f.queued.length, f.overCap, f.noRoom]).toEqual([12_000, 0, 0])
+  })
+
   it('applies both: the cap first, then storage', () => {
     const f = fitBatch(photos(5, MB), { maxFilesPerUpload: 3, storageLeftBytes: 2 * MB })
     expect(f).toMatchObject({ overCap: 2, noRoom: 1 })

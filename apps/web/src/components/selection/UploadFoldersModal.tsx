@@ -204,7 +204,7 @@ export function UploadFoldersModal({
           toast.error(reason.message, { id: `reject-${row.name}`, description: reason.name })
           continue
         }
-        if (limits) {
+        if (limits && limits.maxFilesPerUpload !== null) {
           const total = next.reduce((n, r) => n + r.files.length, 0) + row.files.length
           if (total > limits.maxFilesPerUpload) {
             toast.error(`Your ${limits.planName} plan uploads up to ${limits.maxFilesPerUpload.toLocaleString('en-IN')} photos at a time. Upload '${row.name}' separately.`)
@@ -448,7 +448,7 @@ export function UploadFoldersModal({
       return false
     }
     const limits = limitsQ.data
-    if (limits && fresh.length > limits.maxFilesPerUpload) {
+    if (limits && limits.maxFilesPerUpload !== null && fresh.length > limits.maxFilesPerUpload) {
       toast.error(`Your ${limits.planName} plan uploads up to ${limits.maxFilesPerUpload.toLocaleString('en-IN')} photos at a time. Pick fewer photos.`)
       return false
     }

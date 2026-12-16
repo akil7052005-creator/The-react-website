@@ -186,7 +186,7 @@ describe('Phase 3 — plans, credits, invoices', () => {
       // 1, 6 or 12 months (3 months is no longer sold).
       expect(pro.prices).toEqual({ MONTHLY: 60_000, QUARTERLY: null, HALF_YEARLY: 300_000, YEARLY: 500_000 })
       expect(vip.prices).toEqual({ MONTHLY: 120_000, QUARTERLY: null, HALF_YEARLY: 600_000, YEARLY: 1_000_000 })
-      expect(pro.limits).toMatchObject({ eventsPerMonth: 10, photosPerEvent: 3500, uploadGbPerMonth: 500, addonEvents: 5 })
+      expect(pro.limits).toMatchObject({ eventsPerMonth: null, photosPerEvent: null, maxFilesPerUpload: null, uploadGbPerMonth: 500, addonEvents: null })
       expect(vip.limits).toMatchObject({ eventsPerMonth: null, photosPerEvent: 7000, uploadGbPerMonth: 1024, favourites: true })
       expect(res.body[0].limits).toMatchObject({ eventsTotal: 5, photosPerEvent: 3500, uploadGbTotal: 500, trialDays: 14, galleryDays: 7 })
     })

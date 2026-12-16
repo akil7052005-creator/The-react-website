@@ -219,10 +219,10 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     })
   })
 
-  it('Pro and VIP limits are unchanged, in December too', async () => {
+  it('Pro (unlimited events and photos) and VIP limits, in December too', async () => {
     travelTo('2026-12-10T10:00:00')
     const P = await signup(app, { plan: 'PRO' })
-    expect(await meter(P)).toMatchObject({ planName: 'Pro', lifetime: false, period: null, events: { limit: 10 }, uploads: { limitBytes: 500 * GB }, photosPerEvent: 3500, addon: { events: 5, pricePaise: 49_900 }, favourites: false })
+    expect(await meter(P)).toMatchObject({ planName: 'Pro', lifetime: false, period: null, events: { limit: null }, uploads: { limitBytes: 500 * GB }, photosPerEvent: null, addon: null, favourites: false })
     const V = await signup(app, { plan: 'ALL_ACCESS' })
     expect(await meter(V)).toMatchObject({ planName: 'VIP', lifetime: false, period: null, events: { limit: 300 }, uploads: { limitBytes: 1024 * GB }, photosPerEvent: 7000, favourites: true })
 
@@ -232,7 +232,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     const trial = plans.find((p) => p.code === 'STARTER')!
     expect(pro.prices).toEqual({ MONTHLY: 60_000, QUARTERLY: null, HALF_YEARLY: 300_000, YEARLY: 500_000 })
     expect(vip.prices).toEqual({ MONTHLY: 120_000, QUARTERLY: null, HALF_YEARLY: 600_000, YEARLY: 1_000_000 })
-    expect(pro.limits).toMatchObject({ eventsPerMonth: 10, photosPerEvent: 3500, uploadGbPerMonth: 500, addonEvents: 5 })
+    expect(pro.limits).toMatchObject({ eventsPerMonth: null, photosPerEvent: null, maxFilesPerUpload: null, uploadGbPerMonth: 500, addonEvents: null })
     expect(vip.limits).toMatchObject({ fairUseEventsPerMonth: 300, photosPerEvent: 7000, uploadGbPerMonth: 1024 })
     expect(pro.features).toContain('500 GB of uploads a month (all events)')
     expect(trial.limits).toMatchObject({ eventsTotal: 5, photosPerEvent: 3500, uploadGbTotal: 500, galleryDays: 7 })

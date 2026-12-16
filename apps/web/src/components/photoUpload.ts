@@ -110,10 +110,10 @@ export interface Fit<T> {
 
 /**
  * What goes into this batch: at most `maxFilesPerUpload`, and only as many (in order) as fit in the
- * storage left. `storageLeftBytes` null = unlimited.
+ * storage left. Null = unlimited, for both.
  */
 export function fitBatch<T extends { file: { size: number } }>(photos: T[], limits: Pick<UploadLimitsDto, 'maxFilesPerUpload' | 'storageLeftBytes'>): Fit<T> {
-  const capped = photos.slice(0, limits.maxFilesPerUpload)
+  const capped = photos.slice(0, limits.maxFilesPerUpload ?? photos.length)
   const overCap = photos.length - capped.length
   if (limits.storageLeftBytes === null) return { queued: capped, overCap, noRoom: 0 }
   let used = 0

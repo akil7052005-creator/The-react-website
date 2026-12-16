@@ -141,7 +141,14 @@ describe('Razorpay: Checkout orders, confirmation, webhooks', () => {
     expect(await prisma.creditLedger.count({ where: { studioId: A.studioId, reason: 'PURCHASE' } })).toBe(1)
   })
 
+  // Pro has unlimited events, so it sells no add-on; a plan an admin limits still does.
+  const sellAddon = async () => {
+    const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
+    await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: { ...(pro.limits as object), eventsPerMonth: 10, addonEvents: 5 } } })
+  }
+
   it('+5 events: a failed attempt adds nothing; the retry that is paid adds them', async () => {
+    await sellAddon()
     await putOnPlan(prisma, A.studioId, 'PRO')
     const res = await A.agent.post('/api/v1/subscription/addon-events').expect(200)
     expect(res.body.payment).toMatchObject({ status: 'PENDING', purpose: 'EVENT_ADDON' })

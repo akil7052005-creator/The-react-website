@@ -9,13 +9,13 @@ import { isReadOnlyStatus, type SubscriptionStatus } from './subscriptions'
 export interface PlanUploadLimits {
   /** Largest photo accepted, in MB. */
   maxPhotoMb: number
-  /** Most photos queued from one pick or drop. */
-  maxFilesPerUpload: number
+  /** Most photos queued from one pick or drop; null = no limit. */
+  maxFilesPerUpload: number | null
   /** Photos uploaded at the same time. */
   uploadConcurrency: number
 }
 
-export const PLAN_UPLOAD_LIMITS: Record<PlanCode, PlanUploadLimits> = {
+export const PLAN_UPLOAD_LIMITS: Record<PlanCode, { [K in keyof PlanUploadLimits]: number }> = {
   STARTER: { maxPhotoMb: 25, maxFilesPerUpload: 300, uploadConcurrency: 3 },
   PRO: { maxPhotoMb: 50, maxFilesPerUpload: 1000, uploadConcurrency: 4 },
   STUDIO: { maxPhotoMb: 80, maxFilesPerUpload: 3000, uploadConcurrency: 5 },
@@ -28,7 +28,10 @@ export const STARTER_UPLOAD_LIMITS = PLAN_UPLOAD_LIMITS.STARTER
 /** The highest per-photo size any plan allows (the hard cap the server and proxies must accept). */
 export const MAX_PLAN_PHOTO_MB = 100
 
-/** A plan's upload limits from its `limits` JSON; anything missing or invalid falls back to Starter. */
+/**
+ * A plan's upload limits from its `limits` JSON; anything missing or invalid falls back to Starter.
+ * The one exception: `maxFilesPerUpload: null` means no limit.
+ */
 export function resolveUploadLimits(limits: Partial<Record<keyof PlanUploadLimits, unknown>> | null | undefined): PlanUploadLimits {
   const pick = (key: keyof PlanUploadLimits, max: number) => {
     const v = limits?.[key]
@@ -36,7 +39,7 @@ export function resolveUploadLimits(limits: Partial<Record<keyof PlanUploadLimit
   }
   return {
     maxPhotoMb: pick('maxPhotoMb', MAX_PLAN_PHOTO_MB),
-    maxFilesPerUpload: pick('maxFilesPerUpload', 10_000),
+    maxFilesPerUpload: limits?.maxFilesPerUpload === null ? null : pick('maxFilesPerUpload', 10_000),
     uploadConcurrency: pick('uploadConcurrency', 8),
   }
 }

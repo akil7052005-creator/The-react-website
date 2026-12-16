@@ -52,7 +52,7 @@ describe('Photo uploads: plan-based limits', () => {
     })
 
     it('follows the plan (seeded values for every plan)', async () => {
-      const expected = { PRO: [100, 3500, 4, null], ALL_ACCESS: [100, 7000, 6, null] } as const
+      const expected = { PRO: [100, null, 4, null], ALL_ACCESS: [100, 7000, 6, null] } as const
       for (const [code, [maxPhotoMb, maxFilesPerUpload, uploadConcurrency, storageGb]] of Object.entries(expected)) {
         await setPlan(code as PlanCode, code === 'ALL_ACCESS' ? { cycle: 'YEARLY' } : {})
         const res = await A.agent.get('/api/v1/me/upload-limits').expect(200)
@@ -64,7 +64,7 @@ describe('Photo uploads: plan-based limits', () => {
     it('uses the Starter values for fields a plan lacks', async () => {
       const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
       const { maxPhotoMb, maxFilesPerUpload, uploadConcurrency, ...rest } = pro.limits as Record<string, unknown>
-      expect([maxPhotoMb, maxFilesPerUpload, uploadConcurrency]).toEqual([100, 3500, 4])
+      expect([maxPhotoMb, maxFilesPerUpload, uploadConcurrency]).toEqual([100, null, 4])
       await prisma.plan.update({ where: { id: pro.id }, data: { limits: rest as object } })
       await setPlan('PRO')
       const res = await A.agent.get('/api/v1/me/upload-limits').expect(200)

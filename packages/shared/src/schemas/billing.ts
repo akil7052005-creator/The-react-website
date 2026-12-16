@@ -115,7 +115,7 @@ export const planLimitsSchema = z.object({
   includedCredits: z.number().int().min(0),
   // Photo upload limits (optional: a plan without them uses the Starter values).
   maxPhotoMb: z.number().int().min(1, 'At least 1 MB').max(100, 'At most 100 MB').optional(),
-  maxFilesPerUpload: z.number().int().min(1).max(10_000, 'At most 10,000').optional(),
+  maxFilesPerUpload: z.number().int().min(1).max(10_000, 'At most 10,000').nullable().optional(), // null = no limit
   uploadConcurrency: z.number().int().min(1).max(8, 'At most 8').optional(),
   // Trial / Pro / VIP quota (see plans.ts). null = no limit.
   eventsTotal: z.number().int().min(0).nullable().optional(),

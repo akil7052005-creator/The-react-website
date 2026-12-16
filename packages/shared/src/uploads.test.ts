@@ -21,6 +21,11 @@ describe('plan upload limits', () => {
     expect(resolveUploadLimits({ maxPhotoMb: 80 })).toEqual({ maxPhotoMb: 80, maxFilesPerUpload: 300, uploadConcurrency: 3 })
   })
 
+  it('maxFilesPerUpload: null is no limit (Pro); the other fields are never unlimited', () => {
+    expect(resolveUploadLimits({ maxPhotoMb: 100, maxFilesPerUpload: null, uploadConcurrency: 4 })).toEqual({ maxPhotoMb: 100, maxFilesPerUpload: null, uploadConcurrency: 4 })
+    expect(resolveUploadLimits({ maxPhotoMb: null, uploadConcurrency: null })).toEqual(STARTER_UPLOAD_LIMITS)
+  })
+
   it('ignores invalid values (hand-edited JSON) instead of trusting them', () => {
     expect(resolveUploadLimits({ maxPhotoMb: 0, maxFilesPerUpload: -5, uploadConcurrency: 2.5 })).toEqual(STARTER_UPLOAD_LIMITS)
     expect(resolveUploadLimits({ maxPhotoMb: '50', uploadConcurrency: 99 })).toEqual(STARTER_UPLOAD_LIMITS)

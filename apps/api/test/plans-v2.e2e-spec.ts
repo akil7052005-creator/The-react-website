@@ -134,6 +134,38 @@ describe('Plans: Trial, Pro, VIP', () => {
       P = await signup(app, { plan: 'PRO' })
     })
 
+    it('unlimited events a month and unlimited photos per event and per upload', async () => {
+      const U = await signup(app, { plan: 'PRO' })
+      for (let i = 1; i <= 12; i++) await newEvent(U, i).expect(201)
+      const m = await meter(U)
+      expect(m).toMatchObject({ planName: 'Pro', events: { used: 12, limit: null }, photosPerEvent: null, warn: false, addon: null })
+      // There is nothing to add to an unlimited plan.
+      await U.agent.post('/api/v1/subscription/addon-events').expect(400)
+      const sel = (await newEvent(U, 13).expect(201)).body
+      await fillPhotos(U, sel.id, 12_000)
+      await sign(U, sel.id, 1).expect(200)
+      expect((await U.agent.get('/api/v1/me/upload-limits').expect(200)).body).toMatchObject({ planCode: 'PRO', maxFilesPerUpload: null, maxPhotoMb: 100, uploadConcurrency: 4 })
+      // The monthly upload allowance is unchanged.
+      expect(m.uploads.limitBytes).toBe(500 * GB)
+      await sign(U, sel.id, 2, 501 * GB).expect(402)
+    })
+  })
+
+  // The event and photo limits and the "+N events" add-on still work for a plan that sets them (an
+  // admin can): Pro is put on its old numbers for these.
+  describe('a monthly plan with limits', () => {
+    let P: SignedUp
+    let seeded: object
+    beforeAll(async () => {
+      const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
+      seeded = pro.limits as object
+      await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: { ...seeded, eventsPerMonth: 10, photosPerEvent: 3500, addonEvents: 5 } } })
+      P = await signup(app, { plan: 'PRO' })
+    })
+    afterAll(async () => {
+      await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: seeded } })
+    })
+
     it('10 new events a month, a warning at 8, then "Upgrade" or "Buy +5 events"', async () => {
       for (let i = 1; i <= 8; i++) await newEvent(P, i).expect(201)
       const m = await meter(P)
