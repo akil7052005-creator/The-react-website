@@ -21,7 +21,7 @@ export function FaceUpgrade({ disabled }: { disabled?: boolean }) {
       <Card>
         <div className="fr-upgrade">
           <i className="bi bi-person-bounding-box" aria-hidden="true" />
-          <h2>{disabled ? 'Face Recognition is turned off for your studio' : 'Face Recognition is part of the VIP plan'}</h2>
+          <h2>{disabled ? 'Face Recognition is turned off for your studio' : 'Face Recognition and QR & Setup are part of the VIP plan'}</h2>
           {disabled ? (
             <p>Please contact Wedmanage support.</p>
           ) : (
