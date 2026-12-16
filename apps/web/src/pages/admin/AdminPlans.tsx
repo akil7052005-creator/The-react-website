@@ -264,6 +264,7 @@ export default function AdminPlans() {
                     {p.comingSoon.some((f) => limitFeature(f) === key) && <ComingSoonTag />}
                   </li>
                 ))}
+                {p.limits.photosPerEvent === null && <li>Photos per event: Unlimited</li>}
               </ul>
               <p className="muted" style={{ margin: '0 0 12px', fontSize: 13.5 }}>
                 Uploads: up to {resolveUploadLimits(p.limits).maxPhotoMb} MB per photo · {perUploadText(resolveUploadLimits(p.limits).maxFilesPerUpload)} · {resolveUploadLimits(p.limits).uploadConcurrency} at a time

@@ -112,7 +112,7 @@ export const PLANS = [
       maxFilesPerUpload: 7000,
       uploadConcurrency: 6,
     },
-    features: ['Unlimited customer events (fair use)', 'Up to 7,000 photos per event', '1 TB of uploads a month', 'Customer favourites', 'Priority support'],
+    features: ['Unlimited customer events (fair use)', 'Up to 7,000 photos per event', '1 TB of uploads a month', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition'],
     comingSoon: [],
   },
 ]

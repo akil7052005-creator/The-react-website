@@ -13,12 +13,15 @@ const gb = (v: number | null) => (v === null ? 'Unlimited' : v >= 1024 ? `${v / 
 function rows(current: PlanDto, vip: PlanDto) {
   const c = quotaOf(current.limits)
   const v = quotaOf(vip.limits)
-  const events = (q: typeof c) => (q.eventsTotal !== null ? `${q.eventsTotal} in total` : q.eventsPerMonth !== null ? `${q.eventsPerMonth} a month` : 'Unlimited (fair use)')
+  const events = (q: typeof c) => (q.eventsTotal !== null ? `${q.eventsTotal} in total` : q.eventsPerMonth !== null ? `${q.eventsPerMonth} a month` : q.fairUseEventsPerMonth !== null ? 'Unlimited (fair use)' : 'Unlimited')
   return [
     { feature: 'Customer events', cur: events(c), vip: events(v) },
     { feature: 'Photos per event', cur: n(c.photosPerEvent), vip: n(v.photosPerEvent) },
     { feature: 'Uploads', cur: c.uploadGbTotal !== null ? `${gb(c.uploadGbTotal)} in total` : `${gb(c.uploadGbPerMonth)} a month`, vip: `${gb(v.uploadGbPerMonth)} a month` },
     { feature: 'Customer favourites', cur: c.favourites ? 'Yes' : 'No (heart picks)', vip: 'Yes (tick picks, heart favourites)' },
+    // The comparison is only shown to a studio that isn't on VIP.
+    { feature: 'QR & Setup', cur: 'No', vip: 'Yes' },
+    { feature: 'Face Recognition', cur: 'No', vip: 'Yes' },
   ]
 }
 
