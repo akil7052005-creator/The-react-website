@@ -1312,3 +1312,51 @@
     );
   }
 }
+
+/* ---------------------------------------------------------------- floating pill menu (desktop only; phones keep the flat bar)
+   The menu is a white pill with space around it, over the top of the hero. 76px = 12px above it + its 64px. */
+@media (min-width: 900px) {
+  .pub-header {
+    margin-bottom: -76px;
+    padding: 12px 16px 0;
+    background: none;
+    backdrop-filter: none;
+    border-bottom: 0;
+    /* The space around the pill doesn't block the page behind it. */
+    pointer-events: none;
+  }
+  .pub-header-row {
+    border-radius: 999px;
+    background: #fff;
+    box-shadow:
+      0 10px 30px -10px rgba(0, 0, 0, 0.28),
+      0 0 0 1px rgba(0, 0, 0, 0.05);
+    pointer-events: auto;
+  }
+  .pub-mega {
+    top: calc(100% + 8px);
+    right: 16px;
+    left: 16px;
+    max-width: 1140px;
+    margin: 0 auto;
+    overflow: hidden;
+    border-bottom: 0;
+    border-radius: 24px;
+    pointer-events: auto;
+  }
+  .pub-pop-card {
+    max-height: calc(100vh - 102px);
+  }
+  .pub-hero-fixed {
+    min-height: calc(min(70vh, 640px) + 76px);
+    padding-top: 76px;
+  }
+  .pub-hero-fixed .pub-hero-img {
+    top: 0;
+    height: 100svh;
+  }
+  #about,
+  #pricing {
+    scroll-margin-top: 88px;
+  }
+}
