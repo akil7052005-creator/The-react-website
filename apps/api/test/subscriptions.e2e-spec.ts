@@ -595,6 +595,9 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
     })
 
     it('alerts the admin once when a studio passes 80% of its monthly events', async () => {
+      // Pro's events are unlimited; give it a limit (an admin can) so there is something to pass 80% of.
+      const seeded = (await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })).limits as object
+      await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: { ...seeded, eventsPerMonth: 10 } } })
       const U = await signup(app, { plan: 'PRO', studioName: 'Busy Studio' })
       for (let i = 0; i < 8; i++) {
         await U.agent.post('/api/v1/selections/details').send({ customerName: `Client ${i}`, customerPhone: '98400 12345', eventName: `Event ${i}`, quota: 5 }).expect(201)
@@ -605,6 +608,7 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       expect(alerts).toHaveLength(1)
       expect(alerts[0].title).toBe('Busy Studio used 80% of events this month')
       expect(alerts[0].body).toBe('8 of 10 on Pro · upsell opportunity')
+      await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: seeded } })
     })
 
     it('returns dashboard stats', async () => {
