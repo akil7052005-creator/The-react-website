@@ -125,6 +125,6 @@ export function createFaceCache(store: Store | null, version: string, now: () =>
 }
 
 /** Anything that changes what a reading is (the models, the sizes it is read at) starts a fresh cache. */
-export const READING_VERSION = `1|${JSON.stringify(PHOTO_OPTIONS)}|${JSON.stringify(SELFIE_OPTIONS)}`
+export const READING_VERSION = `2|${JSON.stringify(PHOTO_OPTIONS)}|${JSON.stringify(SELFIE_OPTIONS)}`
 
 export const faceCache = createFaceCache(browserStore(), READING_VERSION)

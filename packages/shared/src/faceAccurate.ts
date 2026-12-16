@@ -12,32 +12,37 @@
 //   Indian men           0.51 %    0.17 %    0.10 %    0.022 %
 //   White                0.15 %    0.06 %    0.04 %    0.013 %
 // (the public LFW set the first limits, 0.36 and 0.30, came from: 0.009 % at 0.36). At 0.36 that was about ten wrong
-// photos per Indian woman guest in an event of 1,000 faces; at 0.48 it is about one in two events. Between 0.40 and
-// 0.48 the photo waits for the studio ("please check") instead of being given to the guest. The price: a guest whose
-// registration photo looks little like them at the event (0.34 to 0.40) is not found on the first look; the faces the
-// studio says "yes" to teach the engine what that guest looks like at this event (see pickExamples), so Look again
-// finds more of them without letting anyone else in.
+// photos per Indian woman guest in an event of 1,000 faces; at 0.48 it is about one in two events. So the lower limit
+// is for "please check": the photo waits for the studio instead of being given to the guest. The price: a guest whose
+// registration photo looks little like them at the event (under the lower limit) is not found on the first look; the
+// faces the studio says "yes" to teach the engine what that guest looks like at this event (see pickExamples), so Look
+// again finds more of them without letting anyone else in.
+//
+// Since a face near the limits is also read mirrored (see FACE_AURA_AGAIN_MIN), strangers score a little higher too:
+// among 1,159 Indian faces, 0.018 % reached 0.48 instead of 0.010 %, and 0.17 % reached 0.40 instead of 0.10 %. So the
+// limits against a registration photo are 0.50 and 0.42, where strangers are as many as 0.48 and 0.40 let in when every
+// face was read once, and more of the same person is found (public test pairs: clear faces matched 80 % before, 83 %
+// now; found at all 89 % before, 92 % now; turned faces found at all 59 % before, 65 % now). Comparing with a guest's
+// found faces is as strict as before (there the limits are 0.02 higher and the extra tax 0.02 lower).
 
 import { z } from 'zod'
 import { FACE_PEOPLE_MAX_FACES } from './facePeople'
 
 /** At least this alike to a guest's registration photo: sure. */
-export const FACE_AURA_SURE = 0.48
+export const FACE_AURA_SURE = 0.5
 /** Less alike than sure but at least this: "please check". Less than this: not that guest. */
-export const FACE_AURA_CHECK = 0.40
+export const FACE_AURA_CHECK = 0.42
 /** Another guest this nearly as alike makes it "please check". */
 export const FACE_AURA_TIE = 0.05
 /**
- * A face found by comparing with a guest's other photos at this event counts this much less than one found by their
- * registration photo: a base, plus a small step for how many faces it was compared with. The step is small because the
- * faces are all of one person, so they let in much the same strangers: measured, a stranger is only 1.1 times likelier
- * to look like one of 16 photos of a person than like one of 4. On the simulated events this step (instead of 0.03)
+ * A face found by comparing with a guest's other photos at this event counts a little less the more faces it was
+ * compared with. The step is small because the faces are all of one person, so they let in much the same strangers:
+ * measured, a stranger is only 1.1 times likelier to look like one of 16 photos of a person than like one of 4. On the simulated events this step (instead of 0.03)
  * puts 2 to 3 more of a guest's photos in 100 straight into their photos and leaves fewer of them in "please check",
  * for up to 3 more wrong photos in an event of 60 guests, and a few more strangers in "please check".
  */
-export const FACE_AURA_MORE_BASE = 0.02
 export const FACE_AURA_MORE_STEP = 0.01
-export const faceMoreTax = (count: number) => FACE_AURA_MORE_BASE + FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
+export const faceMoreTax = (count: number) => FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
 /** A guest with several registration photos needs a little more too: each is one more chance for a stranger to look alike. */
 export const FACE_AURA_SELFIE_STEP = 0.03
 export const faceSelfieTax = (count: number) => FACE_AURA_SELFIE_STEP * Math.log(Math.max(1, count))
@@ -48,21 +53,32 @@ export const faceSelfieTax = (count: number) => FACE_AURA_SELFIE_STEP * Math.log
  * looks a little less like the guest than usual, learning from every sure face finds 87 % of their photos sure instead
  * of 82 %, and with one that looks much less like them 71 % instead of 54 %, for about the same number of wrong photos.
  */
-export const FACE_AURA_LEARN = 0.48
+export const FACE_AURA_LEARN = 0.5
 /** At most this many of a guest's found faces are compared with. */
 export const FACE_AURA_MORE_MAX = 16
 /**
  * A face narrower than this (pixels, in the photo) is never "sure". Measured with a clear registration photo against
- * faces shrunk to 56 px and to 80 px: strangers score the same (0.48 or more: 0.039 % and 0.042 % among Indian women,
- * 0.021 % and 0.022 % among men) and the same person only a little less (74 % and 79 % reach 0.48). Nothing smaller
- * than 56 px was measured.
+ * faces shrunk to 32, 40 and 56 px: strangers score no higher on a smaller face (0.48 or more among Indian women:
+ * 0.016 %, 0.023 % and 0.045 %), but the same person less often too (36 %, 57 % and 75 % reach 0.48; 64 %, 81 % and
+ * 91 % reach 0.40). Real crowd faces are blurrier than shrunk test pictures, so the smallest ones read (40 to 47 px)
+ * still wait for the studio.
  */
-export const FACE_AURA_LOW_PX = 56
+export const FACE_AURA_LOW_PX = 48
 /**
  * A face narrower than this is a small one: only the largest few of them are read in a crowd (they take as long as
  * any), and none teaches the second look what a guest looks like (a face the studio said "yes" to does).
  */
 export const FACE_AURA_SMALL_PX = 70
+
+/**
+ * A face whose first reading is at least AGAIN_MIN and under AGAIN_MAX alike to some guest's registration photo is read
+ * a second time, mirrored, and the two readings are added (the large face systems do this): near the limits is where
+ * that changes the answer. A guest's registration photo is always read both ways. Reading only these faces twice found
+ * the same as reading every face twice. With 5 guests about 3 strangers' faces in 100 fall in this range, with 60
+ * guests about 30. What it does to the limits is told at the top of this file.
+ */
+export const FACE_AURA_AGAIN_MIN = 0.32
+export const FACE_AURA_AGAIN_MAX = 0.55
 
 export const faceSimilarity = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   let sum = 0
@@ -95,8 +111,41 @@ export interface AuraAllocation {
   doubtful: boolean
   /** How alike the face is to the guest's registration photo(s) (less the tax for having several), whatever it was matched with. */
   own: number
-  /** How alike it is to the guest (the better of the registration photos and, a little discounted, the found faces). */
+  /** How alike it is to the guest (the best of the registration photos and, a little discounted, the found faces). */
   sim: number
+}
+
+const templates = new WeakMap<AuraGuest, { more: ArrayLike<number>[]; numbers: number[] | null }>()
+
+/**
+ * The guest's registration photo(s) and found faces added into one reference (the large face systems call it a
+ * template): it evens out the pose and light of any one picture, so it finds some faces none of them finds alone. It is
+ * used as well as each of them, never instead. Only found faces that are themselves like the registration photo are
+ * added: one the studio said "yes" to that looks quite unlike it would pull the reference somewhere neither is. Null
+ * when there is none to add. Simulated events (60 guests): 1 to 2 more of a guest's photos in 100 matched, the same
+ * number of wrong ones among them, and 3 to 6 more strangers per event in "please check".
+ */
+function template(g: AuraGuest, more: ArrayLike<number>[]) {
+  const kept = templates.get(g)
+  if (kept?.more === more) return kept.numbers
+  const like = more.filter((r) => best(r, g.selfies) >= FACE_AURA_LEARN)
+  let numbers: number[] | null = null
+  if (like.length) {
+    const sum = Array.from({ length: like[0].length }, () => 0)
+    for (const list of [g.selfies, like]) for (const r of list) for (let i = 0; i < sum.length; i++) sum[i] += r[i]
+    const length = Math.hypot(...sum) || 1
+    numbers = sum.map((n) => n / length)
+  }
+  templates.set(g, { more, numbers })
+  return numbers
+}
+
+/** How alike a face is to what the guest's found faces say they look like here: each of them, and all of them as one. */
+function found(face: ArrayLike<number>, g: AuraGuest) {
+  if (!g.more?.length) return -Infinity
+  const one = best(face, g.more) - faceMoreTax(g.more.length)
+  const all = template(g, g.more)
+  return all ? Math.max(one, faceSimilarity(face, all)) : one
 }
 
 /**
@@ -105,7 +154,7 @@ export interface AuraAllocation {
  */
 export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAllocation[] {
   const own = (f: AuraFace, g: AuraGuest) => best(f.numbers, g.selfies) - faceSelfieTax(g.selfies.length)
-  const sims = faces.map((f) => guests.map((g) => Math.max(own(f, g), g.more?.length ? best(f.numbers, g.more) - faceMoreTax(g.more.length) : -Infinity)))
+  const sims = faces.map((f) => guests.map((g) => Math.max(own(f, g), found(f.numbers, g))))
   const pairs: { face: number; guest: number; s: number }[] = []
   sims.forEach((row, face) => row.forEach((s, guest) => s >= FACE_AURA_CHECK && pairs.push({ face, guest, s })))
   const faceDone = new Set<number>()

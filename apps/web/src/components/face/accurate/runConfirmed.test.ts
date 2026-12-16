@@ -111,8 +111,8 @@ describe('a small face', () => {
     stop: () => undefined,
   })
 
-  it('is sure from 56 pixels, and "please check" below that', async () => {
-    const pool = sized({ small: [30, 60], tiny: [30, 52] })
+  it('is sure from 48 pixels, and "please check" below that', async () => {
+    const pool = sized({ small: [30, 52], tiny: [30, 45] })
     const run = createAccurateRun([priya()])
     await readAndSend('P', pool, run, 'small-face', 'small' as unknown as Blob)
     await readAndSend('P', pool, run, 'tiny-face', 'tiny' as unknown as Blob)

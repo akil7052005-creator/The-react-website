@@ -19,9 +19,9 @@ describe('the Accurate engine: which guest a face is', () => {
 
   it('the limits sit where the measured stranger rates put them', () => {
     // The old limits (0.36 and 0.30) let in about 1 % of strangers among Indian women: do not loosen them without new measurements.
-    // "Please check" starts at 0.40 (0.35 % of strangers among Indian women, each one a tap to dismiss); sure stays at 0.48 (0.04 %).
-    expect(FACE_AURA_SURE).toBeGreaterThanOrEqual(0.45)
-    expect(FACE_AURA_CHECK).toBeGreaterThanOrEqual(0.4)
+    // Faces near the limits are read mirrored too, which lifts strangers: 0.50 and 0.42 let in as many as 0.48 and 0.40 did before.
+    expect(FACE_AURA_SURE).toBeGreaterThanOrEqual(0.5)
+    expect(FACE_AURA_CHECK).toBeGreaterThanOrEqual(0.42)
     expect(FACE_AURA_CHECK).toBeLessThan(FACE_AURA_SURE)
     const at = (similarity: number) => [Math.sqrt(1 - similarity ** 2), similarity] // alike to [0, 1] by exactly this much
     const guest = { id: 'priya', selfies: [[0, 1]] }
@@ -63,6 +63,20 @@ describe('the Accurate engine: which guest a face is', () => {
       { face: 0, guest: 'priya', doubtful: false },
       { face: 1, guest: 'near', doubtful: true },
     ])
+  })
+
+  it('also compares with the registration photo and the found faces added into one', () => {
+    // The registration photo at 0 degrees and a found face at 50: a face at 25 is 0.91 alike to each, but a perfect
+    // match for the two added together.
+    const guest = { id: 'priya', selfies: [[1, 0]], more: [turn(50)] }
+    const [a] = allocateAura([{ numbers: turn(25) }], [guest])
+    expect(a.sim).toBeCloseTo(1, 5)
+    // A new set of found faces makes a new one.
+    guest.more = [turn(40)]
+    expect(allocateAura([{ numbers: turn(20) }], [guest])[0].sim).toBeCloseTo(1, 5)
+    // A face the studio confirmed that looks quite unlike the registration photo is compared on its own, not added in.
+    guest.more = [turn(120)]
+    expect(allocateAura([{ numbers: turn(60) }], [guest])[0].sim).toBeCloseTo(Math.cos(Math.PI / 3), 5)
   })
 
   it('reports how alike the face is to the registration photo, apart from the found faces', () => {

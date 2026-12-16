@@ -10,8 +10,8 @@ export interface Pool {
   size: number
   /** The faces of a picture, each cut out ready to be read. */
   detect(picture: Blob, options: DetectOptions): Promise<Detected>
-  /** One cut-out face's 512 numbers (length 1). */
-  embed(input: Float32Array): Promise<Float32Array>
+  /** One cut-out face's 512 numbers (length 1); `mirror`: of the face as seen in a mirror. `input` stays usable. */
+  embed(input: Float32Array, mirror?: boolean): Promise<Float32Array>
   stop(): void
 }
 
@@ -71,7 +71,7 @@ async function open(): Promise<Pool> {
   return {
     size: workers.length,
     detect: (picture, options) => turn(async (w) => (await ask(w, { op: 'detect', picture, options })).detected!),
-    embed: (input) => turn(async (w) => (await ask(w, { op: 'embed', input }, [input.buffer as ArrayBuffer])).numbers!),
+    embed: (input, mirror) => turn(async (w) => (await ask(w, { op: 'embed', input, mirror })).numbers!),
     stop: () => workers.forEach((w) => w.terminate()),
   }
 }

@@ -5,7 +5,7 @@
 import { alignFive } from '../alignment'
 import { AURA_SIDE, loadRuntime, openAuraModel } from '../auraModel'
 import type { AccurateRequest, AccurateResponse, Detected, DetectOptions } from './protocol'
-import { decode, detectionEdges, oneEach, oneEachAcross, padded, scaled, toInput, type Found } from './yunet'
+import { decode, detectionEdges, mirrored, oneEach, oneEachAcross, padded, scaled, toInput, type Found } from './yunet'
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope
 
@@ -97,7 +97,7 @@ ctx.onmessage = async (e: MessageEvent<AccurateRequest>) => {
       const detected = await detect(m.picture, m.options)
       ctx.postMessage({ id: m.id, ok: true, detected } satisfies AccurateResponse, detected.faces.map((f) => f.input.buffer as ArrayBuffer))
     } else {
-      const numbers = await (await (reader ??= openAuraModel()))(m.input)
+      const numbers = await (await (reader ??= openAuraModel()))(m.mirror ? mirrored(m.input, AURA_SIDE) : m.input)
       const length = Math.hypot(...numbers) || 1
       ctx.postMessage({ id: m.id, ok: true, numbers: Float32Array.from(numbers, (n) => n / length) } satisfies AccurateResponse)
     }

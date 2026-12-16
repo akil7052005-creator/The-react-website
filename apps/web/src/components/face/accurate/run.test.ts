@@ -14,8 +14,8 @@ interface Seen {
   aspect?: number
   faces: { degrees: number; px?: number; box?: [number, number, number, number] }[]
 }
-/** A picture is just its name; `pictures` says which faces it holds. */
-function fakePool(pictures: Record<string, Seen>): Pool {
+/** A picture is just its name; `pictures` says which faces it holds; `mirror` how a face at some angle reads mirrored. */
+function fakePool(pictures: Record<string, Seen>, mirror: Record<number, number> = {}, mirrored: number[] = []): Pool {
   return {
     size: 2,
     detect: async (picture) => {
@@ -26,7 +26,12 @@ function fakePool(pictures: Record<string, Seen>): Pool {
         faces: p.faces.map((f, i) => ({ box: f.box ?? [0.1 + i * 0.3, 0.2, 0.2, 0.3], px: f.px ?? 120, score: 0.9, input: at(f.degrees) })),
       }
     },
-    embed: async (input) => input,
+    embed: async (input, asMirror) => {
+      if (!asMirror) return input
+      const degrees = Math.round((Math.atan2(input[1], input[0]) * 180) / Math.PI)
+      mirrored.push(degrees)
+      return degrees in mirror ? at(mirror[degrees]) : input
+    },
     stop: () => undefined,
   }
 }
@@ -89,7 +94,7 @@ describe('reading a photo', () => {
   })
 
   it('calls a small face "please check" however alike it is, and a photo of nobody is still reported', async () => {
-    const pool = fakePool({ small: { faces: [{ degrees: 0, px: 55 }] }, nobody: { faces: [{ degrees: 240 }] }, empty: { faces: [] } })
+    const pool = fakePool({ small: { faces: [{ degrees: 0, px: 45 }] }, nobody: { faces: [{ degrees: 240 }] }, empty: { faces: [] } })
     const run = createAccurateRun(guests())
     await readAndSend('proj', pool, run, 'small', 'small' as unknown as Blob)
     await readAndSend('proj', pool, run, 'nobody', 'nobody' as unknown as Blob)
@@ -109,6 +114,32 @@ describe('reading a photo', () => {
     post.mockReset().mockRejectedValue({ status: 503 })
     await expect(readAndSend('proj', pool, createAccurateRun(guests()), 'p1', 'p1' as unknown as Blob)).rejects.toMatchObject({ status: 503 })
     expect(post).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('the second, mirrored reading', () => {
+  const degreesOf = (n: ArrayLike<number>) => Math.round((Math.atan2(n[1], n[0]) * 180) / Math.PI)
+
+  it('is made only for a face near the limits, and the two readings are added', async () => {
+    // 65 degrees from the registration photo is 0.42 alike: "please check" on its own. Mirrored it reads at 45 degrees,
+    // and the two together (55 degrees, 0.57) are sure. 10 degrees is clearly the guest and 110 clearly not.
+    const mirrored: number[] = []
+    const pool = fakePool({ p: { faces: [{ degrees: 65 }] }, q: { faces: [{ degrees: 10 }, { degrees: 110 }] } }, { 65: 45 }, mirrored)
+    const run = createAccurateRun([{ id: 'A', selfies: [at(0)], more: [] }])
+    await readAndSend('proj', pool, run, 'p', 'p' as unknown as Blob)
+    await readAndSend('proj', pool, run, 'q', 'q' as unknown as Blob)
+    expect(mirrored).toEqual([65])
+    expect(send('p')[0].matches).toEqual([expect.objectContaining({ guestId: 'A', doubtful: false })])
+    expect(send('p')[0].matches[0].similarity).toBeCloseTo(Math.cos((55 * Math.PI) / 180), 5)
+    expect(degreesOf(run.held.get('p')!.faces[0].numbers)).toBe(55)
+  })
+
+  it('is always made for a registration photo', async () => {
+    const mirrored: number[] = []
+    const pool = fakePool({ a: { faces: [{ degrees: 30 }] } }, { 30: 50 }, mirrored)
+    const { guests } = await readGuests(pool, [{ guestId: 'A', url: 'a', url2: null }])
+    expect(mirrored).toEqual([30])
+    expect(degreesOf(guests[0].selfies[0])).toBe(40)
   })
 })
 

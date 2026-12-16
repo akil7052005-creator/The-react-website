@@ -106,6 +106,13 @@ export function scaled(f: Found, by: number): Found {
   return { x: f.x * by, y: f.y * by, w: f.w * by, h: f.h * by, score: f.score, points: f.points.map((p) => ({ x: p.x * by, y: p.y * by })) }
 }
 
+/** A 3 × `side` × `side` picture as seen in a mirror: every row of every colour back to front. */
+export function mirrored(input: Float32Array, side: number) {
+  const out = new Float32Array(input.length)
+  for (let start = 0; start < input.length; start += side) for (let x = 0; x < side; x++) out[start + x] = input[start + side - 1 - x]
+  return out
+}
+
 /** The pictures YuNet looks at, by their longest side: the big one finds small faces, the smaller ones the large faces. */
 export function detectionEdges(longest: number, top = 1920): number[] {
   const first = Math.min(longest, top)

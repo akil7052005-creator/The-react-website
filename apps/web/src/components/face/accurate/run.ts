@@ -3,16 +3,16 @@
 // never leave this tab. Faces nobody was found for are kept in memory (until the run ends) for a second look: what
 // the guests' sure photos teach about how they look at this event finds the photos missed at first.
 
-import { allocateAura, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceSimilarity, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
+import { allocateAura, FACE_AURA_AGAIN_MAX, FACE_AURA_AGAIN_MIN, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceSimilarity, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
 import { faceCache, type CachedPhoto } from './faceCache'
-import { PHOTO_OPTIONS, SAFE_EDGE, SELFIE_OPTIONS, type Detected, type DetectedFace } from './protocol'
+import { MIDDLE_EDGE, PHOTO_OPTIONS, SAFE_EDGE, SELFIE_OPTIONS, type Detected, type DetectedFace } from './protocol'
 import type { Pool } from './pool'
 
 /** Faces held back for the second look: at most this many, so a huge event can't use up the browser's memory (each is 512 numbers). */
-const MAX_KEPT_FACES = 20_000
+const MAX_KEPT_FACES = 40_000
 /** The second look is repeated while it keeps learning, up to this many times. */
 const MAX_LOOKS = 3
 /** Photos sent to the server at the same time. */
@@ -69,12 +69,36 @@ export async function inParallel<T>(items: T[], limit: number, job: (item: T, i:
 
 const area = (f: { box: number[] }) => f.box[2] * f.box[3]
 
+/**
+ * A face's 512 numbers. When `again` says the first reading could go either way, the face is read a second time as seen
+ * in a mirror and the two readings are added (the large face systems do this): the same person comes out more alike,
+ * a stranger does not.
+ */
+async function readFace(pool: Pool, input: Float32Array, again: (first: Float32Array) => boolean) {
+  const first = await pool.embed(input)
+  if (!again(first)) return first
+  const second = await pool.embed(input, true)
+  const sum = first.map((n, i) => n + second[i])
+  const length = Math.hypot(...sum) || 1
+  return sum.map((n) => n / length)
+}
+
+/** Whether a face's first reading is near enough to the limits, for some guest, that a second one can change the answer. */
+function nearLimits(guests: RunGuest[]) {
+  return (numbers: Float32Array) => {
+    let top = -1
+    for (const g of guests) for (const s of g.selfies) top = Math.max(top, faceSimilarity(numbers, s))
+    return top >= FACE_AURA_AGAIN_MIN && top < FACE_AURA_AGAIN_MAX
+  }
+}
+
 /** A guest photo's one clear face (the largest, when the others are far behind): its numbers, or null. */
 async function readSelfie(pool: Pool, path: string) {
   const faces = (await pool.detect(await fetchPicture(path), SELFIE_OPTIONS)).faces.sort((a, b) => area(b) - area(a))
   const [first, second] = faces
   if (!first || (second && area(second) > area(first) * OTHER_FACE_MAX)) return null
-  return pool.embed(first.input)
+  // Always read both ways: it is one face, and every face of the event is compared with it.
+  return readFace(pool, first.input, () => true)
 }
 
 /** The guests whose registration photos could be read. `failed`: guests with no clear photo. */
@@ -141,11 +165,14 @@ async function send(projectId: string, run: AccurateRun, photoId: string, aspect
 
 /** Finds a photo's faces; a computer that can't take the big picture reads it smaller. */
 async function findFaces(pool: Pool, picture: Blob): Promise<Detected> {
-  try {
-    return await pool.detect(picture, PHOTO_OPTIONS)
-  } catch {
-    return pool.detect(picture, { ...PHOTO_OPTIONS, edge: SAFE_EDGE })
+  for (const edge of [PHOTO_OPTIONS.edge, MIDDLE_EDGE]) {
+    try {
+      return await pool.detect(picture, { ...PHOTO_OPTIONS, edge })
+    } catch {
+      // Try smaller.
+    }
   }
+  return pool.detect(picture, { ...PHOTO_OPTIONS, edge: SAFE_EDGE })
 }
 
 /** Works out which guests a photo's faces are, tells the server, and keeps the faces for the second look. */
@@ -167,7 +194,8 @@ async function match(projectId: string, run: AccurateRun, photoId: string, aspec
  */
 export async function readAndSend(projectId: string, pool: Pool, run: AccurateRun, photoId: string, picture: Blob, original = false) {
   const found = await findFaces(pool, picture)
-  const numbers = await Promise.all(found.faces.map((f: DetectedFace) => pool.embed(f.input)))
+  const again = nearLimits(run.guests)
+  const numbers = await Promise.all(found.faces.map((f: DetectedFace) => readFace(pool, f.input, again)))
   // Kept before the server is told, so a photo the server fails on is not read again either.
   void faceCache.keepPhoto(projectId, photoId, { aspect: found.aspect, original, faces: found.faces.map((f, i) => ({ box: f.box, px: f.px, numbers: numbers[i] })) })
   await match(projectId, run, photoId, found.aspect, found.faces.map((f, i) => held(f, numbers[i])))

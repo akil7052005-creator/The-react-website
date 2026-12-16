@@ -159,6 +159,27 @@ test('studio: Find guests and Look again on the People page with the Accurate en
   expect(seen.errors).toEqual([])
 })
 
+/** A photo made soft (drawn `side` pixels wide and back), like one from a poor phone camera. */
+async function softened(page: Page, photo: Buffer, side: number) {
+  const soft = await page.evaluate(
+    async ([base64, side]) => {
+      const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(base64 as string), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }))
+      const draw = (from: CanvasImageSource, width: number, height: number) => {
+        const canvas = new OffscreenCanvas(width, height)
+        const c = canvas.getContext('2d')!
+        c.imageSmoothingQuality = 'high'
+        c.drawImage(from, 0, 0, width, height)
+        return canvas
+      }
+      const small = draw(picture, side as number, Math.round((picture.height * (side as number)) / picture.width))
+      const blob = await draw(small, picture.width, picture.height).convertToBlob({ type: 'image/jpeg', quality: 0.95 })
+      return Array.from(new Uint8Array(await blob.arrayBuffer()), (n) => String.fromCharCode(n)).join('')
+    },
+    [photo.toString('base64'), side],
+  )
+  return Buffer.from(soft, 'latin1')
+}
+
 test('studio: the faces the studio says "Yes" to teach Look again what a guest looks like at the event', async ({ page }) => {
   test.setTimeout(900_000)
   await login(page)
@@ -166,7 +187,8 @@ test('studio: the faces the studio says "Yes" to teach Look again what a guest l
   const seen = watch(page)
   const files = readdirSync(SAMPLES!).filter((f) => f !== 'selfie.jpg' && /\.jpe?g$/i.test(f))
   const p = await setup(page, 'Gita', files.map((f) => ({ name: f, mimeType: 'image/jpeg', buffer: readFileSync(join(SAMPLES!, f)) })))
-  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  // David's registration photo is a soft one here, so some of David's photos wait in "please check" (with the sharp one all are sure).
+  await register(page, p.code, 'David', '98400 44444', await softened(page, readFileSync(join(SAMPLES!, 'selfie.jpg')), 130))
   await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
   await page.goto(`/face-recognition/${p.id}?tab=people`)
   await expect(page.getByTestId('face-people-summary')).toContainText(`${files.length} still to read`, { timeout: 60_000 })

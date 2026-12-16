@@ -14,11 +14,16 @@ export interface DetectOptions {
   small?: { px: number; max: number }
 }
 
-/** A group photo: the faces in a crowd matter, down to small ones. */
-export const PHOTO_OPTIONS: DetectOptions = { edge: 3200, floor: 48, maxFaces: 40, small: { px: FACE_AURA_SMALL_PX, max: 15 } }
+/**
+ * A group photo: the faces in a crowd matter, down to small ones. On 10 crowd photos YuNet found about 710 faces; at
+ * 3200 px with faces from 48 px, 15 small ones and 40 in all, 179 of them were read, and with these numbers 483 (each
+ * takes about a quarter of a second, so a crowd photo takes about 2.7 times as long to read).
+ */
+export const PHOTO_OPTIONS: DetectOptions = { edge: 4800, floor: 40, maxFaces: 80, small: { px: FACE_AURA_SMALL_PX, max: 60 } }
 /** A guest's own photo: one big face. */
 export const SELFIE_OPTIONS: DetectOptions = { edge: 1600, floor: 36, maxFaces: 10 }
-/** Used when the first try fails (a graphics card or memory that can't take the big picture). */
+/** Used when the first try fails (a graphics card or memory that can't take the big picture): smaller, then smaller again. */
+export const MIDDLE_EDGE = 3200
 export const SAFE_EDGE = 1600
 
 export interface DetectedFace {
@@ -36,6 +41,6 @@ export interface Detected {
   faces: DetectedFace[]
 }
 
-export type AccurateMessage = { op: 'load' } | { op: 'detect'; picture: Blob; options: DetectOptions } | { op: 'embed'; input: Float32Array }
+export type AccurateMessage = { op: 'load' } | { op: 'detect'; picture: Blob; options: DetectOptions } | { op: 'embed'; input: Float32Array; mirror?: boolean }
 export type AccurateRequest = { id: number } & AccurateMessage
 export type AccurateResponse = { id: number } & ({ ok: true; detected?: Detected; numbers?: Float32Array } | { ok: false; error: string })

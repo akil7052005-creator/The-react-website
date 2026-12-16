@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { alignFive } from '../alignment'
-import { decode, detectionEdges, oneEach, oneEachAcross, overlap, padded, scaled, toInput, type Found, type Heads } from './yunet'
+import { decode, detectionEdges, mirrored, oneEach, oneEachAcross, overlap, padded, scaled, toInput, type Found, type Heads } from './yunet'
 
 const face = (x: number, y: number, w: number, h: number, score = 0.9): Found => ({ x, y, w, h, score, points: [{ x: x + w * 0.3, y: y + h * 0.4 }, { x: x + w * 0.7, y: y + h * 0.4 }, { x: x + w / 2, y: y + h * 0.6 }, { x: x + w * 0.35, y: y + h * 0.8 }, { x: x + w * 0.65, y: y + h * 0.8 }] })
 
@@ -134,5 +134,13 @@ describe('lining a face up for AuraFace', () => {
     const [a, b] = alignFive(tilted)
     expect(a).toBeCloseTo(Math.cos(angle), 5)
     expect(b).toBeCloseTo(-Math.sin(angle), 5)
+  })
+})
+
+describe('a face seen in a mirror', () => {
+  it('turns every row of every colour back to front', () => {
+    const input = Float32Array.from({ length: 12 }, (_, i) => i)
+    expect([...mirrored(input, 2)]).toEqual([1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10])
+    expect([...mirrored(mirrored(input, 2), 2)]).toEqual([...input])
   })
 })
