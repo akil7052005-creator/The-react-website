@@ -34,7 +34,7 @@ import { ORIGINAL_PREFIX, StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
 import { SelectionsService } from '../selections/selections.service'
-import { assertFaceAllowed, assertFaceOn, faceCaps, faceUnavailable, newToken } from './face-access'
+import { assertFaceAllowed, assertFaceEventAllowed, assertFaceOn, faceCaps, faceUnavailable, faceUnavailableError, newToken } from './face-access'
 
 // Face Recognition, the studio's side: events, setup, guests, review and send. Faces are found in the
 // studio's browser (FacePeopleService); clean-up and retention run in FaceJobsService. Everything is scoped to the logged-in studio (another studio's data is 404),
@@ -87,25 +87,38 @@ export class FaceService {
     return { guests, scanned: read._count, faces: read._sum.faceCount ?? 0, matched, delivered, toReview }
   }
 
+  /**
+   * Which of the studio's events it may open: all of them on VIP, otherwise only the ones it keeps
+   * from before VIP only (FaceEvent.keptAccess). `why` is set when it may open none.
+   */
+  private async openable(studioId: string) {
+    const why = await faceUnavailable(this.prisma, studioId)
+    const all: Prisma.FaceEventWhereInput = { studioId, purgedAt: null }
+    if (why !== 'NOT_VIP') return { where: all, why, canEnable: why === null }
+    const kept: Prisma.FaceEventWhereInput = { ...all, keptAccess: true }
+    const any = await this.prisma.faceEvent.count({ where: { ...kept, project: { deletedAt: null } } })
+    return { where: kept, why: any ? null : why, canEnable: false }
+  }
+
   async summary(studioId: string): Promise<FaceSummaryDto> {
     assertFaceOn()
-    const reason = await faceUnavailable(this.prisma, studioId)
-    const where = { studioId, purgedAt: null }
+    const { where, why, canEnable } = await this.openable(studioId)
     const [events, guests, scanned, delivered] = await Promise.all([
       this.prisma.faceEvent.count({ where }),
       this.prisma.faceGuest.count({ where: { event: where } }),
       this.prisma.facePeoplePhoto.count({ where: { event: where } }),
       this.prisma.faceMatch.count({ where: { removed: false, doubtful: false, guest: { status: 'SENT', event: where } } }),
     ])
-    return { events, guests, scanned, delivered, available: reason === null, unavailableReason: reason }
+    return { events, guests, scanned, delivered, available: why === null, canEnable, unavailableReason: why }
   }
 
   async list(studioId: string, q: { page: number; limit: number; search?: string }) {
-    await assertFaceAllowed(this.prisma, studioId)
+    assertFaceOn()
+    const mine = await this.openable(studioId)
+    if (mine.why) throw faceUnavailableError(mine.why)
     const text = q.search ? { contains: q.search, mode: 'insensitive' as const } : undefined
     const where: Prisma.FaceEventWhereInput = {
-      studioId,
-      purgedAt: null,
+      ...mine.where,
       project: { deletedAt: null, ...(text ? { event: { OR: [{ title: text }, { client: { name: text } }] } } : {}) },
     }
     const [rows, total] = await Promise.all([
@@ -166,7 +179,7 @@ export class FaceService {
   }
 
   async get(studioId: string, projectId: string): Promise<FaceEventDto> {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.event(studioId, projectId)
     const [c, folders, studioName] = await Promise.all([
       this.counts(e.id),
@@ -202,11 +215,13 @@ export class FaceService {
       folders: folders.map((f) => ({ id: f.id, name: f.name, photos: f._count.photos })),
       stats: { guests: c.guests, scanned: c.scanned, faces: c.faces, matched: c.matched, delivered: c.delivered },
       available: true,
+      // False on a kept event: deleting the setup can't be undone without VIP.
+      canSetUpAgain: (await faceUnavailable(this.prisma, studioId)) === null,
     }
   }
 
   async saveSetup(studioId: string, projectId: string, b: FaceSetup) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.event(studioId, projectId)
     const own = await this.prisma.selectionFolder.count({ where: { selectionId: e.projectId, id: { in: b.scanFolderIds } } })
     if (own !== new Set(b.scanFolderIds).size) throw badRequest('Choose folders of this event', { scanFolderIds: 'Choose folders of this event' })
@@ -229,7 +244,7 @@ export class FaceService {
   }
 
   async regenerate(studioId: string, projectId: string) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.event(studioId, projectId)
     await this.prisma.faceEvent.update({ where: { id: e.id }, data: { code: newToken() } })
     this.log.log(`link regenerated for project ${projectId}`)
@@ -238,7 +253,7 @@ export class FaceService {
 
   /** The couple's cover photo: checked as an image, resized to 1600 px JPEG (no EXIF / GPS). */
   async setCover(studioId: string, projectId: string, file: Express.Multer.File | undefined) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.event(studioId, projectId)
     if (!file) throw fileInvalid('Choose a photo')
     let jpeg: Buffer
@@ -328,7 +343,7 @@ export class FaceService {
   }
 
   async guests(studioId: string, projectId: string, q: { search?: string; side?: string; status?: string }) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.event(studioId, projectId)
     const digits = q.search?.replace(/\D/g, '')
     const found = await this.prisma.faceGuest.findMany({
@@ -377,7 +392,7 @@ export class FaceService {
   }
 
   async deleteGuest(studioId: string, projectId: string, guestId: string) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const { g } = await this.guest(studioId, projectId, guestId)
     await this.deleteGuestData(g, 'studio')
   }
@@ -385,7 +400,7 @@ export class FaceService {
   // ---------------------------------------------------------------- review
 
   async review(studioId: string, projectId: string, guestId: string): Promise<FaceReviewDto> {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const { e, g } = await this.guest(studioId, projectId, guestId)
     const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }], omit: { descriptor: true } })
     const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: e.projectId, deletedAt: null }, select: { id: true, fileId: true, thumbFileId: true } })
@@ -403,7 +418,7 @@ export class FaceService {
 
   /** The project's photos, for "Add missed photos". */
   async projectPhotos(studioId: string, projectId: string, q: { folderId?: string; page: number }) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.event(studioId, projectId)
     const where: Prisma.PhotoWhereInput = { selectionId: e.projectId, deletedAt: null, file: { mimeType: { startsWith: 'image/' } }, ...(q.folderId ? { folderId: q.folderId } : {}) }
     const [rows, total] = await Promise.all([
@@ -421,7 +436,7 @@ export class FaceService {
   }
 
   async removeMatch(studioId: string, projectId: string, guestId: string, matchId: string) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const { g } = await this.guest(studioId, projectId, guestId)
     const m = await this.prisma.faceMatch.updateMany({ where: { id: matchId, faceGuestId: g.id }, data: { removed: true } })
     if (!m.count) throw notFound('Match')
@@ -430,7 +445,7 @@ export class FaceService {
   }
 
   async addMatches(studioId: string, projectId: string, guestId: string, photoIds: string[]) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const { e, g } = await this.guest(studioId, projectId, guestId)
     const photos = await this.prisma.photo.findMany({ where: { id: { in: photoIds }, selectionId: e.projectId, deletedAt: null }, select: { id: true } })
     if (photos.length !== new Set(photoIds).size) throw badRequest('Choose photos of this event')
@@ -446,7 +461,7 @@ export class FaceService {
   }
 
   async markReviewed(studioId: string, projectId: string, guestId: string) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const { e, g } = await this.guest(studioId, projectId, guestId)
     const n = (await this.liveCount([g.id], e.projectId)).get(g.id) ?? 0
     if (!n) throw conflict('There are no photos to send. Add photos, or send “We couldn’t find your photos yet”.')
@@ -462,7 +477,7 @@ export class FaceService {
    * ever sent automatically.
    */
   async send(studioId: string, userId: string, projectId: string, guestId: string, kind: 'photos' | 'not_found'): Promise<FaceSendResultDto> {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const { e, g } = await this.guest(studioId, projectId, guestId)
     const studioName = await this.selections.studioName(studioId)
     let text: string

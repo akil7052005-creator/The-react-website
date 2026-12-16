@@ -194,7 +194,10 @@ export interface FaceSummaryDto {
   guests: number
   scanned: number
   delivered: number
+  /** VIP, or the studio keeps some events from before VIP only. */
   available: boolean
+  /** May turn it on for new events: VIP only. */
+  canEnable: boolean
   unavailableReason: FaceUnavailable | null
 }
 
@@ -224,6 +227,8 @@ export interface FaceEventDto {
   folders: { id: string; name: string; photos: number }[]
   stats: { guests: number; scanned: number; faces: number; matched: number; delivered: number }
   available: boolean
+  /** False for a studio not on VIP: a deleted setup stays deleted. */
+  canSetUpAgain: boolean
 }
 
 export interface FaceGuestDto {

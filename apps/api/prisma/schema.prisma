@@ -1597,6 +1597,9 @@ model FaceEvent {
   collectionId    String    @unique @map("collection_id")
   /// Retention ended: guests, selfies and face data deleted (the wedding photos stay).
   purgedAt        DateTime? @map("purged_at")
+  /// Set up by a studio that wasn't on VIP when Face Recognition became VIP only for good: it keeps
+  /// this event (only this one; new events need VIP). Never set by the app.
+  keptAccess      Boolean   @default(false) @map("kept_access")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 

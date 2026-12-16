@@ -73,7 +73,7 @@ export class FacePublicService {
 
   /** open, or why not: off / not_started / closed (the studio's settings) or inactive (VIP, admin, retention). */
   private async state(e: Awaited<ReturnType<FacePublicService['byCode']>>) {
-    if (e.purgedAt || (await faceUnavailable(this.prisma, e.studioId))) return 'inactive' as const
+    if (e.purgedAt || (await faceUnavailable(this.prisma, e.studioId, e.keptAccess))) return 'inactive' as const
     return faceWindowState(e)
   }
 

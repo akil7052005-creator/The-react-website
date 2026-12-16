@@ -117,15 +117,25 @@ export default function FaceEvents() {
   if (!available) return <FaceUpgrade disabled={summary.data?.unavailableReason === 'DISABLED_BY_ADMIN'} />
   const s = summary.data!
   const rows = list.data?.data ?? []
-  const enableButton = (
+  // Not on VIP, but keeping events set up before: those work, new ones need VIP.
+  const enableButton = s.canEnable ? (
     <button type="button" className="btn btn-primary" onClick={() => setUrl({ enable: '1' })}>
       <i className="bi bi-plus-lg" aria-hidden="true" /> Enable for an event
     </button>
+  ) : (
+    <Link to="/subscriptions" className="btn btn-primary">
+      <i className="bi bi-stars" aria-hidden="true" /> Upgrade to VIP
+    </Link>
   )
 
   return (
     <div className="stack fr-page">
       <PageHeader eyebrow="Services" title="Face Recognition" subtitle="Guests register with a selfie; the AI finds their photos; you check and send each guest only their photos." actions={enableButton} />
+      {!s.canEnable && (
+        <p className="muted" data-testid="face-kept-note">
+          The events below keep working on your plan. Face Recognition and QR &amp; Setup for new events are part of the VIP plan.
+        </p>
+      )}
       <div className="grid fr-summary">
         <StatCard icon="calendar-event" label="Events using Face Recognition" value={nf.format(s.events)} tone="wine" />
         <StatCard icon="people" label="Guests registered" value={nf.format(s.guests)} tone="royal" />
@@ -204,7 +214,7 @@ export default function FaceEvents() {
         )}
         {list.data && <Pagination page={page} limit={limit} total={list.data.meta.total} onPage={(p) => setUrl({ page: String(p) })} />}
       </Card>
-      {url.enable === '1' && <EnableModal onClose={() => setUrl({ enable: '' })} />}
+      {url.enable === '1' && s.canEnable && <EnableModal onClose={() => setUrl({ enable: '' })} />}
     </div>
   )
 }

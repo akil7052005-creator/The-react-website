@@ -24,19 +24,32 @@ export async function faceCaps(prisma: PrismaService, studioId: string) {
   return { disabled: row?.disabled ?? false, maxPerEvent: row?.maxPerEvent ?? FACE_DEFAULT_MAX_PER_EVENT, maxPerMonth: row?.maxPerMonth ?? FACE_DEFAULT_MAX_PER_MONTH }
 }
 
-/** Why this studio can't use Face Recognition, or null. VIP = the ALL_ACCESS plan, checked on the server. */
-export async function faceUnavailable(prisma: PrismaService, studioId: string): Promise<FaceUnavailable | null> {
+/**
+ * Why this studio can't use Face Recognition, or null. VIP = the ALL_ACCESS plan, checked on the
+ * server. `kept`: about an event the studio keeps without VIP (FaceEvent.keptAccess); the admin's
+ * off switch still applies.
+ */
+export async function faceUnavailable(prisma: PrismaService, studioId: string, kept = false): Promise<FaceUnavailable | null> {
   const [caps, sub] = await Promise.all([faceCaps(prisma, studioId), prisma.subscription.findUnique({ where: { studioId }, select: { plan: { select: { code: true } } } })])
   if (caps.disabled) return 'DISABLED_BY_ADMIN'
-  if (sub?.plan.code !== 'ALL_ACCESS') return 'NOT_VIP'
+  if (!kept && sub?.plan.code !== 'ALL_ACCESS') return 'NOT_VIP'
   return null
 }
 
-export async function assertFaceAllowed(prisma: PrismaService, studioId: string) {
+export const faceUnavailableError = (why: FaceUnavailable) => (why === 'NOT_VIP' ? faceVipRequired() : faceDisabled())
+
+/** For anything new (turning Face Recognition on for an event): VIP only. */
+export async function assertFaceAllowed(prisma: PrismaService, studioId: string, kept = false) {
   assertFaceOn()
-  const why = await faceUnavailable(prisma, studioId)
-  if (why === 'NOT_VIP') throw faceVipRequired()
-  if (why) throw faceDisabled()
+  const why = await faceUnavailable(prisma, studioId, kept)
+  if (why) throw faceUnavailableError(why)
+}
+
+/** For one event that is already set up: VIP, or the studio keeps this event. */
+export async function assertFaceEventAllowed(prisma: PrismaService, studioId: string, projectId: string) {
+  assertFaceOn()
+  const kept = await prisma.faceEvent.findFirst({ where: { studioId, projectId, keptAccess: true, purgedAt: null }, select: { id: true } })
+  await assertFaceAllowed(prisma, studioId, Boolean(kept))
 }
 
 const signSecret = () => `face-gallery:${config().JWT_ACCESS_SECRET}`

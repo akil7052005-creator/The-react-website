@@ -3,6 +3,7 @@ import { useFaceEvent, useFaceSummary } from '../../components/face/faceApi'
 import { ErrorState, PageHeader, PageSkeleton } from '../../components/ui'
 import { useUrlState } from '../../hooks/useUrlState'
 import { formatIstDate } from '../../lib/admin'
+import { isApiError } from '../../lib/api'
 import { FaceUpgrade } from './FaceEvents'
 import { GuestsTab, ReviewTab } from './GuestTabs'
 import { PeopleTab } from './PeopleTab'
@@ -23,6 +24,8 @@ export default function FaceEventPage() {
 
   if (summary.data && !summary.data.available) return <FaceUpgrade disabled={summary.data.unavailableReason === 'DISABLED_BY_ADMIN'} />
   if (q.isPending) return <PageSkeleton />
+  // A studio that keeps some events opened one it doesn't keep: the upgrade prompt, not an error.
+  if (q.isError && summary.data && !summary.data.canEnable && isApiError(q.error) && q.error.status === 403) return <FaceUpgrade />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const e = q.data
   // Opens on People once photos have been read; a new event starts at the QR.

@@ -42,7 +42,7 @@ import { UsageService } from '../core/usage.service'
 import { originalKey, sentOriginal, StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { readAll } from '../selections/previews.service'
-import { assertFaceAllowed } from './face-access'
+import { assertFaceEventAllowed } from './face-access'
 import { FaceService } from './face.service'
 
 // Face Recognition's People page. The studio's browser finds the faces in each
@@ -88,9 +88,9 @@ export class FacePeopleService {
     private readonly usage: UsageService,
   ) {}
 
-  /** The studio's own event; 404 when Face Recognition is off (checked in assertFaceAllowed). */
+  /** The studio's own event; 404 when Face Recognition is off (checked in assertFaceEventAllowed). */
   private async event(studioId: string, projectId: string) {
-    await assertFaceAllowed(this.prisma, studioId)
+    await assertFaceEventAllowed(this.prisma, studioId, projectId)
     const e = await this.prisma.faceEvent.findFirst({ where: { projectId, studioId, purgedAt: null, project: { deletedAt: null } }, include: { project: { include: { event: true } } } })
     if (!e) throw notFound('Face Recognition event')
     return e

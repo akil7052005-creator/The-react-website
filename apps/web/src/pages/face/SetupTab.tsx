@@ -206,7 +206,7 @@ export function SetupTab({ event }: { event: FaceEventDto }) {
             onClick={async () => {
               const ok = await confirm({
                 title: 'Delete Face Recognition for this event?',
-                message: 'All guests, their selfies, face data and gallery links are deleted for good. The wedding photos stay.',
+                message: `All guests, their selfies, face data and gallery links are deleted for good. The wedding photos stay.${event.canSetUpAgain ? '' : ' Setting it up again needs the VIP plan.'}`,
                 confirmLabel: 'Delete setup',
                 tone: 'danger',
                 icon: 'trash',
