@@ -83,11 +83,11 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
       const timings = { waitMs: performance.now() - t0, lookMs: 0, checkMs: 0, passes: 0 }
       state.engine = 'accurate'
       try {
-        const { run } = await ready
+        const { run, pool } = await ready
         if (!stopped) {
           const lookStart = performance.now()
           await addEarlier(run)
-          await lookAgain(projectId, run, (done, total) => onChange({ ...state, checking: { done, total } }), () => stopped)
+          await lookAgain(projectId, run, (done, total) => onChange({ ...state, checking: { done, total } }), () => stopped, pool)
           timings.lookMs = performance.now() - lookStart
           timings.passes = run.looks
         }

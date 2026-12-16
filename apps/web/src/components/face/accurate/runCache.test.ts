@@ -10,6 +10,7 @@ vi.mock('./faceCache', async (original) => {
   return { ...m, faceCache: m.createFaceCache(m.memoryStore(), 'test') }
 })
 
+import { facePairs } from './pairs'
 import type { Pool } from './pool'
 import { createAccurateRun, keptReading, matchKept, readAndSend, readGuests } from './run'
 
@@ -26,6 +27,7 @@ function countingPool(pictures: Record<string, number[]>) {
       calls.embed++
       return input
     },
+    pairs: async (all, size, from, to, min) => facePairs(all, size, from, to, min),
     stop: () => undefined,
   }
   return { pool, calls }

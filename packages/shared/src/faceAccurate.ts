@@ -96,6 +96,8 @@ export interface AuraFace {
   numbers: ArrayLike<number>
   /** Tiny or blurry: never sure. */
   low?: boolean
+  /** Small: its numbers are too rough to teach from, or to name a group of faces by. */
+  small?: boolean
 }
 export interface AuraGuest {
   id: string
@@ -148,13 +150,15 @@ function found(face: ArrayLike<number>, g: AuraGuest) {
   return all ? Math.max(one, faceSimilarity(face, all)) : one
 }
 
+/** How alike a face is to a guest's registration photo(s), less the tax for having several. */
+export const ownSimilarity = (f: AuraFace, g: AuraGuest) => best(f.numbers, g.selfies) - faceSelfieTax(g.selfies.length)
+
 /**
  * Which guest each face of ONE photo is. The most alike pairs are taken first, a face goes to one guest only, and a
  * guest is in a photo once. Faces that are nobody registered are not returned.
  */
 export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAllocation[] {
-  const own = (f: AuraFace, g: AuraGuest) => best(f.numbers, g.selfies) - faceSelfieTax(g.selfies.length)
-  const sims = faces.map((f) => guests.map((g) => Math.max(own(f, g), found(f.numbers, g))))
+  const sims = faces.map((f) => guests.map((g) => Math.max(ownSimilarity(f, g), found(f.numbers, g))))
   const pairs: { face: number; guest: number; s: number }[] = []
   sims.forEach((row, face) => row.forEach((s, guest) => s >= FACE_AURA_CHECK && pairs.push({ face, guest, s })))
   const faceDone = new Set<number>()
@@ -166,7 +170,7 @@ export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAlloca
     guestDone.add(p.guest)
     const other = Math.max(-Infinity, ...sims[p.face].filter((_, g) => g !== p.guest))
     const doubtful = p.s < FACE_AURA_SURE || Boolean(faces[p.face].low) || p.s - other < FACE_AURA_TIE
-    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: own(faces[p.face], guests[p.guest]), sim: p.s })
+    out.push({ face: p.face, guest: guests[p.guest].id, doubtful, own: ownSimilarity(faces[p.face], guests[p.guest]), sim: p.s })
   }
   return out
 }

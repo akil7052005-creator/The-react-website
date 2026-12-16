@@ -99,7 +99,7 @@ export async function scanAccurate(o: AccurateScan) {
     }
     if (!o.stopped()) {
       const text = again ? 'Looking again for missed photos' : 'Checking the photos once more with the guests found'
-      await lookAgain(projectId, run, (i, n) => o.progress(`${text}: ${nf.format(i + 1)} of ${nf.format(n)}`, i, n), o.stopped)
+      await lookAgain(projectId, run, (i, n) => o.progress(`${text}: ${nf.format(i + 1)} of ${nf.format(n)}`, i, n), o.stopped, pool)
     }
 
     if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)

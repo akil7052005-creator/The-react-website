@@ -5,6 +5,7 @@ vi.mock('../../../lib/api', () => ({ api: { get, post } }))
 vi.mock('../engine', () => ({ fetchPicture: async (url: string) => url, OTHER_FACE_MAX: 0.4 }))
 vi.mock('../reading', () => ({ RETRY_WAITS_MS: [0, 0], peopleBase: (id: string) => `/people/${id}`, sleep: async () => undefined, worthRetrying: () => true }))
 
+import { facePairs } from './pairs'
 import type { Pool } from './pool'
 import { createAccurateRun, inParallel, lookAgain, readAndSend, readGuests } from './run'
 
@@ -32,6 +33,7 @@ function fakePool(pictures: Record<string, Seen>, mirror: Record<number, number>
       mirrored.push(degrees)
       return degrees in mirror ? at(mirror[degrees]) : input
     },
+    pairs: async (all, size, from, to, min) => facePairs(all, size, from, to, min),
     stop: () => undefined,
   }
 }
@@ -204,6 +206,37 @@ describe('the second look', () => {
     for (const p of ['one', 'two']) await readAndSend('proj', pool, run, p, p as unknown as Blob)
     post.mockClear()
     await lookAgain('proj', run, undefined, () => true)
+    expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('grouping the event’s faces', () => {
+  // Priya's registration photo is at 0 degrees. Three photos show her about 61 degrees away (0.49: only "please check",
+  // so nothing teaches the second look), one at 100 degrees (nobody on its own), and one holds a stranger at 200.
+  const pictures = { a: { faces: [{ degrees: 60.5 }] }, b: { faces: [{ degrees: 61 }] }, c: { faces: [{ degrees: 61.5 }] }, turned: { faces: [{ degrees: 100 }] }, other: { faces: [{ degrees: 200 }] } }
+  const priya = () => [{ id: 'priya', selfies: [at(0)], more: [] }]
+  const read = async (pool: Pool) => {
+    const run = createAccurateRun(priya())
+    for (const p of Object.keys(pictures)) await readAndSend('proj', pool, run, p, p as unknown as Blob)
+    return run
+  }
+
+  it('makes the group’s faces hers, the turned one too, and tells the server', async () => {
+    const pool = fakePool(pictures)
+    const run = await read(pool)
+    expect(send('a')[0].matches).toEqual([expect.objectContaining({ guestId: 'priya', doubtful: true })])
+    expect(send('turned')[0].matches).toEqual([])
+    post.mockClear()
+    await lookAgain('proj', run, undefined, undefined, pool)
+    for (const p of ['a', 'b', 'c', 'turned']) expect(send(p).at(-1)!.matches).toEqual([expect.objectContaining({ guestId: 'priya', doubtful: false })])
+    expect(send('other')).toEqual([])
+  })
+
+  it('keeps what the second look found when the grouping can’t be worked out', async () => {
+    const pool = fakePool(pictures)
+    const run = await read(pool)
+    post.mockClear()
+    await lookAgain('proj', run, undefined, undefined, { ...pool, pairs: async () => Promise.reject(new Error('the engine stopped')) })
     expect(post).not.toHaveBeenCalled()
   })
 })

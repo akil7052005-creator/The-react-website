@@ -12,6 +12,8 @@ export interface Pool {
   detect(picture: Blob, options: DetectOptions): Promise<Detected>
   /** One cut-out face's 512 numbers (length 1); `mirror`: of the face as seen in a mirror. `input` stays usable. */
   embed(input: Float32Array, mirror?: boolean): Promise<Float32Array>
+  /** Which faces of rows `from` to `to` of `all` are at least `min` alike to a later one (see facePairs). */
+  pairs(all: Float32Array, size: number, from: number, to: number, min: number): Promise<number[]>
   stop(): void
 }
 
@@ -72,6 +74,7 @@ async function open(): Promise<Pool> {
     size: workers.length,
     detect: (picture, options) => turn(async (w) => (await ask(w, { op: 'detect', picture, options })).detected!),
     embed: (input, mirror) => turn(async (w) => (await ask(w, { op: 'embed', input, mirror })).numbers!),
+    pairs: (all, size, from, to, min) => turn(async (w) => (await ask(w, { op: 'pairs', all, size, from, to, min })).pairs!),
     stop: () => workers.forEach((w) => w.terminate()),
   }
 }

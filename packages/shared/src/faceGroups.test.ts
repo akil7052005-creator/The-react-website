@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { faceSimilarity } from './faceAccurate'
+import { allocateGroups, FACE_AURA_GROUP, groupFaces } from './faceGroups'
+
+/** A unit-length vector pointing `degrees` away from the first axis: two are alike by the cosine of the angle between. */
+const turn = (degrees: number) => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
+const flat = (degrees: number[]) => Float32Array.from(degrees.flatMap(turn))
+/** The alike pairs [i, j, likeness, ...], as the engine works them out. */
+const pairsOf = (degrees: number[]) =>
+  degrees.flatMap((a, i) => degrees.slice(i + 1).flatMap((b, k) => (faceSimilarity(turn(a), turn(b)) >= FACE_AURA_GROUP ? [i, i + 1 + k, faceSimilarity(turn(a), turn(b))] : [])))
+const group = (degrees: number[], photo = degrees.map((_, i) => i)) => {
+  const all = flat(degrees)
+  return groupFaces(all, 2, photo, pairsOf(degrees)).map((g) => [...g].sort((a, b) => a - b))
+}
+
+describe('grouping the faces that are one person', () => {
+  it('groups the alike ones and leaves the rest', () => {
+    expect(group([0, 20, 40, 180])).toEqual([[0, 1, 2]])
+  })
+
+  it('does not let a chain of near neighbours join faces that are unlike on average', () => {
+    // Each face is near the next, but the ends are far apart.
+    const groups = group([0, 55, 110, 165])
+    expect(groups.every((g) => !(g.includes(0) && g.includes(3)))).toBe(true)
+    expect(groups.every((g) => g.length === 2)).toBe(true)
+  })
+
+  it('never puts two faces of one photo in a group: they are two people', () => {
+    expect(group([0, 5], [7, 7])).toEqual([])
+    // The third face joins the one it is nearest to, and the group does not then take the other face of that photo.
+    expect(group([0, 8, 2], [1, 1, 2])).toEqual([[0, 2]])
+  })
+})
+
+describe('naming a group', () => {
+  const priya = { id: 'priya', selfies: [turn(0)] }
+  const faces = (degrees: number[]) => degrees.map((d) => ({ numbers: turn(d) }))
+
+  it('gives the whole group to the guest its best faces are like, with what they are called', () => {
+    // The three best average 0.485: sure, and so is the turned face that goes with them.
+    const out = allocateGroups(faces([60.5, 61, 61.5, 100]), [[0, 1, 2, 3]], [priya])
+    expect(out.map((a) => [a.face, a.guest, a.doubtful])).toEqual([[0, 'priya', false], [1, 'priya', false], [2, 'priya', false], [3, 'priya', false]])
+    // The likeness sent is at least what "sure" needs: the server judges by it.
+    expect(out[3].sim).toBeGreaterThanOrEqual(0.5)
+    expect(out[3].own).toBeCloseTo(Math.cos((100 * Math.PI) / 180), 5)
+  })
+
+  it('is "please check" for a group that only nearly looks like the guest, and nothing below that', () => {
+    expect(allocateGroups(faces([63, 63, 63]), [[0, 1, 2]], [priya]).map((a) => a.doubtful)).toEqual([true, true, true])
+    expect(allocateGroups(faces([70, 70]), [[0, 1]], [priya])).toEqual([])
+  })
+
+  it('leaves a group two guests are nearly as alike to', () => {
+    expect(allocateGroups(faces([15, 15]), [[0, 1]], [priya, { id: 'twin', selfies: [turn(30)] }])).toEqual([])
+  })
+
+  it('never calls a tiny face sure, and does not name a group by small faces', () => {
+    const [a, b] = allocateGroups([{ numbers: turn(10) }, { numbers: turn(20), low: true, small: true }], [[0, 1]], [priya])
+    expect([a.doubtful, b.doubtful]).toEqual([false, true])
+    expect(allocateGroups([{ numbers: turn(10), small: true }, { numbers: turn(80) }], [[0, 1]], [priya])).toEqual([])
+  })
+})

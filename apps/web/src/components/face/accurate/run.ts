@@ -3,11 +3,12 @@
 // never leave this tab. Faces nobody was found for are kept in memory (until the run ends) for a second look: what
 // the guests' sure photos teach about how they look at this event finds the photos missed at first.
 
-import { allocateAura, FACE_AURA_AGAIN_MAX, FACE_AURA_AGAIN_MIN, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceSimilarity, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
+import { allocateAura, allocateGroups, FACE_AURA_AGAIN_MAX, FACE_AURA_AGAIN_MIN, FACE_AURA_GROUP, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceSimilarity, groupFaces, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
 import { faceCache, type CachedPhoto } from './faceCache'
+import { facePairs } from './pairs'
 import { MIDDLE_EDGE, PHOTO_OPTIONS, SAFE_EDGE, SELFIE_OPTIONS, type Detected, type DetectedFace } from './protocol'
 import type { Pool } from './pool'
 
@@ -294,38 +295,87 @@ function learnExamples(run: AccurateRun) {
   return changed
 }
 
+/** Tells the server about the photos that now come out differently from what it was last told. */
+async function sendChanged(projectId: string, run: AccurateRun, onProgress?: (done: number, total: number) => void, stopped?: () => boolean) {
+  const todo = [...run.held].filter(([, h]) => signature(h.alloc) !== h.sent)
+  let done = 0
+  await inParallel(
+    todo,
+    SENDS_AT_ONCE,
+    async ([photoId, h]) => {
+      onProgress?.(done++, todo.length)
+      await send(projectId, run, photoId, h.aspect, h.faces, h.alloc).then(
+        () => {
+          h.sent = signature(h.alloc)
+          run.missed.delete(photoId)
+        },
+        () => run.missed.add(photoId),
+      )
+    },
+    stopped,
+  )
+  return todo.length
+}
+
+/** Every pair of the faces that is alike, worked out in the engine's workers when there are any (rows cut so each part is as much work). */
+async function alikePairs(pool: Pool | undefined, all: Float32Array, size: number) {
+  const count = all.length / size
+  if (!pool) return facePairs(all, size, 0, count, FACE_AURA_GROUP)
+  const parts = pool.size * 2
+  const cut = (k: number) => (k >= parts ? count : Math.round(count * (1 - Math.sqrt(1 - k / parts))))
+  const found = await Promise.all(Array.from({ length: parts }, (_, k) => pool.pairs(all, size, cut(k), cut(k + 1), FACE_AURA_GROUP)))
+  return found.flat()
+}
+
+/**
+ * The last step: the faces held are grouped by which are one person, each group is named by its faces most like a
+ * guest's registration photo, and its other faces go with them (see faceGroups.ts). It only adds and makes sure: what
+ * a face was already found to be is never taken away, and a guest stays once in a photo.
+ */
+async function groupLook(projectId: string, run: AccurateRun, pool: Pool | undefined, onProgress?: (done: number, total: number) => void, stopped?: () => boolean) {
+  const faces: HeldFace[] = []
+  const where: { held: Held; face: number }[] = []
+  const photo: number[] = []
+  let n = 0
+  for (const held of run.held.values()) {
+    held.faces.forEach((f, face) => {
+      faces.push(f)
+      where.push({ held, face })
+      photo.push(n)
+    })
+    n++
+  }
+  if (faces.length < 2 || stopped?.()) return
+  const size = faces[0].numbers.length
+  const all = new Float32Array(faces.length * size)
+  faces.forEach((f, i) => all.set(f.numbers, i * size))
+  const groups = groupFaces(all, size, photo, await alikePairs(pool, all, size))
+  for (const found of allocateGroups(faces, groups, run.guests).sort((a, b) => b.sim - a.sim)) {
+    const { held, face } = where[found.face]
+    const mine = held.alloc.find((a) => a.face === face)
+    if (mine) {
+      if (mine.guest === found.guest && mine.doubtful && !found.doubtful) Object.assign(mine, { doubtful: false, sim: Math.max(mine.sim, found.sim) })
+    } else if (!held.alloc.some((a) => a.guest === found.guest)) {
+      held.alloc.push({ ...found, face })
+    }
+  }
+  await sendChanged(projectId, run, onProgress, stopped)
+}
+
 /**
  * The second look, all in the browser: with what the guests' sure photos teach, every photo held is compared again, and
  * the server is told only about the photos that came out differently. Repeated while it keeps learning.
  * A photo the server could not be told about is listed in `run.missed` and tried again in the next round.
  */
-export async function lookAgain(projectId: string, run: AccurateRun, onProgress?: (done: number, total: number) => void, stopped?: () => boolean) {
+export async function lookAgain(projectId: string, run: AccurateRun, onProgress?: (done: number, total: number) => void, stopped?: () => boolean, pool?: Pool) {
   await readConfirmed(projectId, run)
   for (let look = 0; look < MAX_LOOKS && !stopped?.(); look++) {
     if (!learnExamples(run) && !run.missed.size) break
     run.looks++
-    const todo: [string, Held, AuraAllocation[]][] = []
-    for (const [photoId, h] of run.held) {
-      const alloc = allocateAura(h.faces, run.guests)
-      h.alloc = alloc
-      if (signature(alloc) !== h.sent) todo.push([photoId, h, alloc])
-    }
-    let done = 0
-    await inParallel(
-      todo,
-      SENDS_AT_ONCE,
-      async ([photoId, h, alloc]) => {
-        onProgress?.(done++, todo.length)
-        await send(projectId, run, photoId, h.aspect, h.faces, alloc).then(
-          () => {
-            h.sent = signature(alloc)
-            run.missed.delete(photoId)
-          },
-          () => run.missed.add(photoId),
-        )
-      },
-      stopped,
-    )
-    if (!todo.length && !run.missed.size) break
+    for (const h of run.held.values()) h.alloc = allocateAura(h.faces, run.guests)
+    const changed = await sendChanged(projectId, run, onProgress, stopped)
+    if (!changed && !run.missed.size) break
   }
+  // Grouping only adds to what was found; a failure in it (a worker gone) leaves the rest as it is.
+  await groupLook(projectId, run, pool, onProgress, stopped).catch(() => undefined)
 }

@@ -41,6 +41,11 @@ export interface Detected {
   faces: DetectedFace[]
 }
 
-export type AccurateMessage = { op: 'load' } | { op: 'detect'; picture: Blob; options: DetectOptions } | { op: 'embed'; input: Float32Array; mirror?: boolean }
+export type AccurateMessage =
+  | { op: 'load' }
+  | { op: 'detect'; picture: Blob; options: DetectOptions }
+  | { op: 'embed'; input: Float32Array; mirror?: boolean }
+  /** Which faces of rows `from` to `to` are alike: see facePairs. */
+  | { op: 'pairs'; all: Float32Array; size: number; from: number; to: number; min: number }
 export type AccurateRequest = { id: number } & AccurateMessage
-export type AccurateResponse = { id: number } & ({ ok: true; detected?: Detected; numbers?: Float32Array } | { ok: false; error: string })
+export type AccurateResponse = { id: number } & ({ ok: true; detected?: Detected; numbers?: Float32Array; pairs?: number[] } | { ok: false; error: string })

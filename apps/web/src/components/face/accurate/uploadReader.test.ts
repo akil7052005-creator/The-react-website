@@ -1,3 +1,4 @@
+import { facePairs } from './pairs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { get, post, loadAccurate, closeAccurate } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), loadAccurate: vi.fn(), closeAccurate: vi.fn() }))
@@ -20,6 +21,7 @@ const pool: Pool = {
     return { aspect: 1.5, faces: [{ box: [0.2, 0.2, 0.4, 0.5], px: 120, score: 0.9, input: at(degrees) }] }
   },
   embed: async (input) => input,
+  pairs: async (all, size, from, to, min) => facePairs(all, size, from, to, min),
   stop: () => undefined,
 }
 const guest = { guestId: 'sara', url: 'me', url2: null }

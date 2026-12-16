@@ -10,6 +10,7 @@ vi.mock('./faceCache', async (original) => {
   return { ...m, faceCache: m.createFaceCache(m.memoryStore(), 'test') }
 })
 
+import { facePairs } from './pairs'
 import type { Pool } from './pool'
 import { createAccurateRun, includeRead, keptReading, lookAgain, readAndSend } from './run'
 
@@ -20,6 +21,7 @@ function poolOf(pictures: Record<string, number[]>) {
     size: 2,
     detect: async (picture) => ({ aspect: 1.5, faces: pictures[picture as unknown as string].map((d, i) => ({ box: [0.1 + i * 0.3, 0.2, 0.2, 0.3] as [number, number, number, number], px: 120, score: 0.9, input: at(d) })) }),
     embed: async (input) => input,
+    pairs: async (all, size, from, to, min) => facePairs(all, size, from, to, min),
     stop: () => undefined,
   }
   return pool
@@ -108,6 +110,7 @@ describe('a small face', () => {
       return { aspect: 1.5, faces: [{ box: [0.1, 0.2, 0.2, 0.3], px, score: 0.9, input: at(degrees) }] }
     },
     embed: async (input) => input,
+    pairs: async (all, size, from, to, min) => facePairs(all, size, from, to, min),
     stop: () => undefined,
   })
 
