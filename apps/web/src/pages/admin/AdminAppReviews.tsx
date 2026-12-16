@@ -1,17 +1,79 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { AppReviewDto } from '@weddyzone/shared'
+import type { AdminCoupleReviewDto, AppReviewDto } from '@weddyzone/shared'
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Modal, useConfirm } from '../../components/Modal'
-import { reviewKeys, useAdminAppReviews, useReviewsEnabled } from '../../components/reviews/reviewsApi'
+import { reviewKeys, useAdminAppReviews, useAdminCoupleReviews, useReviewsEnabled } from '../../components/reviews/reviewsApi'
 import { Stars } from '../../components/reviews/Stars'
 import { Card, EmptyState, ErrorState, PageHeader, StatCard, TableSkeleton, Toggle } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
 
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 
-/** /admin/app-reviews: what studios say about Wedmanage. Show on Home only for reviews the studio allowed. */
+/** Couples' reviews of studios that the studio shows on its own website: each can also go on the home page. */
+function CoupleReviews() {
+  const q = useAdminCoupleReviews()
+  const qc = useQueryClient()
+  const home = useMutation({
+    mutationFn: (r: { id: string; on: boolean }) => api.patch<AdminCoupleReviewDto>(`/admin/app-reviews/couples/${r.id}/home`, { on: r.on }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: reviewKeys.adminCouples })
+      toast.success(r.showOnHome ? 'Shown on the home page' : 'Removed from the home page')
+    },
+    onError: (e) => toast.error(isApiError(e) ? e.message : 'Could not change it'),
+  })
+  const rows = q.data ?? []
+
+  return (
+    <Card title="Couple reviews" subtitle="What couples said about their studio. Listed once the studio shows it on its own website. Ask before you put someone’s name on the home page." flush>
+      {q.isPending ? (
+        <TableSkeleton rows={3} cols={7} />
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : rows.length === 0 ? (
+        <EmptyState icon="hearts" title="No couple reviews to show yet" text="A review appears here after the studio turns on “Show on My Website” for it." />
+      ) : (
+        <div className="pl-scroll">
+          <table className="pl-table rv-table" data-testid="couple-reviews-table">
+            <thead>
+              <tr>
+                <th className="pl-c-sno">S.No</th>
+                <th>Couple</th>
+                <th>Studio</th>
+                <th>Rating</th>
+                <th>Review</th>
+                <th>Date</th>
+                <th>Show on Home</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.id}>
+                  <td className="pl-c-sno">{i + 1}</td>
+                  <td>
+                    <strong className="pl-name">{r.customerName}</strong>
+                  </td>
+                  <td>{r.studioName}</td>
+                  <td>
+                    <Stars value={r.rating} size="sm" />
+                  </td>
+                  <td className="rv-text-cell">{r.text ? <span title={r.text}>{r.text}</span> : <span className="muted">—</span>}</td>
+                  <td>{date(r.createdAt)}</td>
+                  <td>
+                    <Toggle checked={r.showOnHome} disabled={home.isPending} onChange={() => home.mutate({ id: r.id, on: !r.showOnHome })} label={<span className="sr-only">Show {r.customerName}’s review on the home page</span>} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+/** /admin/app-reviews: what studios say about Wedmanage (Show on Home only for reviews the studio allowed), and couples' reviews of studios. */
 export default function AdminAppReviews() {
   const on = useReviewsEnabled()
   const q = useAdminAppReviews()
@@ -106,6 +168,7 @@ export default function AdminAppReviews() {
           </div>
         )}
       </Card>
+      <CoupleReviews />
       {viewing && (
         <Modal open onClose={() => setViewing(null)} title={viewing.studioName} subtitle={date(viewing.createdAt)} icon="star" size="sm">
           <div className="rv-view">

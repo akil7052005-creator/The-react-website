@@ -276,17 +276,12 @@
 
 /* ---------------------------------------------------------------- home page and My Website */
 
-.rv-home-title {
-  margin: 0 0 6px;
-  text-align: center;
-  font-family: var(--font-display);
-}
 .rv-home-avg {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  margin: 0 0 24px;
+  margin: -8px 0 24px;
 }
 .rv-home-grid,
 .rv-site-grid {
@@ -312,6 +307,28 @@
   align-items: center;
   gap: 10px;
   font-weight: 600;
+}
+.rv-home-who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-home-who small {
+  color: #6b6b6b;
+  font-weight: 400;
+}
+.rv-home-tag {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #2f3f8f;
+  font-size: 0.75rem;
+}
+.rv-home-tag.couple {
+  background: #ffe9ef;
+  color: #9c0f36;
 }
 .rv-home-card figcaption img {
   width: 36px;

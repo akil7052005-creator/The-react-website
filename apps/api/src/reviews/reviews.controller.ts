@@ -141,6 +141,19 @@ export class AdminAppReviewsController {
     return this.reviews.adminList()
   }
 
+  @Get('couples')
+  couples() {
+    return this.reviews.adminCouples()
+  }
+
+  @Patch('couples/:id/home')
+  @ApiZodBody(reviewToggleSchema)
+  async coupleHome(@CurrentUser() user: AuthUser, @Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body(zod(reviewToggleSchema)) body: z.output<typeof reviewToggleSchema>) {
+    const r = await this.reviews.adminCoupleShowOnHome(id, body.on)
+    await this.audit.record(user.userId, req, { action: 'customer_review.home', target: { type: 'customer_review', id }, summary: `${body.on ? 'Showed' : 'Removed'} a couple's review of ${r.studioName} ${body.on ? 'on' : 'from'} the home page` })
+    return r
+  }
+
   @Patch(':id/home')
   @ApiZodBody(reviewToggleSchema)
   async home(@CurrentUser() user: AuthUser, @Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body(zod(reviewToggleSchema)) body: z.output<typeof reviewToggleSchema>) {

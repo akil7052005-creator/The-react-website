@@ -109,31 +109,47 @@ export const GoogleReviewLinkCard = () => (
   </ReviewsBoundary>
 )
 
-/** Wedmanage home page: "What studios say". Approved reviews only; hidden when there are none (or Reviews is off). */
+/**
+ * Wedmanage home page, under "How it works": studios' reviews of Wedmanage and couples' reviews of their studios, each
+ * marked which it is. Approved reviews only; hidden when there are none (or Reviews is off), and the heading names only
+ * who is there.
+ */
 function HomeReviewsInner() {
   const q = usePublicAppReviews()
   const d = q.data
   if (!d || !d.reviews.length) return null
+  const studios = d.reviews.some((r) => r.audience !== 'couple')
+  const couples = d.reviews.some((r) => r.audience === 'couple')
   return (
     <section className="pub-section rv-home" aria-labelledby="rv-home-title">
       <div className="pub-wrap">
-        <h2 id="rv-home-title" className="rv-home-title">
-          What studios say
+        {/* The public page's section heading, written out: this file is also used inside the app, which doesn't load the public site. */}
+        <h2 id="rv-home-title" className="pub-h2">
+          What {studios && couples ? 'studios and couples' : studios ? 'studios' : 'couples'} say
         </h2>
-        <p className="rv-home-avg">
-          <Stars value={d.average ?? 0} size="lg" /> <strong>{d.average?.toFixed(1)}</strong> from {d.total} review{d.total === 1 ? '' : 's'}
-        </p>
+        {d.average !== null && (
+          <p className="rv-home-avg">
+            <Stars value={d.average} size="lg" /> <strong>{d.average.toFixed(1)}</strong> from {d.total} studio review{d.total === 1 ? '' : 's'}
+          </p>
+        )}
         <div className="rv-home-grid">
-          {d.reviews.map((r, i) => (
-            <figure key={i} className="pub-card rv-home-card">
-              <Stars value={r.rating} />
-              {r.text && <blockquote>{r.text}</blockquote>}
-              <figcaption>
-                {r.studioLogoUrl ? <img src={fileUrl(r.studioLogoUrl)} alt="" loading="lazy" /> : <i className="bi bi-camera" aria-hidden="true" />}
-                <span>{r.studioName}</span>
-              </figcaption>
-            </figure>
-          ))}
+          {d.reviews.map((r, i) => {
+            const couple = r.audience === 'couple'
+            return (
+              <figure key={i} className="pub-card rv-home-card">
+                <Stars value={r.rating} />
+                {r.text && <blockquote>{r.text}</blockquote>}
+                <figcaption>
+                  {r.studioLogoUrl ? <img src={fileUrl(r.studioLogoUrl)} alt="" loading="lazy" /> : <i className={`bi bi-${couple ? 'hearts' : 'camera'}`} aria-hidden="true" />}
+                  <span className="rv-home-who">
+                    <span>{couple ? r.customerName : r.studioName}</span>
+                    {couple && <small>about {r.studioName}</small>}
+                  </span>
+                  <span className={`rv-home-tag${couple ? ' couple' : ''}`}>{couple ? 'Couple' : 'Studio'}</span>
+                </figcaption>
+              </figure>
+            )
+          })}
         </div>
       </div>
     </section>

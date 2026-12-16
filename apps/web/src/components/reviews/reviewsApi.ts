@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { AppReviewListDto, CustomerReviewListDto, PublicAppReviewsDto, PublicSiteReviewDto, ReviewSummaryDto } from '@weddyzone/shared'
+import type { AdminCoupleReviewDto, AppReviewListDto, CustomerReviewListDto, PublicAppReviewsDto, PublicSiteReviewDto, ReviewSummaryDto } from '@weddyzone/shared'
 import { useMeQuery } from '../../auth/AuthProvider'
 import { api } from '../../lib/api'
 
@@ -15,6 +15,7 @@ export const reviewKeys = {
   projects: ['reviews', 'projects'] as const,
   settings: ['reviews', 'settings'] as const,
   admin: ['admin', 'app-reviews'] as const,
+  adminCouples: ['admin', 'app-reviews', 'couples'] as const,
 }
 
 export function useReviewList(q: { page: number; limit: number; rating?: string; from?: string; to?: string }) {
@@ -32,6 +33,10 @@ export function useProjectRatings(enabled: boolean) {
 
 export function useAdminAppReviews() {
   return useQuery({ queryKey: reviewKeys.admin, queryFn: () => api.get<AppReviewListDto>('/admin/app-reviews') })
+}
+
+export function useAdminCoupleReviews() {
+  return useQuery({ queryKey: reviewKeys.adminCouples, queryFn: () => api.get<AdminCoupleReviewDto[]>('/admin/app-reviews/couples') })
 }
 
 /** Public pages: null when Reviews is off (404) or anything goes wrong, so the section simply isn't shown. */

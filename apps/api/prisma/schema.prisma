@@ -1753,6 +1753,8 @@ model CustomerReview {
   rating        Int
   text          String?
   showOnWebsite Boolean  @default(false) @map("show_on_website")
+  /// Wedmanage's admin also shows it on the home page (only while the studio shows it on its own website).
+  showOnHome    Boolean  @default(false) @map("show_on_home")
   /// Hidden by the studio (soft delete).
   hidden        Boolean  @default(false)
   createdAt     DateTime @default(now()) @map("created_at")

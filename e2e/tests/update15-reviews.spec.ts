@@ -138,4 +138,22 @@ test('admin: App Reviews → Show on Home → the home page section', async ({ p
   const home = visitor.getByRole('region', { name: 'What studios say' })
   await expect(home).toBeVisible()
   await expect(home).toContainText('Selection used to take us days. Now one link.')
+
+  // The couple's review (the studio shows it on My Website) goes on the home page only when the admin says so.
+  await expect(home).not.toContainText(customer)
+  const couple = page.getByTestId('couple-reviews-table').getByRole('row', { name: new RegExp(customer) })
+  await couple.getByRole('checkbox').click({ force: true })
+  await expect(couple.getByRole('checkbox')).toBeChecked()
+
+  await visitor.reload()
+  const both = visitor.getByRole('region', { name: 'What studios and couples say' })
+  await expect(both).toBeVisible()
+  const card = both.locator('figure', { hasText: customer })
+  await expect(card).toContainText('Couple')
+  await expect(card).toContainText('about ')
+  await expect(card).toContainText('<b>Amazing</b> photos')
+  await expect(both.locator('figure', { hasText: 'Selection used to take us days' }).locator('.rv-home-tag')).toHaveText('Studio')
+  // Directly below "How it works".
+  expect(await visitor.locator('section[aria-labelledby="how"] + section').getAttribute('aria-labelledby')).toBe('rv-home-title')
+  if (process.env.SHOT_DIR) await both.screenshot({ path: `${process.env.SHOT_DIR}/reviews-section.png` })
 })

@@ -42,6 +42,7 @@ describe('Reviews switched off', () => {
     const admin = request.agent(app.getHttpServer())
     await admin.post('/api/v1/auth/login').send({ email: created.email, password: created.password }).expect(200)
     await admin.get('/api/v1/admin/app-reviews').expect(404)
+    await admin.get('/api/v1/admin/app-reviews/couples').expect(404)
     expect(await prisma.customerReview.count()).toBe(0)
   })
 })

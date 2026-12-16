@@ -141,11 +141,37 @@ export interface AppReviewListDto {
   summary: { average: number | null; total: number }
 }
 
-/** Home page "What studios say" (approved only). */
+/** Admin → App Reviews: a couple's review of a studio that the studio shows on its own website. */
+export interface AdminCoupleReviewDto {
+  id: string
+  customerName: string
+  studioName: string
+  rating: number
+  text: string | null
+  showOnHome: boolean
+  createdAt: string
+}
+
+/** One card of the home page reviews section. */
+export interface PublicHomeReviewDto {
+  /** 'studio': a studio about Wedmanage. 'couple': a couple about the studio that photographed them. */
+  audience: 'studio' | 'couple'
+  /** The studio that wrote it, or (for a couple) the studio it is about. */
+  studioName: string
+  studioLogoUrl: string | null
+  /** The couple's name; null on a studio's review. */
+  customerName: string | null
+  rating: number
+  text: string | null
+}
+
+/** Home page "What studios and couples say" (approved only). */
 export interface PublicAppReviewsDto {
+  /** Of the studios' reviews only: couples rate their studio, not Wedmanage. */
   average: number | null
+  /** How many studio reviews the average is of. */
   total: number
-  reviews: { studioName: string; studioLogoUrl: string | null; rating: number; text: string | null }[]
+  reviews: PublicHomeReviewDto[]
 }
 
 /** My Website "Reviews" (chosen by the studio only). */

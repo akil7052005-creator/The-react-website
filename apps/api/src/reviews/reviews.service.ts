@@ -4,6 +4,7 @@ import {
   appReviewEligible,
   appReviewPromptDue,
   istDateTime,
+  type AdminCoupleReviewDto,
   type AppReviewDto,
   type AppReviewListDto,
   type AppReviewPromptDto,
@@ -277,22 +278,54 @@ export class ReviewsService {
     return r
   }
 
+  // ---------------------------------------------------------------- admin: couples' reviews on the home page
+
+  /** A couple's review can go on the home page only while its studio shows it on its own website. */
+  private readonly publishedByStudio: Prisma.CustomerReviewWhereInput = { showOnWebsite: true, hidden: false, studio: { removedAt: null } }
+
+  private coupleDto(r: Prisma.CustomerReviewGetPayload<{ include: { studio: { select: { name: true } } } }>): AdminCoupleReviewDto {
+    return { id: r.id, customerName: r.customerName, studioName: r.studio.name, rating: r.rating, text: r.text, showOnHome: r.showOnHome, createdAt: r.createdAt.toISOString() }
+  }
+
+  async adminCouples(): Promise<AdminCoupleReviewDto[]> {
+    this.assertOn()
+    const rows = await this.prisma.customerReview.findMany({ where: this.publishedByStudio, include: { studio: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 200 })
+    return rows.map((r) => this.coupleDto(r))
+  }
+
+  async adminCoupleShowOnHome(id: string, on: boolean) {
+    this.assertOn()
+    const r = await this.prisma.customerReview.findFirst({ where: { id, ...this.publishedByStudio } })
+    if (!r) throw notFound('Review')
+    return this.coupleDto(await this.prisma.customerReview.update({ where: { id }, data: { showOnHome: on }, include: { studio: { select: { name: true } } } }))
+  }
+
   // ---------------------------------------------------------------- public
 
-  /** Home page: approved reviews only (the studio allowed it, the admin chose it, not hidden, studio not removed). */
+  /** Home page: approved reviews only. Studios: the studio allowed it and the admin chose it. Couples: the studio shows it on its website and the admin chose it. */
   async publicAppReviews(): Promise<PublicAppReviewsDto> {
     if (!this.on) return { average: null, total: 0, reviews: [] }
-    const rows = await this.prisma.appReview.findMany({
-      where: { publicOk: true, showOnHome: true, hidden: false, studio: { removedAt: null } },
-      include: { studio: { select: { name: true, logoFileId: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 12,
-    })
+    const [rows, couples] = await Promise.all([
+      this.prisma.appReview.findMany({
+        where: { publicOk: true, showOnHome: true, hidden: false, studio: { removedAt: null } },
+        include: { studio: { select: { name: true, logoFileId: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 12,
+      }),
+      this.prisma.customerReview.findMany({ where: { ...this.publishedByStudio, showOnHome: true }, include: { studio: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 12 }),
+    ])
     const total = rows.length
+    const reviews = [
+      ...rows.map((r) => ({
+        at: r.createdAt,
+        card: { audience: 'studio' as const, studioName: r.studio.name, studioLogoUrl: r.studio.logoFileId ? fileUrls.public(r.studio.logoFileId) : null, customerName: null, rating: r.rating, text: r.text },
+      })),
+      ...couples.map((r) => ({ at: r.createdAt, card: { audience: 'couple' as const, studioName: r.studio.name, studioLogoUrl: null, customerName: r.customerName, rating: r.rating, text: r.text } })),
+    ]
     return {
       average: total ? r1(rows.reduce((n, r) => n + r.rating, 0) / total) : null,
       total,
-      reviews: rows.map((r) => ({ studioName: r.studio.name, studioLogoUrl: r.studio.logoFileId ? fileUrls.public(r.studio.logoFileId) : null, rating: r.rating, text: r.text })),
+      reviews: reviews.sort((a, b) => b.at.getTime() - a.at.getTime()).map((r) => r.card),
     }
   }
 

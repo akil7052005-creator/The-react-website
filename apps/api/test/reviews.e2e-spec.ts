@@ -183,5 +183,31 @@ describe('Reviews', () => {
       expect((await admin.get('/api/v1/admin/app-reviews').expect(200)).body.summary.total).toBe(1)
       expect(await prisma.adminAuditLog.count({ where: { action: { startsWith: 'app_review.' } } })).toBe(2)
     })
+
+    it('admin: a couple’s review can go on the home page only while the studio shows it on its website', async () => {
+      const home = async () => (await pub().get('/api/v1/public/app-reviews').expect(200)).body
+      const mine = await prisma.customerReview.findUniqueOrThrow({ where: { projectId: s.id } })
+      await prisma.customerReview.update({ where: { id: mine.id }, data: { showOnWebsite: false, hidden: false } })
+      await A.agent.get('/api/v1/admin/app-reviews/couples').expect(403)
+      expect((await admin.get('/api/v1/admin/app-reviews/couples').expect(200)).body).toEqual([])
+      await admin.patch(`/api/v1/admin/app-reviews/couples/${mine.id}/home`).send({ on: true }).expect(404)
+
+      await A.agent.patch(`/api/v1/reviews/${mine.id}/website`).send({ on: true }).expect(200)
+      expect((await home()).reviews).toEqual([]) // the studio showing it is not enough
+      expect((await admin.get('/api/v1/admin/app-reviews/couples').expect(200)).body).toEqual([
+        expect.objectContaining({ id: mine.id, customerName: 'Meena Raj', showOnHome: false }),
+      ])
+      await admin.patch(`/api/v1/admin/app-reviews/couples/${mine.id}/home`).send({ on: true }).expect(200)
+      expect(await home()).toEqual({
+        average: null,
+        total: 0,
+        reviews: [expect.objectContaining({ audience: 'couple', customerName: 'Meena Raj', studioName: expect.stringMatching(/^Test Studio/), rating: mine.rating })],
+      })
+
+      // The studio taking it off its website takes it off the home page too.
+      await A.agent.patch(`/api/v1/reviews/${mine.id}/website`).send({ on: false }).expect(200)
+      expect((await home()).reviews).toEqual([])
+      expect(await prisma.adminAuditLog.count({ where: { action: 'customer_review.home' } })).toBe(1)
+    })
   })
 })

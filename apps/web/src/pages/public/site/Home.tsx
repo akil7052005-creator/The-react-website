@@ -87,6 +87,8 @@ export default function Home({ panel }: { panel?: Arrival }) {
         </div>
       </section>
 
+      <HomeReviewsSection />
+
       <section className="pub-section alt" id="about" aria-labelledby="about-title">
         <div className="pub-wrap pub-about">
           <div>
@@ -119,8 +121,6 @@ export default function Home({ panel }: { panel?: Arrival }) {
           </div>
         </div>
       </section>
-
-      <HomeReviewsSection />
 
       <PricingSection />
     </PublicShell>
