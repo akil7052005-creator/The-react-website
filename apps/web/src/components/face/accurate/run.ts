@@ -3,7 +3,7 @@
 // never leave this tab. Faces nobody was found for are kept in memory (until the run ends) for a second look: what
 // the guests' sure photos teach about how they look at this event finds the photos missed at first.
 
-import { allocateAura, allocateGroups, FACE_AURA_AGAIN_MAX, FACE_AURA_AGAIN_MIN, FACE_AURA_GROUP, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceSimilarity, groupFaces, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
+import { allocateAura, allocateGroups, FACE_AURA_AGAIN_MAX, FACE_AURA_AGAIN_MIN, FACE_AURA_GROUP, FACE_AURA_LOW_PX, FACE_AURA_SMALL_PX, faceReference, faceSimilarity, groupFaces, pickExamples, type AuraAllocation, type AuraFace, type FaceAccurate, type FaceAccurateResult, type FacePeopleDto } from '@weddyzone/shared'
 import { api } from '../../../lib/api'
 import { OTHER_FACE_MAX, fetchPicture } from '../engine'
 import { RETRY_WAITS_MS, peopleBase, sleep, worthRetrying } from '../reading'
@@ -86,7 +86,7 @@ async function readFace(pool: Pool, input: Float32Array, again: (first: Float32A
 function nearLimits(guests: RunGuest[]) {
   return (numbers: Float32Array) => {
     let top = -1
-    for (const g of guests) for (const s of g.selfies) top = Math.max(top, faceSimilarity(numbers, s))
+    for (const g of guests) top = Math.max(top, faceSimilarity(numbers, faceReference(g.selfies)))
     return top >= FACE_AURA_AGAIN_MIN && top < FACE_AURA_AGAIN_MAX
   }
 }
@@ -240,7 +240,7 @@ async function readConfirmed(projectId: string, run: AccurateRun) {
       const face = faceAt(faces, t.box)
       const guest = byGuest.get(t.guestId)
       if (!face || !guest) continue
-      const own = Math.max(...guest.selfies.map((s) => faceSimilarity(face.numbers, s)))
+      const own = faceSimilarity(face.numbers, faceReference(guest.selfies))
       run.confirmed.set(t.guestId, [...(run.confirmed.get(t.guestId) ?? []), { own, numbers: face.numbers }])
     }
   })

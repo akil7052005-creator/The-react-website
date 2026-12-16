@@ -28,9 +28,9 @@ async function setup(page: Page, name: string, photos: { name: string; mimeType:
   return { id: project.id as string, code: event.code as string }
 }
 
-async function register(page: Page, code: string, name: string, phone: string, photo: Buffer) {
+async function register(page: Page, code: string, name: string, phone: string, photo: Buffer, second?: Buffer) {
   const r = await page.request.post(`/api/v1/public/face/${code}/register`, {
-    multipart: { name, phone, consent: 'true', deviceId: `device-e2e-${name.toLowerCase()}-aaaaaaaa`, selfie: { name: 'me.jpg', mimeType: 'image/jpeg', buffer: photo } },
+    multipart: { name, phone, consent: 'true', deviceId: `device-e2e-${name.toLowerCase()}-aaaaaaaa`, selfie: { name: 'me.jpg', mimeType: 'image/jpeg', buffer: photo }, ...(second && { selfie2: { name: 'me2.jpg', mimeType: 'image/jpeg', buffer: second } }) },
   })
   expect(r.status()).toBe(201)
 }
@@ -77,7 +77,8 @@ test('studio: the Accurate engine finds guests in the originals while a folder u
   test.skip(!(await on(page)) || !SAMPLES, 'Needs FACE_RECOGNITION_ENABLED and FACE_SAMPLE_DIR')
   const seen = watch(page)
   const p = await setup(page, 'Esha')
-  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')))
+  // David gave two registration photos: they are compared as one (their average).
+  await register(page, p.code, 'David', '98400 44444', readFileSync(join(SAMPLES!, 'selfie.jpg')), readFileSync(join(SAMPLES!, 'david_2.jpg')))
   await register(page, p.code, 'Priya', '98400 55555', readFileSync(join(SAMPLES!, 'priya_1.jpg')))
   const dir = join(test.info().outputPath('shoot'), 'Reception')
   mkdirSync(dir, { recursive: true })

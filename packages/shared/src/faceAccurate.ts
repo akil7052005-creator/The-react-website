@@ -50,9 +50,10 @@ export const FACE_AURA_TIE = 0.05
  */
 export const FACE_AURA_MORE_STEP = 0.01
 export const faceMoreTax = (count: number) => FACE_AURA_MORE_STEP * Math.log(Math.max(1, count))
-/** A guest with several registration photos needs a little more too: each is one more chance for a stranger to look alike. */
-export const FACE_AURA_SELFIE_STEP = 0.03
-export const faceSelfieTax = (count: number) => FACE_AURA_SELFIE_STEP * Math.log(Math.max(1, count))
+/** Two registration photos less alike than this are not taken to be one person: only the first counts. */
+export const FACE_AURA_SELFIES_SAME = 0.35
+/** How much of the plain average's lift is kept when registration photos are averaged (see faceReference). */
+export const FACE_AURA_SELFIES_LIFT = 0.75
 /**
  * A found face teaches the engine what the guest looks like at this event when it is at least this alike to their
  * registration photo: every face that is sure by the registration photo, and those just under, in "please check" (not
@@ -100,6 +101,33 @@ const best = (face: ArrayLike<number>, list: ArrayLike<number>[]) => {
   return top
 }
 
+/** The registration photos that count: those that look like the same person as the first. */
+const counted = (selfies: ArrayLike<number>[]) => selfies.filter((s, i) => i === 0 || faceSimilarity(s, selfies[0]) >= FACE_AURA_SELFIES_SAME)
+
+const references = new WeakMap<ArrayLike<number>[], ArrayLike<number>>()
+
+/**
+ * What a face is compared with for a guest's registration photo(s). With two, their average: it is less like any one
+ * picture's light and pose than either photo, so it finds the guest more often. The plain average (scaled back to
+ * length 1) lifts strangers too, so three quarters of that lift is kept. Measured with two different photos of each of
+ * 100 Indian people (small pictures): surely found 78 in 100 (61 with one photo, 71 with the better of two less a
+ * penalty, which is what was done before), with no more strangers. Two nearly identical photos help a little, where
+ * the old way lost a little. A second photo that does not look like the same person is left out.
+ */
+export function faceReference(selfies: ArrayLike<number>[]): ArrayLike<number> {
+  const kept = references.get(selfies)
+  if (kept) return kept
+  const list = counted(selfies)
+  let reference = list[0]
+  if (list.length > 1) {
+    const mean = Array.from({ length: list[0].length }, (_, i) => list.reduce((sum, r) => sum + r[i], 0) / list.length)
+    const length = Math.hypot(...mean) || 1
+    reference = mean.map((n) => n / length ** FACE_AURA_SELFIES_LIFT)
+  }
+  references.set(selfies, reference)
+  return reference
+}
+
 export interface AuraFace {
   numbers: ArrayLike<number>
   /** Tiny or blurry: never sure. */
@@ -109,7 +137,7 @@ export interface AuraFace {
 }
 export interface AuraGuest {
   id: string
-  /** One per registration photo; each is compared separately. */
+  /** One per registration photo (see faceReference). */
   selfies: ArrayLike<number>[]
   /** Faces of this guest already found at this event (see pickExamples). Count a little less than a registration photo. */
   more?: ArrayLike<number>[]
@@ -121,7 +149,7 @@ export interface AuraAllocation {
   doubtful: boolean
   /** Another guest is nearly as alike: such a face teaches nothing. */
   tie?: boolean
-  /** How alike the face is to the guest's registration photo(s) (less the tax for having several), whatever it was matched with. */
+  /** How alike the face is to the guest's registration photo(s), whatever it was matched with. */
   own: number
   /** How alike it is to the guest (the best of the registration photos and, a little discounted, the found faces). */
   sim: number
@@ -140,11 +168,12 @@ const templates = new WeakMap<AuraGuest, { more: ArrayLike<number>[]; numbers: n
 function template(g: AuraGuest, more: ArrayLike<number>[]) {
   const kept = templates.get(g)
   if (kept?.more === more) return kept.numbers
-  const like = more.filter((r) => best(r, g.selfies) >= FACE_AURA_LEARN)
+  const reference = faceReference(g.selfies)
+  const like = more.filter((r) => faceSimilarity(r, reference) >= FACE_AURA_LEARN)
   let numbers: number[] | null = null
   if (like.length) {
     const sum = Array.from({ length: like[0].length }, () => 0)
-    for (const list of [g.selfies, like]) for (const r of list) for (let i = 0; i < sum.length; i++) sum[i] += r[i]
+    for (const list of [counted(g.selfies), like]) for (const r of list) for (let i = 0; i < sum.length; i++) sum[i] += r[i]
     const length = Math.hypot(...sum) || 1
     numbers = sum.map((n) => n / length)
   }
@@ -160,8 +189,8 @@ function found(face: ArrayLike<number>, g: AuraGuest) {
   return all ? Math.max(one, faceSimilarity(face, all)) : one
 }
 
-/** How alike a face is to a guest's registration photo(s), less the tax for having several. */
-export const ownSimilarity = (f: AuraFace, g: AuraGuest) => best(f.numbers, g.selfies) - faceSelfieTax(g.selfies.length)
+/** How alike a face is to a guest's registration photo(s). */
+export const ownSimilarity = (f: AuraFace, g: AuraGuest) => faceSimilarity(f.numbers, faceReference(g.selfies))
 
 /**
  * Which guest each face of ONE photo is. The most alike pairs are taken first, a face goes to one guest only, and a

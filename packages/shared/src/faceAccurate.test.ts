@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allocateAura, FACE_AURA_CHECK, FACE_AURA_LEARN, FACE_AURA_SURE, faceAccurateSchema, faceMoreTax, faceSelfieTax, pickExamples } from './faceAccurate'
+import { allocateAura, FACE_AURA_CHECK, FACE_AURA_LEARN, FACE_AURA_SURE, faceAccurateSchema, faceMoreTax, faceReference, faceSimilarity, pickExamples } from './faceAccurate'
 
 /** A unit-length vector pointing `degrees` away from the first axis: its similarity to [1, 0] is cos(degrees). */
 const turn = (degrees: number) => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
@@ -42,18 +42,28 @@ describe('the Accurate engine: which guest a face is', () => {
     expect(allocateAura([{ numbers: turn(0), low: true }], [priya])[0].tie).toBeUndefined()
   })
 
-  it('compares with each of a guest’s photos separately', () => {
-    const two = { id: 'priya', selfies: [[1, 0], [0, 1]] }
-    expect(who([{ numbers: turn(88) }], [two])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+  it('compares with the average of a guest’s two photos, which is like the faces between them', () => {
+    const two = { id: 'priya', selfies: [turn(-30), turn(30)] }
+    // Straight ahead: half way between the two photos.
+    expect(who([{ numbers: turn(0) }], [two])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+    // The average beats either photo (0.87 each).
+    expect(allocateAura([{ numbers: turn(0) }], [two])[0].own).toBeGreaterThan(Math.cos((30 * Math.PI) / 180) + 0.04)
+    // It keeps three quarters of the lift a plain average scaled to length 1 would give.
+    const c = Math.cos((60 * Math.PI) / 180)
+    expect(faceSimilarity(turn(0), faceReference(two.selfies))).toBeCloseTo(Math.cos((30 * Math.PI) / 180) / Math.sqrt((1 + c) / 2) ** 0.75, 5)
   })
 
-  it('a guest with several registration photos needs a little more: the best of two lets in more strangers', () => {
-    const one = { id: 'priya', selfies: [[1, 0]] }
-    const two = { id: 'priya', selfies: [[1, 0], [-1, 0]] }
-    const at = (similarity: number) => [similarity, Math.sqrt(1 - similarity ** 2)]
-    expect(who([{ numbers: at(FACE_AURA_SURE + 0.01) }], [one])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
-    expect(who([{ numbers: at(FACE_AURA_SURE + 0.01) }], [two])).toEqual([{ face: 0, guest: 'priya', doubtful: true }])
-    expect(allocateAura([{ numbers: at(0.7) }], [two])[0].own).toBeCloseTo(0.7 - faceSelfieTax(2), 5)
+  it('counts two nearly identical photos much as one', () => {
+    const one = faceSimilarity(turn(40), faceReference([turn(0)]))
+    const two = faceSimilarity(turn(40), faceReference([turn(0), turn(4)]))
+    expect(Math.abs(two - one)).toBeLessThan(0.05)
+    expect(two).toBeGreaterThan(one)
+  })
+
+  it('leaves out a second photo that does not look like the same person', () => {
+    const mixed = { id: 'priya', selfies: [[1, 0], [0, 1]] }
+    expect(faceReference(mixed.selfies)).toEqual([1, 0])
+    expect(who([{ numbers: turn(88) }], [mixed])).toEqual([])
   })
 
   it('a guest is in a photo once: the more alike face gets them', () => {
