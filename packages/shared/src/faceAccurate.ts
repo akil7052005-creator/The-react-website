@@ -29,7 +29,7 @@
 // With SFace joined in, the limits are 0.50 and 0.43, where no more Indian strangers pass than with AuraFace alone at
 // 0.50 and 0.42 (among 1,159 Indian faces: 0.013 % reach 0.50, was 0.011 %; 0.09 % reach 0.43, was 0.10 % at 0.42), and
 // the same person is found more often (public test pairs, matched: clear 83 -> 88 in 100, blurred 74 -> 81, turned
-// 43 -> 51; found at all: 92 -> 94, 85 -> 89, 65 -> 74). On the simulated events, 2 to 9 more of a guest's photos in 100
+// 43 -> 51; found at all: 92 -> 94, 85 -> 89, 65 -> 74). On the simulated events, 1 to 9 more of a guest’s photos in 100
 // are matched (the more the poorer the registration photo), with fewer wrong ones among them.
 
 import { z } from 'zod'
