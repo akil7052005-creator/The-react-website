@@ -74,7 +74,8 @@ test('sign up a new studio', async ({ page }) => {
   await expect(page.getByRole('link', { name: /New Selection/ })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Highlights' })).toBeVisible()
   await expect(page.getByText('No photo selections yet.')).toBeVisible()
-  await expect(page.locator('.brand-pro-tag')).toHaveText('STARTER')
+  // The tag under the logo is the plan's name (long names keep their first word): "Free Subscription" -> FREE.
+  await expect(page.locator('.brand-pro-tag')).toHaveText('FREE')
 
   // The 50 trial credits are not flagged as a low balance.
   await page.goto('/whatsapp-credit')

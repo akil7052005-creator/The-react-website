@@ -75,17 +75,27 @@ test('an admin publishes an FAQ that studios see in their Help Center', async ({
 
 test('an admin edits a plan and studios see it on the pricing page', async ({ page, browser }) => {
   const tagline = `For new photographers ${uniqueTag()}`
+  const extraLine = `Free setup help ${uniqueTag()}`
   await login(page, ADMIN.email, ADMIN.password)
   await page.goto('/admin/plans')
-  await page.getByRole('button', { name: 'Edit Trial' }).click()
-  const form = page.getByRole('dialog', { name: 'Edit Trial' })
+  await page.getByRole('button', { name: 'Edit Free Subscription' }).click()
+  const form = page.getByRole('dialog', { name: 'Edit Free Subscription' })
   await form.getByLabel('Tagline').fill(tagline)
+  // A line added to the feature list shows on the pricing cards, after the limit lines.
+  const features = form.getByLabel('Features (one per line)')
+  await features.fill(`${await features.inputValue()}\n${extraLine}`)
   await form.getByRole('button', { name: 'Save plan' }).click()
-  await expect(page.getByText('Trial saved')).toBeVisible()
+  await expect(page.getByText('Free Subscription saved')).toBeVisible()
 
   const studio = await studioPage(browser)
   await studio.goto('/subscriptions')
   await expect(studio.getByText(tagline)).toBeVisible()
+  await expect(studio.getByTestId('plan-STARTER').getByText(extraLine)).toBeVisible()
+  // ... and on the public site.
+  const visitor = await browser.newPage()
+  await visitor.goto('/')
+  await expect(visitor.getByTestId('public-plan-STARTER').getByText(extraLine)).toBeVisible()
+  await visitor.close()
 
   // Admins sign out from the admin area (on a phone the sidebar is behind the menu button).
   const menu = page.getByRole('button', { name: 'Open menu' })

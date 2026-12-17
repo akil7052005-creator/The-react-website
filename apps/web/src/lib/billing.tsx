@@ -33,7 +33,7 @@ export interface SubscriptionOverview {
   autoRenewAvailable: boolean
 }
 
-export const usePlans = () => useQuery({ queryKey: ['plans'], queryFn: () => api.get<PlanDto[]>('/plans'), staleTime: 5 * 60_000 })
+export const usePlans = () => useQuery({ queryKey: ['plans'], queryFn: () => api.get<PlanDto[]>('/plans'), staleTime: 30_000 })
 
 export const useSubscription = () =>
   useQuery({ queryKey: ['subscription'], queryFn: () => api.get<SubscriptionOverview>('/subscription') })

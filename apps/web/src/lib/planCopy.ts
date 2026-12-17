@@ -1,5 +1,6 @@
 // How plans read on the pricing pages (in the app and on the public site): the limits as short
-// lines, from the plan's own limits so an admin's change shows everywhere.
+// lines, from the plan's own limits, then the other lines of the plan's feature list, so what an
+// admin edits in Plans shows everywhere.
 
 import { quotaOf, trialPeriodsAhead, type PlanDto } from '@weddyzone/shared'
 
@@ -15,15 +16,14 @@ export function planLimitLines(plan: PlanDto, now = new Date()): string[] {
   const q = quotaOf(plan.limits)
   const ahead = trialPeriodsAhead(now)
   const lines: string[] = []
-  // "(fair use)" only when the plan really has a fair-use cap on events. Photos per event are
-  // unlimited on both when the limit is empty. A plan with no monthly upload limit shows no uploads line.
+  // "(fair use)" only when the plan really has a fair-use cap on events. An empty photos limit is
+  // "Unlimited". A plan with no monthly upload limit shows no uploads line.
   const pro = plan.code === 'PRO'
-  const unlimitedPhotos = pro || plan.code === 'ALL_ACCESS'
   if (q.eventsTotal !== null) lines.push(ahead.length ? `${n(q.eventsTotal)} customer events in ${ahead.join(` + ${n(q.eventsTotal)} in `)}` : `${n(q.eventsTotal)} customer events in total`)
   else if (q.eventsPerMonth !== null) lines.push(`${n(q.eventsPerMonth)} new customer events a month`)
   else lines.push(q.fairUseEventsPerMonth === null ? 'Unlimited customer events' : 'Unlimited customer events (fair use)')
   if (q.photosPerEvent !== null) lines.push(`Up to ${n(q.photosPerEvent)} photos per event`)
-  else if (unlimitedPhotos) lines.push('Unlimited photos per event')
+  else lines.push('Unlimited photos per event')
   if (q.uploadGbTotal !== null) {
     const when = ahead.length > 1 ? ' each month' : ahead.length === 1 ? ` in ${ahead[0]}` : ''
     lines.push(`${gb(q.uploadGbTotal)} of uploads${when}`)
@@ -35,8 +35,32 @@ export function planLimitLines(plan: PlanDto, now = new Date()): string[] {
   if (q.trialDays !== null) lines.push('No card needed')
   if (q.addonEvents) lines.push(`+${q.addonEvents} events add-on any month`)
   lines.push(q.favourites ? 'Customer favourites (tick + heart)' : 'Customers pick with a heart')
-  // VIP only, the same rule the server applies.
-  if (plan.code === 'ALL_ACCESS') lines.push('QR & Setup', 'Face Recognition')
+  return lines
+}
+
+/**
+ * A feature line that only says again what the limit lines already say (events, photos, uploads,
+ * gallery days, the heart or favourites pick): the limits are the truth for those, so it isn't
+ * listed a second time. The same idea as the admin Plans card.
+ */
+const RESTATES_A_LIMIT =
+  /customer events?|new events?|unlimited events?|events? (a|per|\/) ?month|events add-on|photos? (per|a|each) (event|upload)|per upload|of uploads|uploads? (a|each|per) month|gallery (open|days)|no card needed|pick(s)? with a heart|customers? pick|favou?rites?/i
+
+/**
+ * What a pricing card lists: the limit lines, then every other line of the plan's feature list in the
+ * admin's order ("QR & Setup", "Priority support", a line an admin adds), with "(coming soon)" where
+ * the admin ticked it.
+ */
+export function planCardLines(plan: PlanDto, now = new Date()): string[] {
+  const lines = planLimitLines(plan, now)
+  const have = new Set(lines.map((l) => l.toLowerCase()))
+  const soon = new Set(plan.comingSoon ?? [])
+  for (const f of plan.features ?? []) {
+    const line = f.trim()
+    if (!line || RESTATES_A_LIMIT.test(line) || have.has(line.toLowerCase())) continue
+    have.add(line.toLowerCase())
+    lines.push(soon.has(f) ? `${line} (coming soon)` : line)
+  }
   return lines
 }
 

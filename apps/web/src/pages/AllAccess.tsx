@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader, Skeleton } from '../components/ui'
 import { perMonth, priceFor, usePlanActions, usePlans, useSubscription } from '../lib/billing'
-import { planLimitLines } from '../lib/planCopy'
+import { planCardLines } from '../lib/planCopy'
 import { formatMoney } from '../utils/format'
 
 const n = (v: number | null, unit = '') => (v === null ? 'Unlimited' : `${v.toLocaleString('en-IN')}${unit}`)
@@ -76,7 +76,7 @@ function AllAccess() {
             </div>
           </div>
           <ul className="checklist checklist-catchy" style={{ marginBottom: 0 }}>
-            {(vip ? planLimitLines(vip) : []).map((line) => (
+            {(vip ? planCardLines(vip) : []).map((line) => (
               <li key={line} className="perk-item">
                 <i className="bi bi-check-circle-fill" />
                 <span>{line}</span>

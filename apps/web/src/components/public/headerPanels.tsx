@@ -3,7 +3,7 @@ import { useState, type KeyboardEvent } from 'react'
 import { perMonth, priceFor, usePlans } from '../../lib/billing'
 import { APP_NAME } from '../../lib/brand'
 import { CONTACT, contactLinkProps } from '../../lib/contact'
-import { isTrialPlan, planLimitLines } from '../../lib/planCopy'
+import { isTrialPlan, planCardLines } from '../../lib/planCopy'
 import { formatMoney } from '../../utils/format'
 import { LoginForm } from '../../pages/auth/Login'
 import { ForgotForm } from '../../pages/auth/Passwords'
@@ -135,7 +135,7 @@ export function PricingPanel({ onChoose, onCompare }: { onChoose: (plan: SignupP
             : (plans.data ?? []).map((p) => {
                 const trial = isTrialPlan(p)
                 const price = priceFor(p, cycle)
-                const popular = p.code === 'PRO'
+                const popular = p.popular
                 return (
                   <article key={p.code} className={`pub-mini-plan${popular ? ' popular' : ''}`} data-testid={`menu-plan-${p.code}`}>
                     {popular && <span className="pub-flag">Most popular</span>}
@@ -151,7 +151,7 @@ export function PricingPanel({ onChoose, onCompare }: { onChoose: (plan: SignupP
                       </p>
                     )}
                     <ul className="pub-limits">
-                      {planLimitLines(p)
+                      {planCardLines(p)
                         .slice(0, 3)
                         .map((line) => (
                           <li key={line}>

@@ -144,15 +144,17 @@ function PlanEditor({ plan, onClose }: { plan: AdminPlanDto; onClose: () => void
       <form id="plan-form" className="form-grid" onSubmit={submit} noValidate>
         {field('p-name', 'Plan name', errors.name, <input id="p-name" value={draft.name} maxLength={40} onChange={(e) => set('name', e.target.value)} />)}
         {field('p-tagline', 'Tagline', errors.tagline, <input id="p-tagline" value={draft.tagline} maxLength={80} onChange={(e) => set('tagline', e.target.value)} />)}
-        {PRICING_CYCLES.map((c) =>
-          field(
-            `p-price-${c}`,
-            `Price for ${CYCLE_LABELS[c]} (₹)`,
-            errors[`prices.${c}`],
-            <input id={`p-price-${c}`} inputMode="decimal" value={draft.prices[c]} placeholder="Not sold" onChange={(e) => set('prices', { ...draft.prices, [c]: e.target.value })} />,
-            'Leave empty if the plan is not sold for this period',
-          ),
-        )}
+        {PRICING_CYCLES.map((c) => (
+          <Fragment key={c}>
+            {field(
+              `p-price-${c}`,
+              `Price for ${CYCLE_LABELS[c]} (₹)`,
+              errors[`prices.${c}`],
+              <input id={`p-price-${c}`} inputMode="decimal" value={draft.prices[c]} placeholder="Not sold" onChange={(e) => set('prices', { ...draft.prices, [c]: e.target.value })} />,
+              'Leave empty if the plan is not sold for this period',
+            )}
+          </Fragment>
+        ))}
         <label className="check-row full">
           <input type="checkbox" checked={draft.favourites} onChange={(e) => set('favourites', e.target.checked)} /> Customer favourites (tick picks, heart favourites)
         </label>
@@ -178,7 +180,7 @@ function PlanEditor({ plan, onClose }: { plan: AdminPlanDto; onClose: () => void
           'Features (one per line)',
           errors.features,
           <textarea id="p-features" rows={6} value={draft.features} onChange={(e) => set('features', e.target.value)} />,
-          'Shown on the pricing cards in this order',
+          'Shown on the pricing cards in this order, after the limit lines. Lines about events, photos, uploads, gallery days and the heart or favourites pick come from the limits above, so they are not repeated.',
           true,
         )}
         <fieldset className="full admin-coming-soon">

@@ -6,7 +6,12 @@ import { useMe } from '../auth/AuthProvider'
 import { liveFeatureInfo } from '../lib/liveFeatures'
 import { BrandMark } from './BrandMark'
 
-const planTag: Record<string, string> = { STARTER: 'STARTER', PRO: 'PRO', STUDIO: 'STUDIO', ALL_ACCESS: 'VIP' }
+/** The small plan tag under the logo: the plan's name (what an admin sets in Plans); long names keep their first word. */
+const planTag = (plan: { code: string; name: string }) => {
+  if (plan.code === 'ALL_ACCESS') return 'VIP'
+  const name = plan.name.trim().toUpperCase()
+  return name.length <= 12 ? name : (name.split(/\s+/)[0] ?? name)
+}
 
 const groupKey = (item: NavItem) => `wz.nav.${item.featureKey}.open`
 /** The open / closed state this session (sessionStorage can be blocked: then it just isn't remembered). */
@@ -81,7 +86,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
           <span className="brand-name">Wedmanage</span>
           <span className="brand-sub">Studio OS</span>
         </div>
-        <span className="brand-pro-tag">{planTag[studio.plan.code] ?? 'PRO'}</span>
+        <span className="brand-pro-tag">{planTag(studio.plan)}</span>
       </Link>
 
       <nav className="nav">

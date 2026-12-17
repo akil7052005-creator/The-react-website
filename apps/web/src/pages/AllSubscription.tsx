@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ErrorState, PageHeader, Skeleton } from '../components/ui'
 import { useUrlState } from '../hooks/useUrlState'
 import { isRenewal, perMonth, priceFor, usePlanActions, usePlans, useSubscription } from '../lib/billing'
-import { isTrialPlan, planLimitLines } from '../lib/planCopy'
+import { isTrialPlan, planCardLines } from '../lib/planCopy'
 import { formatMoney } from '../utils/format'
 
 const CYCLE_PARAM: Record<BillingCycle, string> = { MONTHLY: '1', QUARTERLY: '3', HALF_YEARLY: '6', YEARLY: '12' }
@@ -97,7 +97,7 @@ function AllSubscription() {
                     )}
 
                     <ul className="checklist" data-testid={`plan-limits-${p.code}`}>
-                      {planLimitLines(p).map((line) => (
+                      {planCardLines(p).map((line) => (
                         <li key={line} className="plan-feature-item">
                           <i className="bi bi-check-circle-fill" />
                           <span>{line}</span>

@@ -1,7 +1,7 @@
 import { CYCLE_LABELS, cycleSavingPct, PRICING_CYCLES, quotaOf, trialOffer, type BillingCycle } from '@weddyzone/shared'
 import { useUrlState } from '../../hooks/useUrlState'
 import { perMonth, priceFor, usePlans } from '../../lib/billing'
-import { isTrialPlan, planLimitLines } from '../../lib/planCopy'
+import { isTrialPlan, planCardLines } from '../../lib/planCopy'
 import { formatMoney } from '../../utils/format'
 import { ErrorState, Skeleton } from '../ui'
 import { CYCLE_SHORT, signupPlanOf } from './headerPanels'
@@ -42,7 +42,7 @@ export function PricingSection() {
                 : (plans.data ?? []).map((p) => {
                     const trial = isTrialPlan(p)
                     const price = priceFor(p, cycle)
-                    const popular = p.code === 'PRO'
+                    const popular = p.popular
                     return (
                       <article key={p.code} className={`pub-card pub-plan${popular ? ' popular' : ''}`} data-testid={`public-plan-${p.code}`}>
                         {popular && <span className="pub-flag">Most popular</span>}
@@ -59,7 +59,7 @@ export function PricingSection() {
                           </p>
                         )}
                         <ul className="pub-limits">
-                          {planLimitLines(p).map((line) => (
+                          {planCardLines(p).map((line) => (
                             <li key={line}>
                               <i className="bi bi-check-circle-fill" aria-hidden="true" /> {line}
                             </li>

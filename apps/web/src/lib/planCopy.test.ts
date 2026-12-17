@@ -1,10 +1,10 @@
 import type { PlanDto, UsageMeterDto } from '@weddyzone/shared'
 import { describe, expect, it } from 'vitest'
 import { limitNote, meterText } from './billing'
-import { planLimitLines } from './planCopy'
+import { planCardLines, planLimitLines } from './planCopy'
 
 // The plan rows' limits, as seeded (prisma/seed/reference.ts).
-const plan = (limits: Record<string, unknown>, code = 'STARTER') => ({ code, limits }) as unknown as PlanDto
+const plan = (limits: Record<string, unknown>, code = 'STARTER', extra: Record<string, unknown> = {}) => ({ code, limits, features: [], comingSoon: [], ...extra }) as unknown as PlanDto
 const TRIAL = plan({ eventsPerMonth: null, eventsTotal: 5, photosPerEvent: 3500, uploadGbPerMonth: null, uploadGbTotal: 500, trialDays: 14, galleryDays: 7, favourites: false })
 const PRO = plan({ eventsPerMonth: null, eventsTotal: null, photosPerEvent: null, uploadGbPerMonth: null, uploadGbTotal: null, addonEvents: null, addonEventsPricePaise: 49_900, favourites: false }, 'PRO')
 const VIP = plan({ eventsPerMonth: null, eventsTotal: null, fairUseEventsPerMonth: 300, photosPerEvent: null, uploadGbPerMonth: null, uploadGbTotal: null, favourites: true }, 'ALL_ACCESS')
@@ -38,8 +38,8 @@ describe('plan cards', () => {
     expect(planLimitLines(PRO)).toEqual(['Unlimited customer events', 'Unlimited photos per event', 'Customers pick with a heart'])
   })
 
-  it('VIP: unlimited events (fair use) and photos, no monthly upload line, plus QR & Setup and Face Recognition', () => {
-    expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'QR & Setup', 'Face Recognition'])
+  it('VIP: unlimited events (fair use) and photos, no monthly upload line', () => {
+    expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)'])
   })
 
   it('VIP with no fair-use cap says plain "Unlimited customer events"', () => {
@@ -53,6 +53,43 @@ describe('plan cards', () => {
     expect(planLimitLines(plan({ ...(VIP.limits as object), uploadGbPerMonth: 1024, photosPerEvent: 7000 }, 'ALL_ACCESS'))).toEqual(
       expect.arrayContaining(['Up to 7,000 photos per event', '1 TB of uploads a month']),
     )
+  })
+})
+
+describe("pricing card lines: the limit lines, then the plan's other features", () => {
+  const VIP_FEATURES = ['Unlimited customer events', 'Unlimited photos per event', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition']
+  const vip = (features: string[], comingSoon: string[] = []) => plan(VIP.limits as Record<string, unknown>, 'ALL_ACCESS', { features, comingSoon })
+
+  it('VIP: the lines that only restate a limit are not repeated; the rest follow in the admin order', () => {
+    expect(planCardLines(vip(VIP_FEATURES))).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'Priority support', 'QR & Setup', 'Face Recognition'])
+  })
+
+  it('a line the admin adds shows; one the admin removes is gone', () => {
+    expect(planCardLines(vip(['Free onboarding call', 'QR & Setup']))).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'Free onboarding call', 'QR & Setup'])
+  })
+
+  it('"coming soon" lines say so', () => {
+    expect(planCardLines(vip(['Face Recognition'], ['Face Recognition'])).at(-1)).toBe('Face Recognition (coming soon)')
+  })
+
+  it('a line is listed once, however it is cased', () => {
+    expect(planCardLines(vip(['qr & setup', 'QR & Setup'])).filter((l) => /qr/i.test(l))).toEqual(['qr & setup'])
+  })
+
+  it('a line about something else that happens to mention events or photos still shows', () => {
+    const lines = planCardLines(vip(['Free workshop for your team', 'Photos on your own website']))
+    expect(lines).toEqual(expect.arrayContaining(['Free workshop for your team', 'Photos on your own website']))
+  })
+
+  it('Free: every feature line restates a limit, so nothing is added', () => {
+    const free = plan(TRIAL.limits as Record<string, unknown>, 'STARTER', {
+      features: ['5 customer events in November + 5 in December', 'Up to 3,500 photos per event', '500 GB of uploads each month (all events)', 'Customer gallery open 7 days', 'No card needed', 'Customers pick with a heart'],
+    })
+    expect(planCardLines(free, ist('2026-11-02T10:00:00'))).toEqual(planLimitLines(free, ist('2026-11-02T10:00:00')))
+  })
+
+  it('a plan with no feature list still gets its limit lines', () => {
+    expect(planCardLines({ code: 'PRO', limits: PRO.limits } as unknown as PlanDto)).toEqual(planLimitLines(PRO))
   })
 })
 
