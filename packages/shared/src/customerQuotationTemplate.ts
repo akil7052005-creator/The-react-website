@@ -162,7 +162,7 @@ ${d.descriptions.map((r) => `<div class="tr"><div class="d"><span class="tile">$
 </section>
 <section class="bottom${hasItems ? '' : ' solo'}">
 ${hasItems ? `<div class="items"><div class="tab">${svg(UI.gift, 26, '#fff')}Items to be delivered</div><ul>${d.items.map((i) => `<li>${filledCheck(brand)}<span>${esc(i)}</span></li>`).join('')}</ul></div><div class="bdiv"></div>` : ''}
-<div class="total"><div class="k">TOTAL</div><div class="price">${esc(d.totalLabel)}</div>${d.offer ? `<div class="offer">${svg(UI.tag, 26)}<div><strong>Offer: ${esc(d.offer.headline)}</strong>${d.offer.detail ? `<span>${esc(d.offer.detail)}</span>` : ''}</div></div>` : ''}<div class="gst">Price includes GST</div></div>
+<div class="total"><div class="k">TOTAL</div><div class="price">${esc(d.totalLabel)}</div>${d.offer ? `<div class="offer">${svg(UI.tag, 26)}<div><strong>${d.offer.applied ? '' : 'Offer: '}${esc(d.offer.headline)}</strong>${d.offer.applied ? `<strong>${esc(d.offer.applied)}</strong>` : ''}${d.offer.detail ? `<span>${esc(d.offer.detail)}</span>` : ''}</div></div>` : ''}<div class="gst">Price includes GST</div></div>
 </section>
 </main>
 <footer class="foot">

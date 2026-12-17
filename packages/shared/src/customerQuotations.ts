@@ -121,6 +121,17 @@ const plainRupees = (paise: number) => cqRupees(paise).replace(/\/-$/, '')
 
 // ---------------------------------------------------------------- offer
 
+/**
+ * The small box under the TOTAL. With a discount: `headline` is the amount before it ("Original amount: ₹2,00,000"),
+ * `applied` the second line ("10% off applied") and `detail` the studio's offer text. Otherwise `headline` is the offer text
+ * (shown after "Offer:").
+ */
+export interface CqOfferBox {
+  headline: string
+  detail: string | null
+  applied?: string
+}
+
 export interface CqOffer {
   offerText: string | null
   discountType: QuotationDiscountType
@@ -151,9 +162,24 @@ export function cqFinalPaise(pricePaise: number, o: CqOffer, today: string) {
 export function cqOfferLines(pricePaise: number, o: CqOffer, today: string): { headline: string; detail: string | null } | null {
   if (!cqOfferActive(o, today)) return null
   const hasDiscount = o.discountType !== 'NONE' && o.discountValue > 0
-  const off = o.discountType === 'PERCENT' ? `${o.discountValue}% off` : `${plainRupees(o.discountValue)} off`
   if (!hasDiscount) return o.offerText ? { headline: o.offerText, detail: null } : null
-  return { headline: `${off} → ${plainRupees(quotationFinalPaise(pricePaise, o.discountType, o.discountValue))}`, detail: o.offerText || null }
+  return { headline: `${offLabel(o)} → ${plainRupees(quotationFinalPaise(pricePaise, o.discountType, o.discountValue))}`, detail: o.offerText || null }
+}
+
+/** "15% off" or "₹5,000 off". */
+const offLabel = (o: CqOffer) => (o.discountType === 'PERCENT' ? `${o.discountValue}% off` : `${plainRupees(o.discountValue)} off`)
+
+/**
+ * What the image's TOTAL box and the small box under it show. With an active discount the big TOTAL is what the
+ * customer pays and the small box says what it was ("Original amount: ₹2,00,000", "10% off applied", then the
+ * studio's offer text). An offer text alone, or no offer, leaves the TOTAL as the price. Display only: the amounts
+ * come from cqFinalPaise and the stored price is untouched.
+ */
+export function cqTotalBox(pricePaise: number, o: CqOffer, today: string): { totalPaise: number; offer: CqOfferBox | null } {
+  const lines = cqOfferLines(pricePaise, o, today)
+  const totalPaise = cqFinalPaise(pricePaise, o, today)
+  if (!lines || o.discountType === 'NONE' || o.discountValue <= 0) return { totalPaise, offer: lines }
+  return { totalPaise, offer: { headline: `Original amount: ${plainRupees(pricePaise)}`, applied: `${offLabel(o)} applied`, detail: lines.detail } }
 }
 
 // ---------------------------------------------------------------- schemas
@@ -346,8 +372,9 @@ export interface CqRenderData {
   dateLabel: string
   descriptions: { label: string; quantity: number; icon: CqIcon }[]
   items: string[]
+  /** The big TOTAL: what the customer pays (the price after an active discount). */
   totalLabel: string
-  offer: { headline: string; detail: string | null } | null
+  offer: CqOfferBox | null
   contact: CqContactDto
 }
 

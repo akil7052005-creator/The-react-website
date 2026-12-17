@@ -40,6 +40,23 @@ describe('quotation image template', () => {
     expect(h).not.toContain('<img') // no photos anywhere; no logo → the camera icon
   })
 
+  it('with a discount: the big TOTAL is the amount paid; the small box says the original amount and "10% off applied"', () => {
+    const h = quoteHtml(data({ totalLabel: '₹1,80,000/-', offer: { headline: 'Original amount: ₹2,00,000', applied: '10% off applied', detail: 'Early booking' } }))
+    expect(h).toContain('<div class="k">TOTAL</div><div class="price">₹1,80,000/-</div>')
+    expect(h).toContain('<strong>Original amount: ₹2,00,000</strong><strong>10% off applied</strong>')
+    expect(h).toContain('<span>Early booking</span>')
+    expect(h).not.toContain('Offer: ')
+    expect(h).not.toContain('→')
+    expect(h.indexOf('class="price"')).toBeLessThan(h.indexOf('class="offer"'))
+  })
+
+  it('no discount: just the TOTAL (no second line); an offer text alone is shown as before', () => {
+    expect(quoteHtml(data({ totalLabel: '₹60,000/-', offer: null }))).not.toContain('Original amount')
+    const text = quoteHtml(data({ totalLabel: '₹60,000/-', offer: { headline: 'Free pre-wedding shoot', detail: null } }))
+    expect(text).toContain('<strong>Offer: Free pre-wedding shoot</strong>')
+    expect(text).not.toContain('Original amount')
+  })
+
   it('no items → the section is gone and Total takes the full width; no offer → no offer box', () => {
     const h = quoteHtml(data({ items: [], offer: null }))
     expect(h).not.toContain('Items to be delivered')

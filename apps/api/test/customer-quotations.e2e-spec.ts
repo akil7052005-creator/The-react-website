@@ -138,9 +138,9 @@ describe('Customer quotations', () => {
       logoDataUri: null,
       customerName: 'தமிழ் செல்வி',
       phone: '+91 98402 55555',
-      // TOTAL is the package price; the offer box has the offer and the studio's text once.
-      totalLabel: '₹60,000/-',
-      offer: { headline: '10% off → ₹54,000', detail: 'Early booking' },
+      // TOTAL is what the customer pays; the small box has the original amount, "10% off applied" and the studio's text once.
+      totalLabel: '₹54,000/-',
+      offer: { headline: 'Original amount: ₹60,000', applied: '10% off applied', detail: 'Early booking' },
       items: ['1 album (40 sheets)', 'Full HD video'],
       contact: { name: 'Karthik', role: 'Owner', phone: '+91 98400 22222' },
     })
@@ -175,7 +175,7 @@ describe('Customer quotations', () => {
     await pub().get(v.imageUrl.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'))).expect(404)
     // The snapshot of what was shown is kept.
     const ver = await prisma.customerQuotationVersion.findFirstOrThrow({ where: { quotationId: q.id } })
-    expect(ver.dataSnapshot).toMatchObject({ customerName: 'Divya Raman', totalLabel: '₹60,000/-', design: 2, offer: { headline: '10% off → ₹54,000' }, tagline: 'Capturing your special moments…', brandColour: '#7A1F3D', logo: null })
+    expect(ver.dataSnapshot).toMatchObject({ customerName: 'Divya Raman', totalLabel: '₹54,000/-', design: 2, offer: { headline: 'Original amount: ₹60,000', applied: '10% off applied' }, tagline: 'Capturing your special moments…', brandColour: '#7A1F3D', logo: null })
     // Nothing changed: /render names version 1, and Generate keeps it (no new version).
     expect((await A.agent.get(`/api/v1/customer-quotations/${q.id}/render`).expect(200)).body.version).toBe(1)
     expect((await generate(q.id)).body.currentVersion).toBe(1)
@@ -200,8 +200,8 @@ describe('Customer quotations', () => {
     expect(edited.descriptions[0].id).toBe(q.descriptions[0].id)
     await pub().get(edited.versions[1].imageUrl).expect(200)
     const snaps = await prisma.customerQuotationVersion.findMany({ where: { quotationId: q.id }, orderBy: { version: 'asc' } })
-    expect((snaps[0].dataSnapshot as { totalLabel: string }).totalLabel).toBe('₹60,000/-')
-    expect((snaps[1].dataSnapshot as { totalLabel: string; items: string[] }).totalLabel).toBe('₹70,000/-')
+    expect((snaps[0].dataSnapshot as { totalLabel: string }).totalLabel).toBe('₹54,000/-')
+    expect((snaps[1].dataSnapshot as { totalLabel: string; items: string[] }).totalLabel).toBe('₹63,000/-')
     expect((snaps[1].dataSnapshot as { items: string[] }).items).toEqual([])
   })
 

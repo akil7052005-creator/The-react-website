@@ -9,9 +9,9 @@ import {
   cqIconFor,
   cqNumber,
   cqOfferActive,
-  cqOfferLines,
   cqRupees,
   cqStoredDiscount,
+  cqTotalBox,
   QUOTE_DESIGN,
   studioInitials,
   toPaise,
@@ -426,7 +426,8 @@ export class CustomerQuotationsService {
 
   /**
    * Everything the image shows. `contact` values that are empty are hidden. Text is cleaned again (older
-   * quotations: "( 40 sheets)" → "(40 sheets)"). TOTAL is the package price; the offer box has the offer.
+   * quotations: "( 40 sheets)" → "(40 sheets)"). TOTAL is what the customer pays (after an active discount); the small
+   * box has the amount before the discount, or the offer text.
    */
   async renderData(studioId: string, q: Omit<CustomerQuotation, 'id' | 'studioId' | 'seq' | 'number' | 'status' | 'bookingId' | 'currentVersion' | 'createdAt' | 'updatedAt' | 'deletedAt'>, descriptions: { label: string; quantity: number | null; icon: string | null }[], items: string[], today: string): Promise<CqRenderData> {
     const [s, branding, logo] = await Promise.all([this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }), this.branding(studioId), this.logoDataUri(studioId)])
@@ -440,6 +441,7 @@ export class CustomerQuotationsService {
       email: q.contactEmail || null,
       website: q.contactWebsite || null,
     }
+    const box = cqTotalBox(q.pricePaise, o, today)
     return {
       studioName: cleanCqText(s.name),
       tagline: t(branding.tagline),
@@ -453,8 +455,8 @@ export class CustomerQuotationsService {
       dateLabel: cqDateRange(eventDate, toIso(q.endDate)),
       descriptions: descriptions.map((d) => ({ label: cleanCqText(d.label), quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) })),
       items: items.map(cleanCqText),
-      totalLabel: cqRupees(q.pricePaise),
-      offer: cqOfferLines(q.pricePaise, o, today),
+      totalLabel: cqRupees(box.totalPaise),
+      offer: box.offer,
       contact,
     }
   }

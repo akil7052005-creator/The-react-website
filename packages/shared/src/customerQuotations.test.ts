@@ -8,6 +8,7 @@ import {
   cqNumber,
   cqOfferActive,
   cqOfferLines,
+  cqTotalBox,
   cqRupees,
   cqStoredDiscount,
   customerQuotationSchema,
@@ -49,6 +50,26 @@ describe('offer: calculation and expiry', () => {
     expect(cqOfferLines(10_000_000, offer({ discountType: 'AMOUNT', discountValue: 500_000 }), '2026-12-01')).toEqual({ headline: '₹5,000 off → ₹95,000', detail: null })
     expect(cqOfferLines(6_000_000, offer({ offerText: 'Free pre-wedding shoot' }), '2026-12-01')).toEqual({ headline: 'Free pre-wedding shoot', detail: null })
     expect(cqOfferLines(6_000_000, offer({}), '2026-12-01')).toBeNull()
+  })
+
+  it('the TOTAL boxes: with a discount the big TOTAL is what is paid, the small box what it was', () => {
+    const o = offer({ discountType: 'PERCENT', discountValue: 10, offerText: 'Early booking', offerValidTill: '2026-12-31' })
+    expect(cqTotalBox(20_000_000, o, '2026-12-01')).toEqual({ totalPaise: 18_000_000, offer: { headline: 'Original amount: ₹2,00,000', applied: '10% off applied', detail: 'Early booking' } })
+    expect(cqTotalBox(10_000_000, offer({ discountType: 'AMOUNT', discountValue: 500_000 }), '2026-12-01')).toEqual({ totalPaise: 9_500_000, offer: { headline: 'Original amount: ₹1,00,000', applied: '₹5,000 off applied', detail: null } })
+    expect(cqTotalBox(6_000_000, offer({ discountType: 'PERCENT', discountValue: 100 }), '2026-12-01').totalPaise).toBe(0)
+  })
+
+  it('no discount: the TOTAL is the price and nothing says "reduced from" (an offer text alone stays as it was)', () => {
+    expect(cqTotalBox(6_000_000, offer({}), '2026-12-01')).toEqual({ totalPaise: 6_000_000, offer: null })
+    expect(cqTotalBox(6_000_000, offer({ offerText: 'Free pre-wedding shoot' }), '2026-12-01')).toEqual({ totalPaise: 6_000_000, offer: { headline: 'Free pre-wedding shoot', detail: null } })
+    const expired = offer({ discountType: 'PERCENT', discountValue: 10, offerValidTill: '2026-12-31' })
+    expect(cqTotalBox(6_000_000, expired, '2027-01-01')).toEqual({ totalPaise: 6_000_000, offer: null })
+  })
+
+  it('the amount the customer pays is the same as before: only which figure is shown where changed', () => {
+    const o = offer({ discountType: 'PERCENT', discountValue: 15, offerText: 'Book before 31st December' })
+    expect(cqTotalBox(10_000_000, o, '2026-12-01').totalPaise).toBe(cqFinalPaise(10_000_000, o, '2026-12-01'))
+    expect(cqOfferLines(10_000_000, o, '2026-12-01')).toEqual({ headline: '15% off → ₹85,000', detail: 'Book before 31st December' })
   })
 })
 
