@@ -6,8 +6,8 @@ import { planLimitLines } from './planCopy'
 // The plan rows' limits, as seeded (prisma/seed/reference.ts).
 const plan = (limits: Record<string, unknown>, code = 'STARTER') => ({ code, limits }) as unknown as PlanDto
 const TRIAL = plan({ eventsPerMonth: null, eventsTotal: 5, photosPerEvent: 3500, uploadGbPerMonth: null, uploadGbTotal: 500, trialDays: 14, galleryDays: 7, favourites: false })
-const PRO = plan({ eventsPerMonth: null, eventsTotal: null, photosPerEvent: null, uploadGbPerMonth: 500, uploadGbTotal: null, addonEvents: null, addonEventsPricePaise: 49_900, favourites: false }, 'PRO')
-const VIP = plan({ eventsPerMonth: null, eventsTotal: null, fairUseEventsPerMonth: 300, photosPerEvent: 7000, uploadGbPerMonth: 1024, uploadGbTotal: null, favourites: true }, 'ALL_ACCESS')
+const PRO = plan({ eventsPerMonth: null, eventsTotal: null, photosPerEvent: null, uploadGbPerMonth: null, uploadGbTotal: null, addonEvents: null, addonEventsPricePaise: 49_900, favourites: false }, 'PRO')
+const VIP = plan({ eventsPerMonth: null, eventsTotal: null, fairUseEventsPerMonth: 300, photosPerEvent: null, uploadGbPerMonth: null, uploadGbTotal: null, favourites: true }, 'ALL_ACCESS')
 const ist = (s: string) => new Date(`${s}+05:30`)
 
 describe('plan cards', () => {
@@ -34,12 +34,20 @@ describe('plan cards', () => {
     expect(lines[2]).toBe('500 GB of uploads')
   })
 
-  it('Pro: unlimited events and photos; 500 GB of uploads a month (all events); no Face Recognition', () => {
-    expect(planLimitLines(PRO)).toEqual(['Unlimited customer events', 'Unlimited photos per event', '500 GB of uploads a month (all events)', 'Customers pick with a heart'])
+  it('Pro: unlimited events and photos, no monthly upload line, no Face Recognition', () => {
+    expect(planLimitLines(PRO)).toEqual(['Unlimited customer events', 'Unlimited photos per event', 'Customers pick with a heart'])
   })
 
-  it('VIP: its own limits, plus QR & Setup and Face Recognition', () => {
-    expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Up to 7,000 photos per event', '1 TB of uploads a month', 'Customer favourites (tick + heart)', 'QR & Setup', 'Face Recognition'])
+  it('VIP: unlimited events (fair use) and photos, no monthly upload line, plus QR & Setup and Face Recognition', () => {
+    expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'QR & Setup', 'Face Recognition'])
+  })
+
+  it('a monthly upload limit an admin sets still shows', () => {
+    const capped = plan({ ...(PRO.limits as object), uploadGbPerMonth: 500 }, 'PRO')
+    expect(planLimitLines(capped)).toContain('500 GB of uploads a month (all events)')
+    expect(planLimitLines(plan({ ...(VIP.limits as object), uploadGbPerMonth: 1024, photosPerEvent: 7000 }, 'ALL_ACCESS'))).toEqual(
+      expect.arrayContaining(['Up to 7,000 photos per event', '1 TB of uploads a month']),
+    )
   })
 })
 

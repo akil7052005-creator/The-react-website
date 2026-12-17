@@ -145,21 +145,28 @@ describe('Plans: Trial, Pro, VIP', () => {
       await fillPhotos(U, sel.id, 12_000)
       await sign(U, sel.id, 1).expect(200)
       expect((await U.agent.get('/api/v1/me/upload-limits').expect(200)).body).toMatchObject({ planCode: 'PRO', maxFilesPerUpload: null, maxPhotoMb: 100, uploadConcurrency: 4 })
-      // The monthly upload allowance is unchanged.
-      expect(m.uploads.limitBytes).toBe(500 * GB)
-      await sign(U, sel.id, 2, 501 * GB).expect(402)
+    })
+
+    it('no monthly upload quota: past the old 500 GB is fine, and the meter shows no cap', async () => {
+      const U = await signup(app, { plan: 'PRO' })
+      const sel = (await newEvent(U, 1).expect(201)).body
+      const m = await meter(U)
+      expect(m.uploads.limitBytes).toBeNull()
+      expect(m.warn).toBe(false)
+      await sign(U, sel.id, 1, 499 * GB).expect(200)
+      await sign(U, sel.id, 2, 501 * GB).expect(200)
     })
   })
 
   // The event and photo limits and the "+N events" add-on still work for a plan that sets them (an
-  // admin can): Pro is put on its old numbers for these.
+  // admin can, and so does a monthly upload quota): Pro is put on its old numbers for these.
   describe('a monthly plan with limits', () => {
     let P: SignedUp
     let seeded: object
     beforeAll(async () => {
       const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
       seeded = pro.limits as object
-      await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: { ...seeded, eventsPerMonth: 10, photosPerEvent: 3500, addonEvents: 5 } } })
+      await prisma.plan.update({ where: { code: 'PRO' }, data: { limits: { ...seeded, eventsPerMonth: 10, photosPerEvent: 3500, addonEvents: 5, uploadGbPerMonth: 500 } } })
       P = await signup(app, { plan: 'PRO' })
     })
     afterAll(async () => {
@@ -225,10 +232,10 @@ describe('Plans: Trial, Pro, VIP', () => {
       V = await signup(app, { plan: 'ALL_ACCESS' })
     })
 
-    it('unlimited events (fair use), 7,000 photos per event, 1 TB a month; tick + heart for customers', async () => {
+    it('unlimited events (fair use), unlimited photos, no monthly upload quota; tick + heart for customers', async () => {
       const m = await meter(V)
-      expect(m).toMatchObject({ planName: 'VIP', events: { limit: 300 }, photosPerEvent: 7000, favourites: true, addon: null })
-      expect(m.uploads.limitBytes).toBe(1024 * GB)
+      expect(m).toMatchObject({ planName: 'VIP', events: { limit: 300 }, photosPerEvent: null, favourites: true, addon: null })
+      expect(m.uploads.limitBytes).toBeNull()
       const sel = (await newEvent(V, 1).expect(201)).body
       await V.agent.post(`/api/v1/selections/${sel.id}/photos`).attach('file', pngBuffer(30), 'a.png').expect(201)
       const verify = (await http().post('/api/v1/public/selection/verify').send({ code: sel.code }).expect(200)).body
@@ -240,9 +247,12 @@ describe('Plans: Trial, Pro, VIP', () => {
       await http().patch(`/api/v1/public/selection/${sel.id}/items/${items[0].id}`).set('X-Client-Token', verify.token).send({ favorite: true }).expect(200)
     })
 
-    it('7,000 photos per event: the 7,000th is fine, the 7,001st is refused', async () => {
+    it('unlimited photos per event and per upload, and past the old 1 TB of uploads a month', async () => {
       const sel = (await newEvent(V, 2).expect(201)).body
-      await expectPhotoLimit(V, sel.id, 7000, 'VIP')
+      await fillPhotos(V, sel.id, 9_000) // more than the old 7,000
+      await sign(V, sel.id, 1).expect(200)
+      await sign(V, sel.id, 2, 1100 * GB).expect(200)
+      expect((await V.agent.get('/api/v1/me/upload-limits').expect(200)).body).toMatchObject({ planCode: 'ALL_ACCESS', maxFilesPerUpload: null, maxPhotoMb: 100, uploadConcurrency: 6 })
     })
 
     it('unlimited events still works: well past Pro\'s 10 in a month', async () => {

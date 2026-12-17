@@ -14,10 +14,11 @@ function rows(current: PlanDto, vip: PlanDto) {
   const c = quotaOf(current.limits)
   const v = quotaOf(vip.limits)
   const events = (q: typeof c) => (q.eventsTotal !== null ? `${q.eventsTotal} in total` : q.eventsPerMonth !== null ? `${q.eventsPerMonth} a month` : q.fairUseEventsPerMonth !== null ? 'Unlimited (fair use)' : 'Unlimited')
+  const uploads = (q: typeof c) => (q.uploadGbTotal !== null ? `${gb(q.uploadGbTotal)} in total` : q.uploadGbPerMonth !== null ? `${gb(q.uploadGbPerMonth)} a month` : 'Unlimited')
   return [
     { feature: 'Customer events', cur: events(c), vip: events(v) },
     { feature: 'Photos per event', cur: n(c.photosPerEvent), vip: n(v.photosPerEvent) },
-    { feature: 'Uploads', cur: c.uploadGbTotal !== null ? `${gb(c.uploadGbTotal)} in total` : `${gb(c.uploadGbPerMonth)} a month`, vip: `${gb(v.uploadGbPerMonth)} a month` },
+    { feature: 'Uploads', cur: uploads(c), vip: uploads(v) },
     { feature: 'Customer favourites', cur: c.favourites ? 'Yes' : 'No (heart picks)', vip: 'Yes (tick picks, heart favourites)' },
     // The comparison is only shown to a studio that isn't on VIP.
     { feature: 'QR & Setup', cur: 'No', vip: 'Yes' },
@@ -25,7 +26,7 @@ function rows(current: PlanDto, vip: PlanDto) {
   ]
 }
 
-/** VIP: unlimited events (fair use), 7,000 photos per event, 1 TB a month and customer favourites. */
+/** VIP: unlimited events (fair use), unlimited photos, customer favourites, QR & Setup and Face Recognition. */
 function AllAccess() {
   const plans = usePlans()
   const sub = useSubscription()
@@ -38,7 +39,7 @@ function AllAccess() {
 
   return (
     <div className="stack">
-      <PageHeader eyebrow="Plans" featureBadge="Top tier" title="VIP" subtitle="Unlimited customer events (fair use), 7,000 photos per event, 1 TB of uploads a month and customer favourites." />
+      <PageHeader eyebrow="Plans" featureBadge="Top tier" title="VIP" subtitle="Unlimited customer events (fair use), unlimited photos, customer favourites, QR & Setup and Face Recognition." />
 
       <div className="lux lux-catchy">
         <div className="grid grid-2" style={{ alignItems: 'center' }}>

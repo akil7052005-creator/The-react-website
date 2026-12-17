@@ -56,7 +56,7 @@ export const PLANS = [
       eventsPerMonth: null, // unlimited
       eventsTotal: null,
       photosPerEvent: null, // unlimited
-      uploadGbPerMonth: 500,
+      uploadGbPerMonth: null, // no monthly upload quota
       uploadGbTotal: null,
       // No "+N events" add-on on an unlimited plan; its price stays on record.
       addonEvents: null,
@@ -70,7 +70,7 @@ export const PLANS = [
       maxFilesPerUpload: null, // unlimited
       uploadConcurrency: 4,
     },
-    features: ['Unlimited customer events', 'Unlimited photos per event', '500 GB of uploads a month (all events)', 'Pick with a heart'],
+    features: ['Unlimited customer events', 'Unlimited photos per event', 'Pick with a heart'],
     comingSoon: [],
   },
   {
@@ -100,8 +100,8 @@ export const PLANS = [
       eventsPerMonth: null,
       eventsTotal: null,
       fairUseEventsPerMonth: 300,
-      photosPerEvent: 7000,
-      uploadGbPerMonth: 1024,
+      photosPerEvent: null, // unlimited
+      uploadGbPerMonth: null, // no monthly upload quota
       uploadGbTotal: null,
       favourites: true,
       albums: null,
@@ -109,10 +109,10 @@ export const PLANS = [
       teamSeats: 10,
       includedCredits: 0,
       maxPhotoMb: 100,
-      maxFilesPerUpload: 7000,
+      maxFilesPerUpload: null, // unlimited
       uploadConcurrency: 6,
     },
-    features: ['Unlimited customer events (fair use)', 'Up to 7,000 photos per event', '1 TB of uploads a month', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition'],
+    features: ['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition'],
     comingSoon: [],
   },
 ]

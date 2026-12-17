@@ -15,13 +15,15 @@ export function planLimitLines(plan: PlanDto, now = new Date()): string[] {
   const q = quotaOf(plan.limits)
   const ahead = trialPeriodsAhead(now)
   const lines: string[] = []
-  // Pro's events and photos are unlimited outright; "(fair use)" is VIP's wording.
+  // Pro's events are unlimited outright; "(fair use)" is VIP's wording. Photos per event are
+  // unlimited on both when the limit is empty. A plan with no monthly upload limit shows no uploads line.
   const pro = plan.code === 'PRO'
+  const unlimitedPhotos = pro || plan.code === 'ALL_ACCESS'
   if (q.eventsTotal !== null) lines.push(ahead.length ? `${n(q.eventsTotal)} customer events in ${ahead.join(` + ${n(q.eventsTotal)} in `)}` : `${n(q.eventsTotal)} customer events in total`)
   else if (q.eventsPerMonth !== null) lines.push(`${n(q.eventsPerMonth)} new customer events a month`)
   else lines.push(pro && q.fairUseEventsPerMonth === null ? 'Unlimited customer events' : 'Unlimited customer events (fair use)')
   if (q.photosPerEvent !== null) lines.push(`Up to ${n(q.photosPerEvent)} photos per event`)
-  else if (pro) lines.push('Unlimited photos per event')
+  else if (unlimitedPhotos) lines.push('Unlimited photos per event')
   if (q.uploadGbTotal !== null) {
     const when = ahead.length > 1 ? ' each month' : ahead.length === 1 ? ` in ${ahead[0]}` : ''
     lines.push(`${gb(q.uploadGbTotal)} of uploads${when}`)

@@ -1,6 +1,6 @@
 -- Pro: unlimited customer events, and unlimited photos per event and per upload (null = no limit).
--- Albums, storage, monthly uploads, team seats, credits, photo size and uploads at a time stay as
--- they are, and no price changes. The "+5 events" add-on is no longer sold (an unlimited plan has
+-- Albums, storage, team seats, credits, photo size and uploads at a time stay as they are (the
+-- monthly upload quota goes in the next migration), and no price changes. The "+5 events" add-on is no longer sold (an unlimited plan has
 -- nothing to add to); its price stays on record.
 UPDATE "plans" SET
   "limits" = "limits" || '{"eventsPerMonth": null, "fairUseEventsPerMonth": null, "photosPerEvent": null, "maxFilesPerUpload": null, "addonEvents": null}'::jsonb,

@@ -52,7 +52,7 @@ describe('Photo uploads: plan-based limits', () => {
     })
 
     it('follows the plan (seeded values for every plan)', async () => {
-      const expected = { PRO: [100, null, 4, null], ALL_ACCESS: [100, 7000, 6, null] } as const
+      const expected = { PRO: [100, null, 4, null], ALL_ACCESS: [100, null, 6, null] } as const
       for (const [code, [maxPhotoMb, maxFilesPerUpload, uploadConcurrency, storageGb]] of Object.entries(expected)) {
         await setPlan(code as PlanCode, code === 'ALL_ACCESS' ? { cycle: 'YEARLY' } : {})
         const res = await A.agent.get('/api/v1/me/upload-limits').expect(200)
