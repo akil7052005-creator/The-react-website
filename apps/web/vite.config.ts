@@ -31,11 +31,36 @@ function sharePreview(api: string): Plugin {
   }
 }
 
+/**
+ * /privacy, /terms and /data-deletion are plain HTML files (public/legal) so crawlers such as Meta's can
+ * read them without running the app. Same mapping as the rewrites in vercel.json.
+ */
+export const LEGAL_PAGES: Record<string, string> = {
+  '/privacy': '/legal/privacy.html',
+  '/privacy-policy': '/legal/privacy.html',
+  '/terms': '/legal/terms.html',
+  '/data-deletion': '/legal/data-deletion.html',
+}
+
+function legalPages(): Plugin {
+  const middleware: Connect.NextHandleFunction = (req, _res, next) => {
+    const m = /^([^?#]*?)\/?(\?.*)?$/.exec(req.url ?? '')
+    const file = m && req.method === 'GET' ? LEGAL_PAGES[m[1]] : undefined
+    if (file) req.url = file + (m?.[2] ?? '')
+    next()
+  }
+  return {
+    name: 'legal-pages',
+    configureServer: (server) => void server.middlewares.use(middleware),
+    configurePreviewServer: (server) => void server.middlewares.use(middleware),
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['VITE_', 'FEATURE_'])
   return {
-    plugins: [react(), sharePreview(env.VITE_DEV_API_PROXY || 'http://localhost:4000')],
+    plugins: [react(), sharePreview(env.VITE_DEV_API_PROXY || 'http://localhost:4000'), legalPages()],
     // FEATURE_* flags (e.g. FEATURE_FACE_RECOGNITION) are exposed to the app like VITE_* vars.
     envPrefix: ['VITE_', 'FEATURE_'],
     resolve: {

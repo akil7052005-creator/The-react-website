@@ -11,6 +11,13 @@
       "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|TelegramBot|Twitterbot|Slackbot|LinkedInBot|Discordbot|SkypeUriPreview|Pinterest|Applebot).*" }],
       "destination": "https://the-react-website-production.up.railway.app/api/v1/public/og/select/:token"
     },
+    { "source": "/privacy", "destination": "/legal/privacy.html" },
+    { "source": "/privacy/", "destination": "/legal/privacy.html" },
+    { "source": "/privacy-policy", "destination": "/legal/privacy.html" },
+    { "source": "/terms", "destination": "/legal/terms.html" },
+    { "source": "/terms/", "destination": "/legal/terms.html" },
+    { "source": "/data-deletion", "destination": "/legal/data-deletion.html" },
+    { "source": "/data-deletion/", "destination": "/legal/data-deletion.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

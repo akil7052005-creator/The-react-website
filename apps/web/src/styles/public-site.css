@@ -499,6 +499,19 @@
   border-top: 1px solid #2e2e2e;
   font-size: 13px;
   color: #9a9a9a;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+.pub-copy p {
+  margin: 0;
+}
+.pub-legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
 }
 
 @media (max-width: 900px) {

@@ -133,9 +133,17 @@ function Footer() {
           </div>
         </div>
       </div>
-      <p className="pub-wrap pub-copy">
-        © {new Date().getFullYear()} {APP_NAME}. All rights reserved.
-      </p>
+      <div className="pub-wrap pub-copy">
+        <p>
+          © {new Date().getFullYear()} {APP_NAME}. All rights reserved.
+        </p>
+        {/* Plain pages (public/legal), not app routes: a normal link loads them. */}
+        <nav className="pub-legal" aria-label="Legal">
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/terms">Terms of Service</a>
+          <a href="/data-deletion">Data deletion</a>
+        </nav>
+      </div>
     </footer>
   )
 }
