@@ -42,6 +42,11 @@ describe('plan cards', () => {
     expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'QR & Setup', 'Face Recognition'])
   })
 
+  it('VIP with no fair-use cap says plain "Unlimited customer events"', () => {
+    const uncapped = plan({ ...(VIP.limits as object), fairUseEventsPerMonth: null }, 'ALL_ACCESS')
+    expect(planLimitLines(uncapped)[0]).toBe('Unlimited customer events')
+  })
+
   it('a monthly upload limit an admin sets still shows', () => {
     const capped = plan({ ...(PRO.limits as object), uploadGbPerMonth: 500 }, 'PRO')
     expect(planLimitLines(capped)).toContain('500 GB of uploads a month (all events)')

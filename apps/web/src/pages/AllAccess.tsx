@@ -26,7 +26,7 @@ function rows(current: PlanDto, vip: PlanDto) {
   ]
 }
 
-/** VIP: unlimited events (fair use), unlimited photos, customer favourites, QR & Setup and Face Recognition. */
+/** VIP: unlimited events (fair use only if the plan sets a cap), unlimited photos, customer favourites, QR & Setup and Face Recognition. */
 function AllAccess() {
   const plans = usePlans()
   const sub = useSubscription()
@@ -39,7 +39,7 @@ function AllAccess() {
 
   return (
     <div className="stack">
-      <PageHeader eyebrow="Plans" featureBadge="Top tier" title="VIP" subtitle="Unlimited customer events (fair use), unlimited photos, customer favourites, QR & Setup and Face Recognition." />
+      <PageHeader eyebrow="Plans" featureBadge="Top tier" title="VIP" subtitle={`Unlimited customer events${vip && quotaOf(vip.limits).fairUseEventsPerMonth !== null ? ' (fair use)' : ''}, unlimited photos, customer favourites, QR & Setup and Face Recognition.`} />
 
       <div className="lux lux-catchy">
         <div className="grid grid-2" style={{ alignItems: 'center' }}>
