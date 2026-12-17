@@ -123,9 +123,9 @@ test('client: code check, picking within the limit, Selection tab, submit', asyn
 
   await page.getByRole('link', { name: /^Open Haldi/ }).click()
   await page.getByRole('button', { name: 'Select photo', exact: true }).first().click()
-  await expect(page.locator('.cp-counter')).toHaveText(/Selected: 1\s*\/ 2/)
+  await expect(page.locator('.cp-counter')).toHaveText('Selected: 1')
   await page.getByRole('button', { name: 'Select photo', exact: true }).first().click()
-  await expect(page.locator('.cp-counter')).toHaveText(/Selected: 2\s*\/ 2/)
+  await expect(page.locator('.cp-counter')).toHaveText('Selected: 2')
 
   // The Selection tab: tapping a photo removes it.
   await page.locator('.cp-counter').click()

@@ -148,13 +148,12 @@ export function ClientTabs({ selection, active }: { selection: ClientSelectionDt
   )
 }
 
-/** "Selected: N" (of the limit), kept on screen while scrolling a folder. */
+/** "Selected: N", kept on screen while scrolling a folder. Just the count: the limit (if the studio set one) is enforced, not shown here. */
 export function SelectedCounter({ selection }: { selection: ClientSelectionDto }) {
   const { selected } = selection.counts
   return (
     <Link to={`/selection/${selection.id}/selected`} className="cp-counter" aria-live="polite" aria-label={`Selected: ${selected}. Open my selection`}>
       <i className="bi bi-check-circle-fill" aria-hidden="true" /> Selected: {selected}
-      {selection.selectionLimit !== null && <span> / {selection.selectionLimit}</span>}
     </Link>
   )
 }

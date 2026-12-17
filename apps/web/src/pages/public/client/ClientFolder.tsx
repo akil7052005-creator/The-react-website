@@ -301,8 +301,7 @@ function FolderPage({ selection, folderId }: { selection: ClientSelectionDto; fo
             </span>
           )}
           <span className="cp-bar-selected">
-            <i className={selection.pickIcon === 'heart' ? 'bi bi-heart-fill' : 'bi bi-check-lg'} aria-hidden="true" /> {nf.format(c.selected)}
-            {selection.selectionLimit !== null && ` / ${nf.format(selection.selectionLimit)}`} Selected Photos
+            <i className={selection.pickIcon === 'heart' ? 'bi bi-heart-fill' : 'bi bi-check-lg'} aria-hidden="true" /> {nf.format(c.selected)} Selected Photos
           </span>
         </div>
         <SubmitSelection selection={selection} compact />

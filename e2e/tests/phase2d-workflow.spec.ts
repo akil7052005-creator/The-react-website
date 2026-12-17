@@ -107,12 +107,14 @@ test('client: a note on a photo reaches the studio; picks beyond the limit are r
   // The limit is 2: the third pick is refused with a message.
   const select = page.getByRole('button', { name: 'Select photo', exact: true })
   await select.first().click()
-  await expect(page.locator('.cp-counter')).toHaveText(/Selected: 1\s*\/ 2/)
+  await expect(page.locator('.cp-counter')).toHaveText('Selected: 1')
   await select.first().click()
-  await expect(page.locator('.cp-counter')).toHaveText(/Selected: 2\s*\/ 2/)
+  await expect(page.locator('.cp-counter')).toHaveText('Selected: 2')
+  // Top bar: the count only, no "/ 2" (the limit is still enforced below).
+  await expect(page.locator('.cp-bar-selected')).toHaveText('2 Selected Photos')
   await select.first().click()
   await expect(page.getByText('You can select up to 2 photos')).toBeVisible()
-  await expect(page.locator('.cp-counter')).toHaveText(/Selected: 2\s*\/ 2/)
+  await expect(page.locator('.cp-counter')).toHaveText('Selected: 2')
   // The server refuses it too.
   await login(page)
   const photos: { id: string; pickedBy: string[]; comments: { text: string }[] }[] = await (await page.request.get(`/api/v1/selections/${sel.id}/photos`)).json()
