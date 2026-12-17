@@ -230,7 +230,6 @@ test('guest: a photo that isn’t clear brings up the note with an ✕, then tak
   await give(Buffer.from(plain[0].buffer), 'plain.png')
   await note.getByRole('button', { name: 'Use this photo anyway' }).click({ timeout: 90_000 })
   await guest.getByRole('button', { name: 'Use this selfie' }).click()
-  await guest.getByRole('checkbox').check()
   await guest.getByRole('button', { name: 'Register' }).click()
   await expect(guest.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
   expect(await guestsOf(page, p.id)).toMatchObject([{ number: 1, name: 'Ravi' }])
@@ -251,7 +250,6 @@ test('guest: a photo that isn’t clear brings up the note with an ✕, then tak
     }
     await shot(guest, 'photo-taken')
     await use.click()
-    await guest.getByRole('checkbox').check()
     await guest.getByRole('button', { name: 'Register' }).click()
     await expect(guest.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
     expect(await guestsOf(page, p.id)).toMatchObject([{ number: 1, name: 'Ravi' }])

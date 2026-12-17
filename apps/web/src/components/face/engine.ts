@@ -226,6 +226,22 @@ export async function selfieFacesOn(canvas: HTMLCanvasElement) {
   return aroundToo(canvas, (picture) => faceapi.detectAllFaces(picture, finderOptions(faceapi, 10)).withFaceLandmarks())
 }
 
+let warmed: Promise<void> | null = null
+/**
+ * Loads the photo checker and runs it once on an empty picture. A phone's first run takes seconds (the graphics
+ * card is set up then), so the guest's page does it while they fill in the form, not when they tap Next.
+ * Once per page.
+ */
+export function warmUpFaceFinder() {
+  warmed ??= loadFaceFinder()
+    .then((faceapi) => faceapi.detectAllFaces(Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), finderOptions(faceapi, 1)).withFaceLandmarks())
+    .then(() => undefined)
+    .catch(() => {
+      warmed = null
+    })
+  return warmed
+}
+
 /** The same for a photo file. */
 export async function findSelfieFaces(photo: Blob, maxEdge = SAFE_EDGE) {
   const [, canvas] = await Promise.all([loadFaceFinder(), toCanvas(photo, maxEdge)])

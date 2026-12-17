@@ -703,19 +703,6 @@ button.fr-photo:disabled {
   justify-self: center;
   min-height: 44px;
 }
-.fg-consent {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  cursor: pointer;
-  line-height: 1.5;
-}
-.fg-consent input {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin-top: 2px;
-}
 .fg-privacy summary {
   min-height: 44px;
   display: flex;

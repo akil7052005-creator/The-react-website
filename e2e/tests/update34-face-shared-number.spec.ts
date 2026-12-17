@@ -45,8 +45,6 @@ test('guest: a family on one number registers one by one and sits together in th
     await guest.getByRole('button', { name: 'Next' }).click()
     await guest.locator('input[type=file]:not([capture])').setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: picture })
     await guest.getByRole('button', { name: 'Use this selfie' }).click()
-    await expect(guest.getByRole('checkbox')).not.toBeChecked() // each person agrees for themselves
-    await guest.getByRole('checkbox').check()
     await guest.getByRole('button', { name: 'Register' }).click()
     await expect(guest.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
   }

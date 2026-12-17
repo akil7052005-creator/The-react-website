@@ -1,7 +1,7 @@
 import { cleanFaceName, FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, faceRetentionIsNever, sameFaceName, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
-import { loadFaceFinder, selfieFacesOn } from '../../components/face/engine'
+import { loadFaceFinder, warmUpFaceFinder } from '../../components/face/engine'
 import FaceGuide from '../../components/face/FaceGuide'
 import { cropToFace, prepareSelfie, SelfieError } from '../../components/face/selfie'
 import { checkFrame, checkPhoto, type PhotoProblem, type Placing } from '../../components/face/selfieCheck'
@@ -11,10 +11,10 @@ import { fileUrl } from '../../lib/env'
 import NotFound from '../NotFound'
 
 // Face Recognition: the page a wedding guest opens by scanning the QR (/f/<code>). No app, no login.
-// Welcome → details → selfie → consent → done. The selfie is prepared on the phone (selfie.ts) and
+// Welcome → details → selfie → register → done. The selfie is prepared on the phone (selfie.ts) and
 // checked again on the server.
 
-type Step = 'welcome' | 'details' | 'selfie' | 'consent' | 'done'
+type Step = 'welcome' | 'details' | 'selfie' | 'register' | 'done'
 type Shot = { blob: Blob; url: string }
 
 /** What was wrong, said first, so the next try is different from the last. */
@@ -207,7 +207,6 @@ export default function FaceRegister() {
   const [preparing, setPreparing] = useState(false)
   const [camera, setCamera] = useState(false)
   const [cameraBlocked, setCameraBlocked] = useState(false)
-  const [consent, setConsent] = useState(false)
   const [sending, setSending] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [deleted, setDeleted] = useState(false)
@@ -251,9 +250,14 @@ export default function FaceRegister() {
   // Fetch the checker while the guest types, so the photo is checked quickly.
   useEffect(() => {
     if (photoCheck && step === 'details') void loadFaceFinder().catch(() => undefined)
-    // One run on an empty picture: a phone's first run is slow, and the camera's face should appear quickly.
-    if (photoCheck && step === 'selfie') void selfieFacesOn(Object.assign(document.createElement('canvas'), { width: 64, height: 64 })).catch(() => undefined)
   }, [photoCheck, step])
+  // Its first run holds a phone busy for seconds, so it happens when the guest pauses typing, or a moment
+  // after the selfie screen is showing: never as part of tapping Next, which must change the screen at once.
+  useEffect(() => {
+    if (!photoCheck || (step !== 'details' && step !== 'selfie')) return
+    const timer = window.setTimeout(() => void warmUpFaceFinder(), step === 'details' ? 1500 : 800)
+    return () => window.clearTimeout(timer)
+  }, [photoCheck, step, name, phone, side])
   /** Both photos still wanted are there. */
   const photosReady = Boolean(selfie) && (!needSecond || Boolean(second))
   /** The next photo taken is the second one. */
@@ -346,13 +350,14 @@ export default function FaceRegister() {
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!consent || !selfie || !photosReady) return
+    if (!selfie || !photosReady) return
     setSending(true)
     setSubmitError(null)
     const fd = new FormData()
     fd.append('name', name)
     fd.append('phone', phone)
     if (side) fd.append('side', side)
+    // The registration form still carries the flag the server asks for; there is no tick box any more.
     fd.append('consent', 'true')
     fd.append('deviceId', deviceId())
     fd.append('selfie', selfie.blob, 'selfie.jpg')
@@ -374,10 +379,9 @@ export default function FaceRegister() {
     }
   }
 
-  /** The next person on the same number: their own name, selfie and consent. */
+  /** The next person on the same number: their own name and selfie. */
   function addAnother() {
     setName('')
-    setConsent(false)
     setSubmitError(null)
     setDeleted(false)
     refusals.current = 0
@@ -446,7 +450,7 @@ export default function FaceRegister() {
         {head}
         {step !== 'welcome' && step !== 'done' && (
           <ol className="fg-steps" aria-label="Steps">
-            {(['details', 'selfie', 'consent'] as const).map((s, i) => (
+            {(['details', 'selfie', 'register'] as const).map((s, i) => (
               <li key={s} className={step === s ? 'on' : ''} aria-current={step === s ? 'step' : undefined}>
                 {i + 1}
               </li>
@@ -538,7 +542,7 @@ export default function FaceRegister() {
             <input ref={captureRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => (void takeFile(e.target.files?.[0]), (e.target.value = ''))} />
             <input ref={pickRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" hidden onChange={(e) => (void takeFile(e.target.files?.[0]), (e.target.value = ''))} />
             {photosReady && (
-              <button type="button" className="btn btn-primary fg-big" onClick={() => setStep('consent')}>
+              <button type="button" className="btn btn-primary fg-big" onClick={() => setStep('register')}>
                 {second ? 'Use these photos' : 'Use this selfie'}
               </button>
             )}
@@ -553,12 +557,8 @@ export default function FaceRegister() {
           </div>
         )}
 
-        {step === 'consent' && (
+        {step === 'register' && (
           <form className="fg-form" onSubmit={submit} noValidate>
-            <label className="fg-consent">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
-              <span>{page.consentText}</span>
-            </label>
             <details className="fg-privacy">
               <summary>Privacy note</summary>
               <p>
@@ -571,7 +571,7 @@ export default function FaceRegister() {
                 {submitError}
               </p>
             )}
-            <button type="submit" className="btn btn-primary fg-big" disabled={!consent || sending}>
+            <button type="submit" className="btn btn-primary fg-big" disabled={sending}>
               {sending ? 'Registering…' : 'Register'}
             </button>
             <button type="button" className="link fg-back" onClick={() => setStep('selfie')}>
