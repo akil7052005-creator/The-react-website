@@ -119,7 +119,7 @@ export function UploadFoldersModal({
   const limitsQ = useQuery({ queryKey: UPLOAD_LIMITS_KEY, queryFn: () => api.get<UploadLimitsDto>('/me/upload-limits') })
   // Face Recognition's People page: when this event has registered guests, they can be found as it uploads.
   const faceLive = useFaceLive()
-  const faceQ = useQuery({ queryKey: ['face', 'people', selectionId], queryFn: () => api.get<FacePeopleDto>(peopleBase(selectionId)), enabled: open && faceLive, retry: false })
+  const faceQ = useQuery({ queryKey: ['face', 'people', selectionId], queryFn: () => api.get<FacePeopleDto>(peopleBase(selectionId)), enabled: open && faceLive, retry: false, meta: { silent: true } })
   const guestCount = faceQ.data?.guests.length ?? 0
   const [findGuests, setFindGuests] = useState(true)
   const [reading, setReading] = useState<UploadReading | null>(null)

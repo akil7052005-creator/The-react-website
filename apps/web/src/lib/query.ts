@@ -38,7 +38,10 @@ export function toastError(e: unknown, fallback = 'Something went wrong. Please 
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (e) => {
+    onError: (e, query) => {
+      // A check nobody asked for (`meta: { silent: true }`, e.g. the upload window asking whether the event has
+      // face guests) must not open the upgrade dialog: the page just carries on without its answer.
+      if (query.meta?.silent) return
       dispatchGlobal(e)
     },
   }),
