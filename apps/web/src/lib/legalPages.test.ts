@@ -38,6 +38,16 @@ describe('legal pages', () => {
     }
   })
 
+  it('name the business and its address as on the registration certificate, the same as the website footer', () => {
+    const address = CONTACT.find((c) => c.label === 'Address')!.value
+    expect(address).toBe('80, GN Complex, Satri Road, Coimbatore, Tamil Nadu 641009')
+    for (const p of PAGES) {
+      const html = page(p.file)
+      expect(html, `${p.file} legal name`).toContain('WEDMANAGE')
+      expect(html, `${p.file} address`).toContain(address)
+    }
+  })
+
   it('every "On this page" link points at a heading that exists', () => {
     for (const p of PAGES) {
       const html = page(p.file)
