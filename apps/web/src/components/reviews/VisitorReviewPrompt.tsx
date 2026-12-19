@@ -1,7 +1,8 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { VISITOR_REVIEW_TEXT_MAX, visitorReviewSchema } from '@weddyzone/shared'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, isApiError } from '../../lib/api'
+import { PUBLIC_APP_REVIEWS_KEY } from './reviewsApi'
 import { ReviewsBoundary, StarInput } from './Stars'
 
 /** How long a visitor stays on the Home page before the card slides in (only time with the tab in view counts). */
@@ -31,7 +32,7 @@ function rememberAsked() {
  * "Enjoying the site? Leave us a review": a small card in the corner (a bar at the bottom on phones), not a pop-up that
  * blocks the page. Shown once per browser, after more than 3 minutes on the public Home page. Closing it with ✕ or
  * "No thanks" counts as the answer: it does not come back. A review goes to the same place as studios' reviews,
- * tagged Visitor, and shows on the Home page only after the admin approves it.
+ * tagged Visitor, and shows on the Home page at once (the admin can switch it off or hide it).
  */
 export function VisitorReviewPrompt({ enabled, openRequest = 0 }: { enabled: boolean; openRequest?: number }) {
   // Shown by the 3-minute timer.
@@ -79,9 +80,14 @@ function PromptCard({ onClose, focusKey }: { onClose: () => void; focusKey: numb
   const [done, setDone] = useState(false)
   const card = useRef<HTMLElement>(null)
 
+  const client = useQueryClient()
   const send = useMutation({
     mutationFn: (body: { name: string; rating: number; text?: string; website?: string }) => api.post<{ ok: true }>('/public/app-reviews', body),
-    onSuccess: () => setDone(true),
+    onSuccess: () => {
+      setDone(true)
+      // The review is already on the page: reload the list so it shows in the box behind the card, not only on the next visit.
+      void client.invalidateQueries({ queryKey: PUBLIC_APP_REVIEWS_KEY })
+    },
     onError: (e) =>
       setErrors({ form: isApiError(e) && e.status === 429 ? 'You have sent a few already. Please try again later.' : isApiError(e) ? e.message : 'Could not send your review. Please try again.' }),
   })
@@ -122,7 +128,7 @@ function PromptCard({ onClose, focusKey }: { onClose: () => void; focusKey: numb
         <div className="rv-visit-done" role="status">
           <i className="bi bi-heart-fill" aria-hidden="true" />
           <h2 id="rv-visit-title">Thank you!</h2>
-          <p>Your review is with us. It will appear on this page once we have approved it.</p>
+          <p>Your review is now on this page.</p>
         </div>
       ) : (
         <form onSubmit={submit} noValidate>
@@ -147,7 +153,7 @@ function PromptCard({ onClose, focusKey }: { onClose: () => void; focusKey: numb
             <label htmlFor="rv-visit-site">Website</label>
             <input id="rv-visit-site" type="text" tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} />
           </div>
-          <p className="rv-visit-note">Your name and review may be shown on our website after we approve it.</p>
+          <p className="rv-visit-note">Your name and review will be shown on our website.</p>
           {errors.form && (
             <p className="field-error" role="alert">
               {errors.form}

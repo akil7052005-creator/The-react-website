@@ -213,7 +213,7 @@ function ReviewsRow({ reviews }: { reviews: PublicHomeReviewDto[] }) {
 
 /**
  * Wedmanage home page, under "How it works": studios' reviews of Wedmanage and couples' reviews of their studios, each
- * marked which it is. Approved reviews only; hidden when there are none (or Reviews is off), and the heading names only
+ * marked which it is. Only the reviews that are switched on; hidden when there are none (or Reviews is off), and the heading names only
  * who is there.
  */
 function HomeReviewsInner({ onWrite }: { onWrite?: () => void }) {
@@ -221,7 +221,7 @@ function HomeReviewsInner({ onWrite }: { onWrite?: () => void }) {
   const d = q.data
   if (!d) return null
   if (!d.reviews.length) {
-    // Nothing approved yet: visitors who can write one see an invitation instead of an empty gap. Otherwise nothing at all.
+    // No review yet: visitors who can write one see an invitation instead of an empty gap. Otherwise nothing at all.
     if (!d.on || !onWrite) return null
     return (
       <section className="pub-section rv-home" aria-labelledby="rv-home-title">

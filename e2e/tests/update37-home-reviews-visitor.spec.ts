@@ -4,7 +4,7 @@ import { login, uniqueTag } from './helpers'
 // Home page reviews (REVIEWS_ENABLED=true on the API; the visitor tests skip when it is off):
 //  1. the reviews row glides right to left when the cards don't fit, holds still on hover / touch / focus, and just sits when they fit;
 //  2. a visitor who stays 3 minutes is asked once for a review (never twice in the same browser, answered or not);
-//  3. the review is stored as a Visitor review and shows on Home only after the admin turns on Show on Home.
+//  3. the review is stored as a Visitor review and shows on Home at once; the admin can switch it off (Show on Home).
 
 const ADMIN = { email: 'admin@weddyzone.app', password: 'Admin@2026' }
 const tag = uniqueTag()
@@ -146,6 +146,8 @@ test.describe('visitor review card', () => {
     await prompt(page).getByRole('button', { name: 'Send review' }).click()
     await expect(prompt(page).getByText('Thank you!')).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('wm-visitor-review-asked'))).not.toBeNull()
+    // No approval step: the review is already in the reviews section behind the card.
+    await expect(page.locator('.rv-home-card', { hasText: who(info.project.name) }).first()).toBeAttached()
     await page.clock.runFor(8000)
     await expect(prompt(page)).toHaveCount(0)
 
@@ -193,7 +195,7 @@ test.describe('visitor review card', () => {
     expect(await page.evaluate(() => localStorage.getItem('wm-visitor-review-asked'))).toBeNull()
   })
 
-  test('admin: the Visitor review waits in App Reviews; Show on Home puts it on the Home page, tagged Visitor', async ({ page, browser }, info) => {
+  test('admin: the Visitor review is on the Home page by itself, tagged Visitor; Show on Home takes it down and puts it back', async ({ page, browser }, info) => {
     test.skip(info.project.name !== 'desktop', 'Admin screen: desktop run only')
     test.skip(!(await reviewsOn(page)), 'REVIEWS_ENABLED is off')
     const name = who('desktop')
@@ -202,22 +204,8 @@ test.describe('visitor review card', () => {
       await v.goto('/')
       return v
     }
-    // Not on Home before approval.
+    // On Home with no admin step.
     let v = await home()
-    await expect(v.locator('.rv-home-card', { hasText: name })).toHaveCount(0)
-    await v.close()
-
-    await login(page, ADMIN.email, ADMIN.password)
-    await page.goto('/admin/app-reviews')
-    const row = page.getByTestId('app-reviews-table').getByRole('row', { name: new RegExp(name) })
-    await expect(row).toContainText('Visitor')
-    await expect(row).toContainText('Easy to use <i>and quick</i>')
-    await expect(row.getByRole('checkbox')).not.toBeChecked()
-    await row.getByRole('checkbox').click({ force: true })
-    await expect(page.getByText('Shown on the home page')).toBeVisible()
-    await expect(row.getByRole('checkbox')).toBeChecked()
-
-    v = await home()
     const shown = v.locator('.rv-home-card', { hasText: name }).first()
     await expect(shown).toBeAttached()
     await expect(shown.locator('.rv-home-tag')).toHaveText('Visitor')
@@ -225,11 +213,27 @@ test.describe('visitor review card', () => {
     await expect(v.locator('#rv-home-title')).toContainText('visitors')
     await v.close()
 
-    // Switching it off takes it away again.
+    await login(page, ADMIN.email, ADMIN.password)
+    await page.goto('/admin/app-reviews')
+    const row = page.getByTestId('app-reviews-table').getByRole('row', { name: new RegExp(name) })
+    await expect(row).toContainText('Visitor')
+    await expect(row).toContainText('Easy to use <i>and quick</i>')
+    await expect(row.getByRole('checkbox')).toBeChecked()
+
+    // Switching it off takes it away.
     await row.getByRole('checkbox').click({ force: true })
+    await expect(page.getByText('Removed from the home page')).toBeVisible()
     await expect(row.getByRole('checkbox')).not.toBeChecked()
     v = await home()
     await expect(v.locator('.rv-home-card', { hasText: name })).toHaveCount(0)
+    await v.close()
+
+    // And switching it on puts it back.
+    await row.getByRole('checkbox').click({ force: true })
+    await expect(page.getByText('Shown on the home page')).toBeVisible()
+    await expect(row.getByRole('checkbox')).toBeChecked()
+    v = await home()
+    await expect(v.locator('.rv-home-card', { hasText: name }).first()).toBeAttached()
     await v.close()
   })
 })

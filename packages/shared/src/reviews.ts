@@ -1,5 +1,5 @@
 // Reviews (behind REVIEWS_ENABLED). A) Customers rate the studio from their photo-selection page.
-// B) Studios rate Wedmanage from the dashboard; approved ones appear on the Wedmanage home page.
+// B) Studios rate Wedmanage from the dashboard; the ones they allow appear on the Wedmanage home page by themselves.
 
 import { z } from 'zod'
 import { dateSchema } from './validators'
@@ -186,7 +186,7 @@ export interface PublicHomeReviewDto {
   text: string | null
 }
 
-/** Home page "What studios and couples say" (approved only). */
+/** Home page "What studios, couples and visitors say" (only the reviews that are switched on). */
 export interface PublicAppReviewsDto {
   /** Reviews are on (REVIEWS_ENABLED): the home page asks visitors for a review only then. */
   on: boolean

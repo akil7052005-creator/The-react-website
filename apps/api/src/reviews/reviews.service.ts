@@ -26,10 +26,10 @@ import type { OpenGallery } from '../selections/selections.service'
 
 // Reviews. A) A customer rates the studio from their photo-selection page (one review per project);
 // the studio gets a bell notification, sees it on Reviews, and may show it on My Website.
-// B) A studio rates Wedmanage from its dashboard; the admin may show it on the home page when the
-// studio allowed it. C) A visitor on the public home page rates Wedmanage (stored in the same table as B,
-// source VISITOR, no studio); it needs the same Show on Home from the admin. Popup state lives here (review_prompt_state), so it follows the user across
-// devices. Review text is stored as typed and always shown as plain text.
+// B) A studio rates Wedmanage from its dashboard; when the studio allowed it, the review goes on the home page by
+// itself. C) A visitor on the public home page rates Wedmanage (stored in the same table as B, source VISITOR, no
+// studio); it goes on the home page by itself too. In both cases the admin's Show on Home switch (and Hide) takes a
+// review down again. Popup state lives here (review_prompt_state), so it follows the user across devices. Review text is stored as typed and always shown as plain text.
 
 const r1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10)
 const DAY = 86_400_000
@@ -229,7 +229,8 @@ export class ReviewsService {
     const key = this.studioKey(studioId)
     try {
       await this.prisma.$transaction([
-        this.prisma.appReview.create({ data: { studioId, userId, rating: b.rating, text: b.text || null, publicOk: b.publicOk } }),
+        // On the home page at once when the studio allowed it; the admin can still switch it off or hide it.
+        this.prisma.appReview.create({ data: { studioId, userId, rating: b.rating, text: b.text || null, publicOk: b.publicOk, showOnHome: b.publicOk } }),
         this.prisma.reviewPromptState.upsert({ where: { promptKey: key }, create: { promptKey: key, audience: 'studio', studioId, reviewed: true }, update: { reviewed: true } }),
       ])
     } catch (e) {
@@ -243,14 +244,15 @@ export class ReviewsService {
   // ---------------------------------------------------------------- C) visitor → Wedmanage (public home page)
 
   /**
-   * One review from the home page. Stored with no studio, and not shown anywhere until the admin turns on Show on Home
-   * (the same approval step as a studio's review). A bot that fills the hidden "website" field gets the same answer and nothing is stored.
+   * One review from the home page (the box or the 3-minute card). Stored with no studio and shown on the home page at
+   * once; the admin can switch it off (Show on Home) or Hide it. A bot that fills the hidden "website" field gets the same
+   * answer and nothing is stored.
    */
   async visitorSubmit(b: { name: string; rating: number; text?: string; website?: string }) {
     this.assertOn()
     if (b.website) return { ok: true }
-    await this.prisma.appReview.create({ data: { source: 'VISITOR', visitorName: b.name, rating: b.rating, text: b.text || null, publicOk: true } })
-    this.log.log(`visitor review (${b.rating}★) waiting for approval`)
+    await this.prisma.appReview.create({ data: { source: 'VISITOR', visitorName: b.name, rating: b.rating, text: b.text || null, publicOk: true, showOnHome: true } })
+    this.log.log(`visitor review (${b.rating}★) shown on the home page`)
     return { ok: true }
   }
 
@@ -318,7 +320,7 @@ export class ReviewsService {
 
   // ---------------------------------------------------------------- public
 
-  /** Home page: approved reviews only. Studios: the studio allowed it and the admin chose it. Couples: the studio shows it on its website and the admin chose it. */
+  /** Home page: studios (the studio allowed it) and visitors show by themselves until the admin switches one off or hides it. Couples: the studio shows it on its website and the admin chose it. */
   async publicAppReviews(): Promise<PublicAppReviewsDto> {
     if (!this.on) return { on: false, average: null, total: 0, reviews: [] }
     const [rows, visitors, couples] = await Promise.all([

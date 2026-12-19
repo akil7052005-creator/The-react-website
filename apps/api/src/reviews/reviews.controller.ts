@@ -173,7 +173,7 @@ export class AdminAppReviewsController {
   }
 }
 
-/** The Wedmanage home page and a studio's My Website. Approved / chosen reviews only. */
+/** The Wedmanage home page and a studio's My Website. Reviews that are switched on only. */
 @ApiTags('reviews')
 @Public()
 @Controller('public')
@@ -186,7 +186,7 @@ export class PublicReviewsController {
     return this.reviews.publicAppReviews()
   }
 
-  /** A visitor's review from the home page. Waits for the admin's Show on Home. */
+  /** A visitor's review from the home page. It shows on the home page at once; the admin can switch it off or hide it. */
   @Post('app-reviews')
   @HttpCode(201)
   @VisitorThrottle()

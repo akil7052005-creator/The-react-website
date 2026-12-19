@@ -121,22 +121,32 @@ test('studio: bell, Reviews page, My Website; text stays plain text', async ({ p
   await expect(section).toContainText('<b>Amazing</b>')
 })
 
-test('admin: App Reviews → Show on Home → the home page section', async ({ page, browser }) => {
+test('admin: a studio review it allowed is on the home page by itself; App Reviews → Show on Home takes it down and puts it back', async ({ page, browser }) => {
   test.skip(!sel, 'REVIEWS_ENABLED is off')
   await login(page, ADMIN.email, ADMIN.password)
   await page.goto('/admin/app-reviews')
   await expect(page.getByRole('heading', { name: 'App Reviews', level: 1 })).toBeVisible()
   const row = page.getByTestId('app-reviews-table').getByRole('row', { name: /Selection used to take us days/ })
   await expect(row).toContainText('Yes')
-  // The switch turns on once the server confirms.
-  await row.getByRole('checkbox').click({ force: true })
-  await expect(page.getByText('Shown on the home page')).toBeVisible()
+  // The studio allowed it, so it is on already: no admin step.
   await expect(row.getByRole('checkbox')).toBeChecked()
 
   const visitor = await (await browser.newContext()).newPage()
   await visitor.goto('/')
   const home = visitor.getByRole('region', { name: 'What studios say' })
   await expect(home).toBeVisible()
+  await expect(home).toContainText('Selection used to take us days. Now one link.')
+
+  // The admin can still take it down, and put it back.
+  await row.getByRole('checkbox').click({ force: true })
+  await expect(page.getByText('Removed from the home page')).toBeVisible()
+  await expect(row.getByRole('checkbox')).not.toBeChecked()
+  await visitor.reload()
+  await expect(visitor.getByRole('region', { name: 'What studios say' })).toHaveCount(0)
+  await row.getByRole('checkbox').click({ force: true })
+  await expect(page.getByText('Shown on the home page')).toBeVisible()
+  await expect(row.getByRole('checkbox')).toBeChecked()
+  await visitor.reload()
   await expect(home).toContainText('Selection used to take us days. Now one link.')
 
   // The couple's review (the studio shows it on My Website) goes on the home page only when the admin says so.

@@ -108,7 +108,7 @@ export default function AdminAppReviews() {
 
   return (
     <div className="stack rv-page">
-      <PageHeader title="App Reviews" subtitle="What studios and website visitors say about Wedmanage. A studio’s review can go on the home page only if the studio allowed it; a visitor’s review waits here until you turn on Show on Home." />
+      <PageHeader title="App Reviews" subtitle="What studios and website visitors say about Wedmanage. Studio reviews (when the studio allowed it) and visitor reviews go on the home page by themselves. To take one down, turn off Show on Home, or Hide it." />
       <div className="grid grid-2">
         <StatCard icon="star-fill" label="Average rating" value={q.data?.summary.average != null ? q.data.summary.average.toFixed(1) : '—'} tone="wine" />
         <StatCard icon="chat-square-heart" label="Total reviews" value={q.data?.summary.total ?? '—'} tone="royal" />
@@ -177,7 +177,7 @@ export default function AdminAppReviews() {
             {viewing.text ? <p className="rv-view-text">{viewing.text}</p> : <p className="muted">No written review.</p>}
             <p className="muted">
               {viewing.source === 'VISITOR'
-                ? 'Sent from the Wedmanage home page by a visitor. It shows there only after you turn on Show on Home.'
+                ? 'Sent from the Wedmanage home page by a visitor. It shows there by itself; turn off Show on Home to take it down.'
                 : viewing.publicOk
                   ? 'The studio allowed this review on the Wedmanage website.'
                   : 'The studio did not allow this review on the website.'}

@@ -213,7 +213,8 @@ function AppPrompt() {
   const [closed, setClosed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [publicOk, setPublicOk] = useState(false)
+  // Ticked to begin with: a studio's review goes on the Wedmanage home page by itself, unless the studio unticks this.
+  const [publicOk, setPublicOk] = useState(true)
   const [thanks, setThanks] = useState(false)
   const [alreadySeen] = useState(() => remembered(APP_SEEN))
   const quiet = useQuietMoment(Boolean(prompt?.show) && !alreadySeen)

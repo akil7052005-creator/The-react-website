@@ -1,4 +1,6 @@
 import './reviews-flag-on'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import request from 'supertest'
@@ -164,24 +166,32 @@ describe('Reviews', () => {
       await A.agent.post('/api/v1/reviews/app').send({ rating: 3, text: 'Good', publicOk: false }).expect(201)
     })
 
-    it('admin: Show on Home only when the studio allowed it; the home page shows approved ones only', async () => {
+    it('a studio review the studio allowed is on the home page by itself; one it did not allow never is; the admin can switch off or hide', async () => {
       await A.agent.get('/api/v1/admin/app-reviews').expect(403)
       const list = (await admin.get('/api/v1/admin/app-reviews').expect(200)).body
       expect(list.summary).toEqual({ total: 2, average: 4 })
       const allowed = list.data.find((r: { publicOk: boolean }) => r.publicOk)
       const notAllowed = list.data.find((r: { publicOk: boolean }) => !r.publicOk)
+      expect(allowed.showOnHome).toBe(true)
+      expect(notAllowed.showOnHome).toBe(false)
 
-      expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body).toEqual({ on: true, average: null, total: 0, reviews: [] })
-      await admin.patch(`/api/v1/admin/app-reviews/${notAllowed.id}/home`).send({ on: true }).expect(409)
-      await admin.patch(`/api/v1/admin/app-reviews/${allowed.id}/home`).send({ on: true }).expect(200)
+      // No admin step: it is already there.
       const home = (await pub().get('/api/v1/public/app-reviews').expect(200)).body
       expect(home).toMatchObject({ average: 5, total: 1, reviews: [{ rating: 5, text: 'Saves us hours every wedding <b>!</b>' }] })
       expect(home.reviews[0].studioName).toMatch(/^Test Studio/)
 
+      // The studio that said no stays off, whatever the admin does.
+      await admin.patch(`/api/v1/admin/app-reviews/${notAllowed.id}/home`).send({ on: true }).expect(409)
+
+      // The admin can still take one down, put it back, and hide it.
+      await admin.patch(`/api/v1/admin/app-reviews/${allowed.id}/home`).send({ on: false }).expect(200)
+      expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body.total).toBe(0)
+      await admin.patch(`/api/v1/admin/app-reviews/${allowed.id}/home`).send({ on: true }).expect(200)
+      expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body.total).toBe(1)
       await admin.patch(`/api/v1/admin/app-reviews/${allowed.id}/hide`).expect(204)
       expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body.total).toBe(0)
       expect((await admin.get('/api/v1/admin/app-reviews').expect(200)).body.summary.total).toBe(1)
-      expect(await prisma.adminAuditLog.count({ where: { action: { startsWith: 'app_review.' } } })).toBe(2)
+      expect(await prisma.adminAuditLog.count({ where: { action: { startsWith: 'app_review.' } } })).toBe(3)
     })
 
     it('admin: a couple’s review can go on the home page only while the studio shows it on its website', async () => {
@@ -226,19 +236,17 @@ describe('Reviews', () => {
       expect(await prisma.appReview.count({ where: { source: 'VISITOR' } })).toBe(0)
     })
 
-    it('is stored with no studio, tagged VISITOR, and waits for the admin: not on the home page, listed in admin', async () => {
+    it('is stored with no studio, tagged VISITOR, and is on the home page at once; the admin can switch it off or hide it', async () => {
       const body = { name: '  Priya   Raman ', rating: 5, text: 'Easy to use <b>and quick</b>' }
       expect((await post(body).expect(201)).body).toEqual({ ok: true })
       const row = await prisma.appReview.findFirstOrThrow({ where: { source: 'VISITOR' } })
-      expect(row).toMatchObject({ studioId: null, userId: null, source: 'VISITOR', visitorName: 'Priya Raman', rating: 5, text: 'Easy to use <b>and quick</b>', publicOk: true, showOnHome: false, hidden: false })
-      expect(await visitorCards()).toEqual([])
+      expect(row).toMatchObject({ studioId: null, userId: null, source: 'VISITOR', visitorName: 'Priya Raman', rating: 5, text: 'Easy to use <b>and quick</b>', publicOk: true, showOnHome: true, hidden: false })
 
-      // Admin → App Reviews lists it with the same Show on Home switch as a studio's review.
-      await A.agent.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: true }).expect(403)
+      // Admin → App Reviews lists it with the same Show on Home switch as a studio's review, already on.
+      await A.agent.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: false }).expect(403)
       const listed = (await admin.get('/api/v1/admin/app-reviews').expect(200)).body.data.find((r: { id: string }) => r.id === row.id)
-      expect(listed).toMatchObject({ source: 'VISITOR', studioId: null, studioName: 'Priya Raman', publicOk: true, showOnHome: false, rating: 5 })
+      expect(listed).toMatchObject({ source: 'VISITOR', studioId: null, studioName: 'Priya Raman', publicOk: true, showOnHome: true, rating: 5 })
 
-      await admin.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: true }).expect(200)
       const h = await home()
       expect(h.on).toBe(true)
       expect(await visitorCards()).toEqual([{ audience: 'visitor', studioName: 'Wedmanage', studioLogoUrl: null, customerName: 'Priya Raman', rating: 5, text: 'Easy to use <b>and quick</b>' }])
@@ -247,6 +255,8 @@ describe('Reviews', () => {
 
       await admin.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: false }).expect(200)
       expect(await visitorCards()).toEqual([])
+      await admin.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: true }).expect(200)
+      expect(await visitorCards()).toHaveLength(1)
       await admin.patch(`/api/v1/admin/app-reviews/${row.id}/hide`).expect(204)
       expect((await admin.get('/api/v1/admin/app-reviews').expect(200)).body.data.some((r: { id: string }) => r.id === row.id)).toBe(false)
     })
@@ -268,6 +278,21 @@ describe('Reviews', () => {
       let limited = 0
       for (let i = 0; i < 6; i++) if ((await post({ name: 'Rapid', rating: 4 })).status === 429) limited++
       expect(limited).toBeGreaterThan(0)
+    })
+
+    it('the migration switches on the reviews that were waiting: allowed and not hidden; the rest stay off', async () => {
+      const make = (name: string, data: object) =>
+        prisma.appReview.create({ data: { source: 'VISITOR', visitorName: name, rating: 5, publicOk: true, showOnHome: false, ...data } })
+      const waiting = await make('Waiting visitor', {})
+      const hidden = await make('Hidden visitor', { hidden: true })
+      const refused = await make('Refused visitor', { publicOk: false })
+      const sql = readFileSync(join(__dirname, '../prisma/migrations/20261223090000_reviews_show_on_home_by_default/migration.sql'), 'utf8')
+      await prisma.$executeRawUnsafe(sql)
+      const on = async (id: string) => (await prisma.appReview.findUniqueOrThrow({ where: { id } })).showOnHome
+      expect(await on(waiting.id)).toBe(true)
+      expect(await on(hidden.id)).toBe(false)
+      expect(await on(refused.id)).toBe(false)
+      await prisma.appReview.deleteMany({ where: { id: { in: [waiting.id, hidden.id, refused.id] } } })
     })
   })
 })

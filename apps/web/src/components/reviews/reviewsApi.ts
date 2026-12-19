@@ -39,9 +39,11 @@ export function useAdminCoupleReviews() {
   return useQuery({ queryKey: reviewKeys.adminCouples, queryFn: () => api.get<AdminCoupleReviewDto[]>('/admin/app-reviews/couples') })
 }
 
+export const PUBLIC_APP_REVIEWS_KEY = ['public-app-reviews'] as const
+
 /** Public pages: null when Reviews is off (404) or anything goes wrong, so the section simply isn't shown. */
 export function usePublicAppReviews() {
-  return useQuery({ queryKey: ['public-app-reviews'], queryFn: () => api.get<PublicAppReviewsDto>('/public/app-reviews').catch(() => null), retry: false, staleTime: 5 * 60_000 })
+  return useQuery({ queryKey: PUBLIC_APP_REVIEWS_KEY, queryFn: () => api.get<PublicAppReviewsDto>('/public/app-reviews').catch(() => null), retry: false, staleTime: 5 * 60_000 })
 }
 
 export function useSiteReviews(slug: string, enabled: boolean) {
