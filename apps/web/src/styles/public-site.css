@@ -1118,12 +1118,76 @@
   background: #000;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
-.pub-video-frame iframe {
+.pub-video-frame iframe,
+.pub-video-frame video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border: 0;
+  background: #000;
+}
+/* Under the player: the demo and the guide videos; the one playing is white. */
+.pub-video-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pub-video-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 240px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.pub-video-pick:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.pub-video-pick:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.pub-video-pick.on {
+  border-color: #fff;
+  background: #fff;
+  color: #1a1a1a;
+}
+.pub-video-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  font-size: 13px;
+  font-weight: 700;
+}
+.pub-video-pick.on .pub-video-n {
+  background: #e0144a;
+  color: #fff;
+}
+.pub-video-t {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pub-video-t strong {
+  font-size: 14px;
+  line-height: 1.25;
+}
+.pub-video-t small {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.72;
 }
 .pub-video-x {
   position: absolute;

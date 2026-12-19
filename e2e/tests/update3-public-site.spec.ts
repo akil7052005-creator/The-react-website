@@ -33,6 +33,61 @@ test('home: one h1, the hero with its card, sections, footer; alt text; no sidew
   await expect(page.getByRole('dialog', { name: 'Log in' })).toBeVisible()
 })
 
+test('Watch demo: the Quotation to Team guide sits under the demo in the same popup; one click switches, Esc stops it', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>player</p>' }))
+  await page.goto('/')
+  const demo = page.getByRole('button', { name: 'Watch demo video' })
+  await demo.click()
+  const popup = page.getByRole('dialog', { name: 'Wedmanage demo' })
+  const list = popup.getByRole('group', { name: 'More videos' })
+  const first = list.getByRole('button', { name: /Product demo/ })
+  const guide = list.getByRole('button', { name: /Quotation to Team guide/ })
+  // Opens on the demo; the guide is listed under it.
+  await expect(popup.locator('iframe[title="Wedmanage demo"]')).toBeVisible()
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
+  await expect(guide).toHaveAttribute('aria-pressed', 'false')
+  await expect(guide).toContainText('4 min')
+
+  // One click: the guide replaces the demo (its own file, not YouTube) and the list shows which one plays.
+  await guide.click()
+  const video = popup.locator('video')
+  await expect(video).toHaveAttribute('src', '/videos/quotation-to-team-guide.mp4')
+  await expect(video).toHaveAttribute('poster', '/videos/quotation-to-team-guide.jpg')
+  await expect(video).toHaveAttribute('controls', '')
+  await expect(popup.locator('iframe')).toHaveCount(0)
+  await expect(guide).toHaveAttribute('aria-pressed', 'true')
+  await expect(first).toHaveAttribute('aria-pressed', 'false')
+  const box = await video.boundingBox()
+  expect(Math.abs(box!.width / box!.height - 16 / 9)).toBeLessThan(0.02)
+  expect(box!.width).toBeLessThanOrEqual(900)
+  await noSidewaysScroll(page, 'guide video')
+  // The files are really served by the site.
+  const file = await request.get('/videos/quotation-to-team-guide.mp4', { headers: { Range: 'bytes=0-1023' } })
+  expect([200, 206]).toContain(file.status())
+  expect(file.headers()['content-type']).toBe('video/mp4')
+  const poster = await request.get('/videos/quotation-to-team-guide.jpg')
+  expect(poster.status()).toBe(200)
+  expect(poster.headers()['content-type']).toBe('image/jpeg')
+
+  // Back to the demo: the guide player is gone.
+  await first.click()
+  await expect(popup.locator('iframe[title="Wedmanage demo"]')).toBeVisible()
+  await expect(popup.locator('video')).toHaveCount(0)
+
+  // Esc stops the guide too; the popup opens on the demo again next time.
+  await guide.click()
+  await expect(video).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(popup).toHaveCount(0)
+  await expect(page.locator('video')).toHaveCount(0)
+  await demo.click()
+  await expect(popup.locator('iframe[title="Wedmanage demo"]')).toBeVisible()
+  await expect(popup.locator('video')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('Watch demo: beside Start Free Trial (same height); plays YouTube in a popup that closes and stops it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
