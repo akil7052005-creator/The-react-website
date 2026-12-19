@@ -233,3 +233,93 @@ test.describe('visitor review card', () => {
     await v.close()
   })
 })
+
+// No approved review yet: the Home page shows an invitation box instead of nothing, and a Write a review button opens the
+// same card as the 3-minute prompt. (The server's answers are stubbed here, so these run with Reviews on or off.)
+test.describe('Write a review box', () => {
+  const empty = (on = true) => ({ on, average: null, total: 0, reviews: [] })
+  async function stub(page: Page, body: unknown) {
+    await page.route('**/api/v1/public/app-reviews', (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }) : route.continue(),
+    )
+  }
+  const prompt = (page: Page) => page.locator('aside.rv-visit')
+  const box = (page: Page) => page.getByRole('region', { name: 'What people say' })
+
+  test('no review yet: an invitation box under How it works; Write a review opens the card at once, and the review is sent once', async ({ page }) => {
+    await stub(page, empty())
+    const posts: unknown[] = []
+    await page.route('**/api/v1/public/app-reviews', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
+    })
+    await page.clock.install()
+    await page.goto('/')
+    await expect(box(page)).toBeVisible()
+    await expect(box(page).getByText('Be the first to review')).toBeVisible()
+    await expect(page.locator('.rv-viewport')).toHaveCount(0)
+    // It sits where the reviews row sits, right under How it works, and does not widen the page.
+    expect(await page.locator('section[aria-labelledby="how"] + section').getAttribute('aria-labelledby')).toBe('rv-home-title')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+    await expect(prompt(page)).toHaveCount(0)
+
+    await box(page).getByRole('button', { name: 'Write a review' }).click()
+    await expect(prompt(page)).toBeVisible()
+    await expect(prompt(page).getByRole('heading', { name: 'Enjoying the site?' })).toBeVisible()
+    await expect(prompt(page).getByRole('button', { name: 'Rate 1 out of 5' })).toBeFocused()
+    expect(await page.evaluate(() => localStorage.getItem('wm-visitor-review-asked'))).not.toBeNull()
+    await page.waitForTimeout(700) // let it finish sliding in
+    const card = (await prompt(page).boundingBox())!
+    expect(card.y + card.height).toBeLessThanOrEqual(page.viewportSize()!.height)
+
+    await prompt(page).getByRole('button', { name: 'Rate 4 out of 5' }).click()
+    await prompt(page).getByLabel('Your name').fill('Meena')
+    await prompt(page).getByRole('button', { name: 'Send review' }).click()
+    await expect(prompt(page).getByText('Thank you!')).toBeVisible()
+    expect(posts).toEqual([{ name: 'Meena', rating: 4 }])
+    await page.clock.runFor(8000)
+    await expect(prompt(page)).toHaveCount(0)
+    // The 3-minute card does not come after a review the visitor wrote by choice.
+    await page.clock.runFor(AFTER * 3)
+    await expect(prompt(page)).toHaveCount(0)
+  })
+
+  test('a visitor who closed the 3-minute card earlier can still write a review from the box', async ({ page }) => {
+    await stub(page, empty())
+    await page.addInitScript(() => localStorage.setItem('wm-visitor-review-asked', 'earlier'))
+    await page.goto('/')
+    await box(page).getByRole('button', { name: 'Write a review' }).click()
+    await expect(prompt(page)).toBeVisible()
+    await prompt(page).getByRole('button', { name: 'No thanks' }).click()
+    await expect(prompt(page)).toHaveCount(0)
+    await box(page).getByRole('button', { name: 'Write a review' }).click()
+    await expect(prompt(page)).toBeVisible()
+  })
+
+  test('Reviews off: no box and no button', async ({ page }) => {
+    await stub(page, empty(false))
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(box(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Write a review' })).toHaveCount(0)
+  })
+
+  test('with reviews showing: the same button sits under the row and opens the card', async ({ page }) => {
+    await stubReviews(page, 4)
+    await page.goto('/')
+    await expect(viewport(page)).toBeVisible()
+    await expect(page.getByText('Be the first to review')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Write a review' }).click()
+    await expect(prompt(page)).toBeVisible()
+  })
+
+  test('a signed-in studio on a public page (/about) gets no box and no button', async ({ page }) => {
+    await login(page)
+    await stub(page, empty())
+    await page.goto('/about')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(box(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Write a review' })).toHaveCount(0)
+  })
+})

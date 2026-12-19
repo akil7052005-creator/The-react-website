@@ -216,10 +216,35 @@ function ReviewsRow({ reviews }: { reviews: PublicHomeReviewDto[] }) {
  * marked which it is. Approved reviews only; hidden when there are none (or Reviews is off), and the heading names only
  * who is there.
  */
-function HomeReviewsInner() {
+function HomeReviewsInner({ onWrite }: { onWrite?: () => void }) {
   const q = usePublicAppReviews()
   const d = q.data
-  if (!d || !d.reviews.length) return null
+  if (!d) return null
+  if (!d.reviews.length) {
+    // Nothing approved yet: visitors who can write one see an invitation instead of an empty gap. Otherwise nothing at all.
+    if (!d.on || !onWrite) return null
+    return (
+      <section className="pub-section rv-home" aria-labelledby="rv-home-title">
+        <div className="pub-wrap">
+          <h2 id="rv-home-title" className="pub-h2">
+            What people say
+          </h2>
+          <div className="pub-card rv-home-empty">
+            <span className="rv-stars lg" aria-hidden="true">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <i key={n} className="bi bi-star" />
+              ))}
+            </span>
+            <h3>Be the first to review</h3>
+            <p>No reviews yet. Tell others what you think of Wedmanage.</p>
+            <button type="button" className="pub-btn" onClick={onWrite}>
+              Write a review
+            </button>
+          </div>
+        </div>
+      </section>
+    )
+  }
   const sides = (['studio', 'couple', 'visitor'] as const).filter((a) => d.reviews.some((r) => r.audience === a)).map((a) => `${a}s`)
   const who = sides.length > 1 ? `${sides.slice(0, -1).join(', ')} and ${sides[sides.length - 1]}` : sides[0]
   const visitors = d.reviews.some((r) => r.audience === 'visitor')
@@ -237,13 +262,21 @@ function HomeReviewsInner() {
           </p>
         )}
         <ReviewsRow reviews={d.reviews} />
+        {onWrite && d.on && (
+          <p className="rv-home-write">
+            <button type="button" className="pub-btn ghost" onClick={onWrite}>
+              Write a review
+            </button>
+          </p>
+        )}
       </div>
     </section>
   )
 }
-export const HomeReviewsSection = () => (
+/** `onWrite`: given only to visitors who may write a review (reviews on, nobody signed in); it adds the Write a review buttons. */
+export const HomeReviewsSection = ({ onWrite }: { onWrite?: () => void }) => (
   <ReviewsBoundary>
-    <HomeReviewsInner />
+    <HomeReviewsInner onWrite={onWrite} />
   </ReviewsBoundary>
 )
 

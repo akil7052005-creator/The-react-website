@@ -422,6 +422,31 @@
   font-size: 0.85rem;
 }
 
+/* Home page, no approved review yet: one inviting box with a Write a review button. */
+.rv-home-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 32px 24px;
+  text-align: center;
+}
+.rv-home-empty h3 {
+  justify-content: center;
+  margin: 6px 0 0;
+}
+.rv-home-empty p {
+  margin: 0 0 14px;
+  color: #6b6b6b;
+}
+/* With reviews showing: the same button, centred under the row. */
+.rv-home-write {
+  display: flex;
+  justify-content: center;
+  margin: 24px 0 0;
+}
+
 /* Admin → App Reviews: the Visitor tag beside a visitor's name. */
 .rv-admin-tag {
   margin-left: 8px;

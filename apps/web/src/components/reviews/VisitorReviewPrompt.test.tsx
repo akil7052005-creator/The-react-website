@@ -161,3 +161,73 @@ describe('visitor review prompt (Home page, once per browser)', () => {
     expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({ website: 'http://spam.example' })
   })
 })
+
+describe('Write a review button (opens the same card at once)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    window.localStorage.clear()
+    vi.mocked(api.post).mockReset()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  // `press(n)` is the nth press of the button.
+  const mount = (enabled = true) => {
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    const ui = (n: number) => (
+      <QueryClientProvider client={client}>
+        <VisitorReviewPrompt enabled={enabled} openRequest={n} />
+      </QueryClientProvider>
+    )
+    const r = render(ui(0))
+    return { press: (n: number) => r.rerender(ui(n)) }
+  }
+
+  it('opens the card straight away, with the keyboard on the first star', () => {
+    const { press } = mount()
+    expect(card()).toBeNull()
+    press(1)
+    expect(card()).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Rate 1 out of 5' }))
+  })
+
+  it('counts as the answer: the 3-minute card does not come on top of it, or after it', () => {
+    const { press } = mount()
+    press(1)
+    expect(visitorAlreadyAsked()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    wait(10 * VISITOR_PROMPT_AFTER_MS)
+    expect(card()).toBeNull()
+  })
+
+  it('opens again on every press, even in a browser that was already asked', () => {
+    window.localStorage.setItem(VISITOR_PROMPT_KEY, 'earlier')
+    const { press } = mount()
+    press(1)
+    expect(card()).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'No thanks' }))
+    expect(card()).toBeNull()
+    press(2)
+    expect(card()).toBeInTheDocument()
+  })
+
+  it('sends the review the same way as the 3-minute card', async () => {
+    vi.mocked(api.post).mockResolvedValue({ ok: true })
+    const { press } = mount()
+    press(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Rate 5 out of 5' }))
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Meena' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send review' }))
+    await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith('/public/app-reviews', { name: 'Meena', rating: 5 }))
+    expect(await screen.findByText('Thank you!')).toBeInTheDocument()
+  })
+
+  it('does nothing when reviews are off or a studio is signed in (enabled is false)', () => {
+    const { press } = mount(false)
+    press(1)
+    expect(card()).toBeNull()
+    expect(visitorAlreadyAsked()).toBe(false)
+  })
+})

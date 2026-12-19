@@ -33,8 +33,17 @@ function rememberAsked() {
  * "No thanks" counts as the answer: it does not come back. A review goes to the same place as studios' reviews,
  * tagged Visitor, and shows on the Home page only after the admin approves it.
  */
-export function VisitorReviewPrompt({ enabled }: { enabled: boolean }) {
-  const [shown, setShown] = useState(false)
+export function VisitorReviewPrompt({ enabled, openRequest = 0 }: { enabled: boolean; openRequest?: number }) {
+  // Shown by the 3-minute timer.
+  const [timed, setTimed] = useState(false)
+  // The Write a review button in the reviews section counts its presses in `openRequest`; the card is open for the latest
+  // press until the visitor closes it (`closedRequest` is the press they closed).
+  const [closedRequest, setClosedRequest] = useState(0)
+  const asked = enabled && openRequest > 0 && openRequest !== closedRequest
+  // A press is the visitor's own choice, so it counts as the answer: the 3-minute card does not come on top of it or after it.
+  useEffect(() => {
+    if (asked) rememberAsked()
+  }, [asked])
   useEffect(() => {
     if (!enabled || visitorAlreadyAsked()) return
     let seen = 0
@@ -43,19 +52,25 @@ export function VisitorReviewPrompt({ enabled }: { enabled: boolean }) {
       if (seen <= VISITOR_PROMPT_AFTER_MS) return
       window.clearInterval(tick)
       // Another tab may have asked in the meantime.
-      if (!visitorAlreadyAsked() && rememberAsked()) setShown(true)
+      if (!visitorAlreadyAsked() && rememberAsked()) setTimed(true)
     }, 1000)
     return () => window.clearInterval(tick)
   }, [enabled])
-  if (!shown) return null
+  if (!timed && !asked) return null
   return (
     <ReviewsBoundary>
-      <PromptCard onClose={() => setShown(false)} />
+      <PromptCard
+        onClose={() => {
+          setTimed(false)
+          setClosedRequest(openRequest)
+        }}
+        focusKey={asked ? openRequest : 0}
+      />
     </ReviewsBoundary>
   )
 }
 
-function PromptCard({ onClose }: { onClose: () => void }) {
+function PromptCard({ onClose, focusKey }: { onClose: () => void; focusKey: number }) {
   const [rating, setRating] = useState(0)
   const [name, setName] = useState('')
   const [text, setText] = useState('')
@@ -70,6 +85,11 @@ function PromptCard({ onClose }: { onClose: () => void }) {
     onError: (e) =>
       setErrors({ form: isApiError(e) && e.status === 429 ? 'You have sent a few already. Please try again later.' : isApiError(e) ? e.message : 'Could not send your review. Please try again.' }),
   })
+
+  // Opened (or asked for again) by the visitor's own button press: put the keyboard on the first star. The 3-minute card never takes focus.
+  useEffect(() => {
+    if (focusKey > 0) card.current?.querySelector<HTMLElement>('.rv-star-btn')?.focus()
+  }, [focusKey])
 
   // After "Thank you", the card closes by itself.
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { trialOffer } from '@weddyzone/shared'
+import { useState } from 'react'
 import aboutJpg from '../../../assets/Wedding_image.jpg'
 import heroJpg from '../../../assets/home-hero-mandap.jpg'
 import { useMeQuery } from '../../../auth/AuthProvider'
@@ -42,6 +43,8 @@ export default function Home({ panel }: { panel?: Arrival }) {
   const signedIn = Boolean(useMeQuery({ cached: true }).data?.studio)
   // Visitors only: reviews must be on (the server says so) and nobody is signed in.
   const askForReview = usePublicAppReviews().data?.on === true && !signedIn
+  // Counts the presses of the Write a review buttons; the review card opens on each.
+  const [writeRequest, setWriteRequest] = useState(0)
   return (
     <PublicShell panel={panel}>
       <section className="pub-hero pub-hero-fixed">
@@ -91,7 +94,7 @@ export default function Home({ panel }: { panel?: Arrival }) {
         </div>
       </section>
 
-      <HomeReviewsSection />
+      <HomeReviewsSection onWrite={askForReview ? () => setWriteRequest((n) => n + 1) : undefined} />
 
       <section className="pub-section alt" id="about" aria-labelledby="about-title">
         <div className="pub-wrap pub-about">
@@ -127,7 +130,7 @@ export default function Home({ panel }: { panel?: Arrival }) {
       </section>
 
       <PricingSection />
-      <VisitorReviewPrompt enabled={askForReview} />
+      <VisitorReviewPrompt enabled={askForReview} openRequest={writeRequest} />
     </PublicShell>
   )
 }
