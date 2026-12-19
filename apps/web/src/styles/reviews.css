@@ -283,11 +283,78 @@
   gap: 8px;
   margin: -8px 0 24px;
 }
-.rv-home-grid,
 .rv-site-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 16px;
+}
+/* Home page reviews: a row of fixed-width cards. Few cards sit still in the middle; more than fit glide right to left. */
+.rv-viewport {
+  position: relative;
+  overflow: hidden;
+}
+.rv-track {
+  display: flex;
+  gap: 16px;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.rv-set {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+.rv-home-card {
+  flex: 0 0 min(320px, 82vw);
+  width: min(320px, 82vw);
+}
+.rv-viewport.scrolling {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+}
+.rv-viewport.scrolling .rv-track {
+  max-width: none;
+  margin: 0;
+  animation: rv-marquee var(--rv-secs, 40s) linear infinite;
+  will-change: transform;
+}
+.rv-viewport.scrolling .rv-set {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+@keyframes rv-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-1 * var(--rv-shift, 0px)));
+  }
+}
+/* Held still: a finger on it, or keyboard focus inside; a mouse over it too (not on touch screens, where "hover" sticks after a tap). */
+.rv-viewport.held .rv-track,
+.rv-viewport:focus-within .rv-track {
+  animation-play-state: paused;
+}
+@media (hover: hover) {
+  .rv-viewport:hover .rv-track {
+    animation-play-state: paused;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Nothing moves: the one row can be scrolled by hand. */
+  .rv-viewport.scrolling {
+    overflow-x: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .rv-viewport.scrolling .rv-track {
+    animation: none;
+  }
+  .rv-viewport.scrolling .rv-clone {
+    display: none;
+  }
 }
 .rv-home-card,
 .rv-site-card {
@@ -330,6 +397,10 @@
   background: #ffe9ef;
   color: #9c0f36;
 }
+.rv-home-tag.visitor {
+  background: #e8f6ee;
+  color: #1c6b3c;
+}
 .rv-home-card figcaption img {
   width: 36px;
   height: 36px;
@@ -349,4 +420,133 @@
 .rv-site-card figcaption span {
   color: var(--site-muted, #6b5a60);
   font-size: 0.85rem;
+}
+
+/* Admin → App Reviews: the Visitor tag beside a visitor's name. */
+.rv-admin-tag {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+/* ---------------------------------------------------------------- Home page: "Enjoying the site? Leave us a review" */
+
+.rv-visit {
+  position: fixed;
+  /* Bottom left: the green WhatsApp button sits bottom right. */
+  left: 20px;
+  bottom: 20px;
+  z-index: 800;
+  width: min(340px, calc(100vw - 32px));
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: #fff;
+  color: #1a1a1a;
+  box-shadow: 0 14px 40px rgba(20, 10, 14, 0.28);
+  animation: rv-visit-in 0.35s ease-out;
+}
+@keyframes rv-visit-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.rv-visit h2 {
+  margin: 0 28px 2px 0;
+  font-size: 1.05rem;
+}
+.rv-visit-sub {
+  margin: 0 0 10px;
+  color: #6b6b6b;
+  font-size: 0.9rem;
+}
+.rv-visit-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #6b6b6b;
+  cursor: pointer;
+}
+.rv-visit-x:hover {
+  background: #f1eef0;
+}
+.rv-visit-field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.rv-visit-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.rv-visit-field input,
+.rv-visit-field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #d9d3d6;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9rem;
+}
+.rv-visit-field textarea {
+  resize: vertical;
+}
+.rv-visit-field.has-error input,
+.rv-visit-field.has-error textarea {
+  border-color: #c0143c;
+}
+/* Off the screen, not display:none, which some bots skip. */
+.rv-visit-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.rv-visit-note {
+  margin: 0 0 10px;
+  color: #6b6b6b;
+  font-size: 0.75rem;
+}
+.rv-visit-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.rv-visit-done {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding-right: 20px;
+}
+.rv-visit-done i {
+  color: #e0144a;
+  font-size: 1.4rem;
+}
+.rv-visit-done p {
+  margin: 0;
+  color: #444;
+  font-size: 0.9rem;
+}
+@media (max-width: 640px) {
+  /* Phones: a bar along the bottom, with room on the right for the WhatsApp button. */
+  .rv-visit {
+    right: 84px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-visit {
+    animation: none;
+  }
 }

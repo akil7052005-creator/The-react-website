@@ -27,7 +27,8 @@ import type { OpenGallery } from '../selections/selections.service'
 // Reviews. A) A customer rates the studio from their photo-selection page (one review per project);
 // the studio gets a bell notification, sees it on Reviews, and may show it on My Website.
 // B) A studio rates Wedmanage from its dashboard; the admin may show it on the home page when the
-// studio allowed it. Popup state lives here (review_prompt_state), so it follows the user across
+// studio allowed it. C) A visitor on the public home page rates Wedmanage (stored in the same table as B,
+// source VISITOR, no studio); it needs the same Show on Home from the admin. Popup state lives here (review_prompt_state), so it follows the user across
 // devices. Review text is stored as typed and always shown as plain text.
 
 const r1 = (n: number | null) => (n === null ? null : Math.round(n * 10) / 10)
@@ -239,14 +240,29 @@ export class ReviewsService {
     return { ok: true }
   }
 
+  // ---------------------------------------------------------------- C) visitor → Wedmanage (public home page)
+
+  /**
+   * One review from the home page. Stored with no studio, and not shown anywhere until the admin turns on Show on Home
+   * (the same approval step as a studio's review). A bot that fills the hidden "website" field gets the same answer and nothing is stored.
+   */
+  async visitorSubmit(b: { name: string; rating: number; text?: string; website?: string }) {
+    this.assertOn()
+    if (b.website) return { ok: true }
+    await this.prisma.appReview.create({ data: { source: 'VISITOR', visitorName: b.name, rating: b.rating, text: b.text || null, publicOk: true } })
+    this.log.log(`visitor review (${b.rating}★) waiting for approval`)
+    return { ok: true }
+  }
+
   // ---------------------------------------------------------------- admin
 
   private appDto(r: Prisma.AppReviewGetPayload<{ include: { studio: { select: { name: true; logoFileId: true } } } }>): AppReviewDto {
     return {
       id: r.id,
       studioId: r.studioId,
-      studioName: r.studio.name,
-      studioLogoUrl: r.studio.logoFileId ? fileUrls.public(r.studio.logoFileId) : null,
+      source: r.source === 'VISITOR' ? 'VISITOR' : 'STUDIO',
+      studioName: r.studio?.name ?? r.visitorName ?? 'Visitor',
+      studioLogoUrl: r.studio?.logoFileId ? fileUrls.public(r.studio.logoFileId) : null,
       rating: r.rating,
       text: r.text,
       publicOk: r.publicOk,
@@ -304,26 +320,29 @@ export class ReviewsService {
 
   /** Home page: approved reviews only. Studios: the studio allowed it and the admin chose it. Couples: the studio shows it on its website and the admin chose it. */
   async publicAppReviews(): Promise<PublicAppReviewsDto> {
-    if (!this.on) return { average: null, total: 0, reviews: [] }
-    const [rows, couples] = await Promise.all([
+    if (!this.on) return { on: false, average: null, total: 0, reviews: [] }
+    const [rows, visitors, couples] = await Promise.all([
       this.prisma.appReview.findMany({
         where: { publicOk: true, showOnHome: true, hidden: false, studio: { removedAt: null } },
         include: { studio: { select: { name: true, logoFileId: true } } },
         orderBy: { createdAt: 'desc' },
         take: 12,
       }),
+      this.prisma.appReview.findMany({ where: { source: 'VISITOR', publicOk: true, showOnHome: true, hidden: false }, orderBy: { createdAt: 'desc' }, take: 12 }),
       this.prisma.customerReview.findMany({ where: { ...this.publishedByStudio, showOnHome: true }, include: { studio: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 12 }),
     ])
-    const total = rows.length
+    const total = rows.length + visitors.length
     const reviews = [
       ...rows.map((r) => ({
         at: r.createdAt,
-        card: { audience: 'studio' as const, studioName: r.studio.name, studioLogoUrl: r.studio.logoFileId ? fileUrls.public(r.studio.logoFileId) : null, customerName: null, rating: r.rating, text: r.text },
+        card: { audience: 'studio' as const, studioName: r.studio?.name ?? '', studioLogoUrl: r.studio?.logoFileId ? fileUrls.public(r.studio.logoFileId) : null, customerName: null, rating: r.rating, text: r.text },
       })),
+      ...visitors.map((r) => ({ at: r.createdAt, card: { audience: 'visitor' as const, studioName: 'Wedmanage', studioLogoUrl: null, customerName: r.visitorName, rating: r.rating, text: r.text } })),
       ...couples.map((r) => ({ at: r.createdAt, card: { audience: 'couple' as const, studioName: r.studio.name, studioLogoUrl: null, customerName: r.customerName, rating: r.rating, text: r.text } })),
     ]
     return {
-      average: total ? r1(rows.reduce((n, r) => n + r.rating, 0) / total) : null,
+      on: true,
+      average: total ? r1([...rows, ...visitors].reduce((n, r) => n + r.rating, 0) / total) : null,
       total,
       reviews: reviews.sort((a, b) => b.at.getTime() - a.at.getTime()).map((r) => r.card),
     }

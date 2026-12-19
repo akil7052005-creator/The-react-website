@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { appReviewSchema, customerReviewSchema, reviewListQuerySchema, reviewSettingsSchema, reviewToggleSchema, type ReviewListQuery } from '@weddyzone/shared'
+import { appReviewSchema, customerReviewSchema, reviewListQuerySchema, reviewSettingsSchema, reviewToggleSchema, visitorReviewSchema, type ReviewListQuery } from '@weddyzone/shared'
 import type { Request } from 'express'
 import type { z } from 'zod'
 import { AuthUser, CurrentUser, Public, Roles, StudioId } from '../auth/auth.decorators'
@@ -16,6 +16,9 @@ import { ReviewsService } from './reviews.service'
 
 /** Review submissions: a few a minute per address at most. */
 const SubmitThrottle = () => Throttle({ default: { limit: 10, ttl: 60_000 } })
+
+/** Visitor reviews need no sign-in, so they are limited harder: ten an hour per address. */
+const VisitorThrottle = () => Throttle({ default: { limit: 10, ttl: 3_600_000 } })
 
 /** The customer, signed in to their photo-selection page with the selection code (X-Client-Token). */
 @ApiTags('reviews')
@@ -181,6 +184,15 @@ export class PublicReviewsController {
   @PublicThrottle()
   home() {
     return this.reviews.publicAppReviews()
+  }
+
+  /** A visitor's review from the home page. Waits for the admin's Show on Home. */
+  @Post('app-reviews')
+  @HttpCode(201)
+  @VisitorThrottle()
+  @ApiZodBody(visitorReviewSchema)
+  visitorSubmit(@Body(zod(visitorReviewSchema)) body: z.output<typeof visitorReviewSchema>) {
+    return this.reviews.visitorSubmit(body)
   }
 
   @Get('sites/:slug/reviews')

@@ -30,6 +30,23 @@ export type CustomerReviewInput = z.input<typeof customerReviewSchema>
 export const appReviewSchema = z.object({ rating, text, publicOk: z.boolean().default(false) })
 export type AppReviewInput = z.input<typeof appReviewSchema>
 
+/** A visitor's review of Wedmanage from the public home page: shorter text, a name that may be shown, and a hidden trap field for bots. */
+export const VISITOR_REVIEW_TEXT_MAX = 500
+export const visitorReviewSchema = z.object({
+  name: z.preprocess(
+    (v) => (typeof v === 'string' ? cleanReviewText(v).replace(/\s+/g, ' ') : v),
+    z.string({ error: 'Enter your name' }).min(2, 'Enter your name').max(60, 'At most 60 characters'),
+  ),
+  rating,
+  text: z.preprocess(
+    (v) => (typeof v === 'string' ? cleanReviewText(v) : v === null ? undefined : v),
+    z.string().max(VISITOR_REVIEW_TEXT_MAX, `At most ${VISITOR_REVIEW_TEXT_MAX} characters`).optional(),
+  ),
+  /** Real people never fill this (the form hides it); a bot that does is quietly ignored. */
+  website: z.string().max(200).optional(),
+})
+export type VisitorReviewInput = z.input<typeof visitorReviewSchema>
+
 export const reviewToggleSchema = z.object({ on: z.boolean() })
 
 const optionalHttps = z.preprocess(
@@ -126,7 +143,11 @@ export interface AppReviewPromptDto {
 
 export interface AppReviewDto {
   id: string
-  studioId: string
+  /** Null on a visitor's review. */
+  studioId: string | null
+  /** 'STUDIO': a studio's own review. 'VISITOR': someone on the public home page. */
+  source: 'STUDIO' | 'VISITOR'
+  /** The studio's name, or the name the visitor gave. */
   studioName: string
   studioLogoUrl: string | null
   rating: number
@@ -154,12 +175,12 @@ export interface AdminCoupleReviewDto {
 
 /** One card of the home page reviews section. */
 export interface PublicHomeReviewDto {
-  /** 'studio': a studio about Wedmanage. 'couple': a couple about the studio that photographed them. */
-  audience: 'studio' | 'couple'
+  /** 'studio': a studio about Wedmanage. 'couple': a couple about the studio that photographed them. 'visitor': someone from the home page about Wedmanage. */
+  audience: 'studio' | 'couple' | 'visitor'
   /** The studio that wrote it, or (for a couple) the studio it is about. */
   studioName: string
   studioLogoUrl: string | null
-  /** The couple's name; null on a studio's review. */
+  /** The couple's name, or the visitor's; null on a studio's review. */
   customerName: string | null
   rating: number
   text: string | null
@@ -167,9 +188,11 @@ export interface PublicHomeReviewDto {
 
 /** Home page "What studios and couples say" (approved only). */
 export interface PublicAppReviewsDto {
-  /** Of the studios' reviews only: couples rate their studio, not Wedmanage. */
+  /** Reviews are on (REVIEWS_ENABLED): the home page asks visitors for a review only then. */
+  on: boolean
+  /** Of the reviews of Wedmanage (studios and visitors) only: couples rate their studio, not Wedmanage. */
   average: number | null
-  /** How many studio reviews the average is of. */
+  /** How many reviews of Wedmanage the average is of. */
   total: number
   reviews: PublicHomeReviewDto[]
 }

@@ -5,6 +5,8 @@ import { useMeQuery } from '../../../auth/AuthProvider'
 import { HeroActions, SignupCard } from '../../../components/public/HeroSignup'
 import { PricingSection } from '../../../components/public/PricingSection'
 import { HomeReviewsSection } from '../../../components/reviews/ReviewWidgets'
+import { usePublicAppReviews } from '../../../components/reviews/reviewsApi'
+import { VisitorReviewPrompt } from '../../../components/reviews/VisitorReviewPrompt'
 import { PublicShell, SectionTitle, usePageMeta } from '../../../components/public/PublicShell'
 import type { Arrival } from '../../../components/public/SiteHeader'
 import { APP_NAME } from '../../../lib/brand'
@@ -38,6 +40,8 @@ export default function Home({ panel }: { panel?: Arrival }) {
   usePageMeta(...META[panel ?? 'home'])
   // /about, /pricing and /login also reach logged-in studios: no sign-up card for them.
   const signedIn = Boolean(useMeQuery({ cached: true }).data?.studio)
+  // Visitors only: reviews must be on (the server says so) and nobody is signed in.
+  const askForReview = usePublicAppReviews().data?.on === true && !signedIn
   return (
     <PublicShell panel={panel}>
       <section className="pub-hero pub-hero-fixed">
@@ -123,6 +127,7 @@ export default function Home({ panel }: { panel?: Arrival }) {
       </section>
 
       <PricingSection />
+      <VisitorReviewPrompt enabled={askForReview} />
     </PublicShell>
   )
 }

@@ -171,7 +171,7 @@ describe('Reviews', () => {
       const allowed = list.data.find((r: { publicOk: boolean }) => r.publicOk)
       const notAllowed = list.data.find((r: { publicOk: boolean }) => !r.publicOk)
 
-      expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body).toEqual({ average: null, total: 0, reviews: [] })
+      expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body).toEqual({ on: true, average: null, total: 0, reviews: [] })
       await admin.patch(`/api/v1/admin/app-reviews/${notAllowed.id}/home`).send({ on: true }).expect(409)
       await admin.patch(`/api/v1/admin/app-reviews/${allowed.id}/home`).send({ on: true }).expect(200)
       const home = (await pub().get('/api/v1/public/app-reviews').expect(200)).body
@@ -199,6 +199,7 @@ describe('Reviews', () => {
       ])
       await admin.patch(`/api/v1/admin/app-reviews/couples/${mine.id}/home`).send({ on: true }).expect(200)
       expect(await home()).toEqual({
+        on: true,
         average: null,
         total: 0,
         reviews: [expect.objectContaining({ audience: 'couple', customerName: 'Meena Raj', studioName: expect.stringMatching(/^Test Studio/), rating: mine.rating })],
@@ -208,6 +209,65 @@ describe('Reviews', () => {
       await A.agent.patch(`/api/v1/reviews/${mine.id}/website`).send({ on: false }).expect(200)
       expect((await home()).reviews).toEqual([])
       expect(await prisma.adminAuditLog.count({ where: { action: 'customer_review.home' } })).toBe(1)
+    })
+  })
+
+  describe('C) a visitor rates Wedmanage from the home page', () => {
+    const post = (body: object) => pub().post('/api/v1/public/app-reviews').send(body)
+    const home = async () => (await pub().get('/api/v1/public/app-reviews').expect(200)).body
+    const visitorCards = async () => (await home()).reviews.filter((r: { audience: string }) => r.audience === 'visitor')
+
+    it('checks the name, the rating and the length of the text', async () => {
+      await post({ rating: 5 }).expect(400)
+      await post({ name: 'A', rating: 5 }).expect(400)
+      await post({ name: 'Priya', rating: 0 }).expect(400)
+      await post({ name: 'Priya', rating: 6 }).expect(400)
+      await post({ name: 'Priya', rating: 5, text: 'x'.repeat(501) }).expect(400)
+      expect(await prisma.appReview.count({ where: { source: 'VISITOR' } })).toBe(0)
+    })
+
+    it('is stored with no studio, tagged VISITOR, and waits for the admin: not on the home page, listed in admin', async () => {
+      const body = { name: '  Priya   Raman ', rating: 5, text: 'Easy to use <b>and quick</b>' }
+      expect((await post(body).expect(201)).body).toEqual({ ok: true })
+      const row = await prisma.appReview.findFirstOrThrow({ where: { source: 'VISITOR' } })
+      expect(row).toMatchObject({ studioId: null, userId: null, source: 'VISITOR', visitorName: 'Priya Raman', rating: 5, text: 'Easy to use <b>and quick</b>', publicOk: true, showOnHome: false, hidden: false })
+      expect(await visitorCards()).toEqual([])
+
+      // Admin → App Reviews lists it with the same Show on Home switch as a studio's review.
+      await A.agent.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: true }).expect(403)
+      const listed = (await admin.get('/api/v1/admin/app-reviews').expect(200)).body.data.find((r: { id: string }) => r.id === row.id)
+      expect(listed).toMatchObject({ source: 'VISITOR', studioId: null, studioName: 'Priya Raman', publicOk: true, showOnHome: false, rating: 5 })
+
+      await admin.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: true }).expect(200)
+      const h = await home()
+      expect(h.on).toBe(true)
+      expect(await visitorCards()).toEqual([{ audience: 'visitor', studioName: 'Wedmanage', studioLogoUrl: null, customerName: 'Priya Raman', rating: 5, text: 'Easy to use <b>and quick</b>' }])
+      expect(h.total).toBe(1)
+      expect(h.average).toBe(5)
+
+      await admin.patch(`/api/v1/admin/app-reviews/${row.id}/home`).send({ on: false }).expect(200)
+      expect(await visitorCards()).toEqual([])
+      await admin.patch(`/api/v1/admin/app-reviews/${row.id}/hide`).expect(204)
+      expect((await admin.get('/api/v1/admin/app-reviews').expect(200)).body.data.some((r: { id: string }) => r.id === row.id)).toBe(false)
+    })
+
+    it('the hidden "website" field catches bots: the answer is the same, nothing is stored', async () => {
+      const before = await prisma.appReview.count()
+      expect((await post({ name: 'Bot', rating: 5, text: 'buy now', website: 'http://spam.example' }).expect(201)).body).toEqual({ ok: true })
+      expect(await prisma.appReview.count()).toBe(before)
+    })
+
+    it('studio reviews are unchanged: still one per studio, with their studio', async () => {
+      const studioRows = await prisma.appReview.findMany({ where: { source: 'STUDIO' } })
+      expect(studioRows.length).toBeGreaterThan(0)
+      for (const r of studioRows) expect(r.studioId).not.toBeNull()
+      await A.agent.post('/api/v1/reviews/app').send({ rating: 2 }).expect(409)
+    })
+
+    it('is limited to ten an hour per address', async () => {
+      let limited = 0
+      for (let i = 0; i < 6; i++) if ((await post({ name: 'Rapid', rating: 4 })).status === 429) limited++
+      expect(limited).toBeGreaterThan(0)
     })
   })
 })

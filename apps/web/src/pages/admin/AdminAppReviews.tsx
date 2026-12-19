@@ -108,7 +108,7 @@ export default function AdminAppReviews() {
 
   return (
     <div className="stack rv-page">
-      <PageHeader title="App Reviews" subtitle="What studios say about Wedmanage. A review can go on the home page only if the studio allowed it." />
+      <PageHeader title="App Reviews" subtitle="What studios and website visitors say about Wedmanage. A studio’s review can go on the home page only if the studio allowed it; a visitor’s review waits here until you turn on Show on Home." />
       <div className="grid grid-2">
         <StatCard icon="star-fill" label="Average rating" value={q.data?.summary.average != null ? q.data.summary.average.toFixed(1) : '—'} tone="wine" />
         <StatCard icon="chat-square-heart" label="Total reviews" value={q.data?.summary.total ?? '—'} tone="royal" />
@@ -141,6 +141,7 @@ export default function AdminAppReviews() {
                     <td className="pl-c-sno">{i + 1}</td>
                     <td>
                       <strong className="pl-name">{r.studioName}</strong>
+                      {r.source === 'VISITOR' && <span className="rv-home-tag visitor rv-admin-tag">Visitor</span>}
                     </td>
                     <td>
                       <Stars value={r.rating} size="sm" />
@@ -174,7 +175,13 @@ export default function AdminAppReviews() {
           <div className="rv-view">
             <Stars value={viewing.rating} size="lg" />
             {viewing.text ? <p className="rv-view-text">{viewing.text}</p> : <p className="muted">No written review.</p>}
-            <p className="muted">{viewing.publicOk ? 'The studio allowed this review on the Wedmanage website.' : 'The studio did not allow this review on the website.'}</p>
+            <p className="muted">
+              {viewing.source === 'VISITOR'
+                ? 'Sent from the Wedmanage home page by a visitor. It shows there only after you turn on Show on Home.'
+                : viewing.publicOk
+                  ? 'The studio allowed this review on the Wedmanage website.'
+                  : 'The studio did not allow this review on the website.'}
+            </p>
           </div>
         </Modal>
       )}

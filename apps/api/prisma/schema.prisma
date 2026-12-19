@@ -1769,11 +1769,17 @@ model CustomerReview {
   @@map("customer_reviews")
 }
 
-/// A studio's rating of Wedmanage. One per studio.
+/// A rating of Wedmanage. STUDIO: a studio's own, from its dashboard (one per studio). VISITOR: someone on the public
+/// home page (no studio; always waits for the admin's Show on Home before it appears there).
 model AppReview {
   id         String   @id @default(uuid()) @db.Uuid
-  studioId   String   @unique @map("studio_id") @db.Uuid
+  /// Null on a VISITOR review (Postgres lets many rows hold NULL under the unique index).
+  studioId   String?  @unique @map("studio_id") @db.Uuid
   userId     String?  @map("user_id") @db.Uuid
+  /// STUDIO | VISITOR.
+  source      String  @default("STUDIO")
+  /// The name a VISITOR gave; shown on the home page once approved.
+  visitorName String? @map("visitor_name")
   rating     Int
   text       String?
   /// The studio allowed Wedmanage to show it on its website.
@@ -1782,7 +1788,7 @@ model AppReview {
   hidden     Boolean  @default(false)
   createdAt  DateTime @default(now()) @map("created_at")
 
-  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  studio Studio? @relation(fields: [studioId], references: [id], onDelete: Cascade)
 
   @@index([showOnHome, publicOk, hidden])
   @@map("app_reviews")

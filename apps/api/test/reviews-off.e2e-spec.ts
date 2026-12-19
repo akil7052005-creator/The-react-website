@@ -35,7 +35,7 @@ describe('Reviews switched off', () => {
     await pub().post(`/api/v1/public/selection/${s.id}/review`).set('X-Client-Token', token).send({ rating: 5 }).expect(404)
     for (const path of ['/reviews', '/reviews/summary', '/reviews/projects', '/reviews/app-prompt', '/reviews/settings']) await A.agent.get(`/api/v1${path}`).expect(404)
     await A.agent.post('/api/v1/reviews/app').send({ rating: 5 }).expect(404)
-    expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body).toEqual({ average: null, total: 0, reviews: [] })
+    expect((await pub().get('/api/v1/public/app-reviews').expect(200)).body).toEqual({ on: false, average: null, total: 0, reviews: [] })
     const { slug } = await prisma.studio.findUniqueOrThrow({ where: { id: A.studioId } })
     expect((await pub().get(`/api/v1/public/sites/${slug}/reviews`).expect(200)).body).toEqual([])
     const created = await createAdmin(prisma, { email: 'ops-reviews-off@wedmanage.test', name: 'Ops' })

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { reviewSettingsSchema } from '@weddyzone/shared'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { reviewSettingsSchema, type PublicHomeReviewDto } from '@weddyzone/shared'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api, isApiError } from '../../lib/api'
@@ -109,6 +109,108 @@ export const GoogleReviewLinkCard = () => (
   </ReviewsBoundary>
 )
 
+/** Marquee speed, and how long it stays still after a finger lifts. */
+const MARQUEE_PX_PER_SEC = 45
+const RESUME_AFTER_TOUCH_MS = 2500
+
+const TAG: Record<PublicHomeReviewDto['audience'], string> = { studio: 'Studio', couple: 'Couple', visitor: 'Visitor' }
+const ICON: Record<PublicHomeReviewDto['audience'], string> = { studio: 'camera', couple: 'hearts', visitor: 'person-heart' }
+
+function ReviewCard({ r }: { r: PublicHomeReviewDto }) {
+  const couple = r.audience === 'couple'
+  const studio = r.audience === 'studio'
+  return (
+    <figure className="pub-card rv-home-card">
+      <Stars value={r.rating} />
+      {r.text && <blockquote>{r.text}</blockquote>}
+      <figcaption>
+        {r.studioLogoUrl ? <img src={fileUrl(r.studioLogoUrl)} alt="" loading="lazy" /> : <i className={`bi bi-${ICON[r.audience]}`} aria-hidden="true" />}
+        <span className="rv-home-who">
+          <span>{studio ? r.studioName : r.customerName}</span>
+          {couple && <small>about {r.studioName}</small>}
+        </span>
+        <span className={`rv-home-tag${r.audience === 'studio' ? '' : ` ${r.audience}`}`}>{TAG[r.audience]}</span>
+      </figcaption>
+    </figure>
+  )
+}
+
+/**
+ * The review cards. When they don't fit the width they glide from right to left in a loop (the set is drawn twice, the
+ * second copy hidden from screen readers); it holds still while the pointer is over it, a finger is on it or something
+ * inside has focus, and starts again a moment after a finger lifts. When they all fit, they just sit there. With
+ * "reduce motion" on, nothing moves and the row can be scrolled by hand instead.
+ */
+function ReviewsRow({ reviews }: { reviews: PublicHomeReviewDto[] }) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const firstSet = useRef<HTMLDivElement>(null)
+  const resume = useRef<number | undefined>(undefined)
+  const [run, setRun] = useState<{ on: boolean; shift: number; secs: number }>({ on: false, shift: 0, secs: 0 })
+  const [held, setHeld] = useState(false)
+
+  // Do the cards, side by side in one row, fit the width? (Cards have one fixed width, so this is a sum.)
+  useLayoutEffect(() => {
+    const v = viewport.current
+    const set = firstSet.current
+    if (!v || !set) return
+    const measure = () => {
+      const card = set.firstElementChild as HTMLElement | null
+      if (!card) return
+      const gap = parseFloat(getComputedStyle(set).columnGap) || 0
+      const row = reviews.length * card.offsetWidth + (reviews.length - 1) * gap
+      const on = row > v.clientWidth + 1
+      const next = { on, shift: Math.round(row + gap), secs: Math.max(20, Math.round(row / MARQUEE_PX_PER_SEC)) }
+      setRun((old) => (old.on === next.on && old.shift === next.shift && old.secs === next.secs ? old : next))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(v)
+    return () => ro.disconnect()
+  }, [reviews])
+
+  useLayoutEffect(() => () => window.clearTimeout(resume.current), [])
+
+  const touchStart = (e: ReactPointerEvent) => {
+    if (e.pointerType === 'mouse') return
+    window.clearTimeout(resume.current)
+    setHeld(true)
+  }
+  const touchEnd = (e: ReactPointerEvent) => {
+    if (e.pointerType === 'mouse') return
+    window.clearTimeout(resume.current)
+    resume.current = window.setTimeout(() => setHeld(false), RESUME_AFTER_TOUCH_MS)
+  }
+
+  return (
+    <div
+      ref={viewport}
+      className={`rv-viewport${run.on ? ' scrolling' : ''}${held ? ' held' : ''}`}
+      role="group"
+      aria-label="Reviews"
+      data-marquee={run.on ? 'on' : 'off'}
+      onPointerDown={touchStart}
+      onPointerUp={touchEnd}
+      onPointerCancel={touchEnd}
+      style={run.on ? ({ '--rv-shift': `${run.shift}px`, '--rv-secs': `${run.secs}s` } as CSSProperties) : undefined}
+    >
+      <div className="rv-track">
+        <div className="rv-set" ref={firstSet}>
+          {reviews.map((r, i) => (
+            <ReviewCard key={i} r={r} />
+          ))}
+        </div>
+        {run.on && (
+          <div className="rv-set rv-clone" aria-hidden="true">
+            {reviews.map((r, i) => (
+              <ReviewCard key={i} r={r} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 /**
  * Wedmanage home page, under "How it works": studios' reviews of Wedmanage and couples' reviews of their studios, each
  * marked which it is. Approved reviews only; hidden when there are none (or Reviews is off), and the heading names only
@@ -118,39 +220,23 @@ function HomeReviewsInner() {
   const q = usePublicAppReviews()
   const d = q.data
   if (!d || !d.reviews.length) return null
-  const studios = d.reviews.some((r) => r.audience !== 'couple')
-  const couples = d.reviews.some((r) => r.audience === 'couple')
+  const sides = (['studio', 'couple', 'visitor'] as const).filter((a) => d.reviews.some((r) => r.audience === a)).map((a) => `${a}s`)
+  const who = sides.length > 1 ? `${sides.slice(0, -1).join(', ')} and ${sides[sides.length - 1]}` : sides[0]
+  const visitors = d.reviews.some((r) => r.audience === 'visitor')
   return (
     <section className="pub-section rv-home" aria-labelledby="rv-home-title">
       <div className="pub-wrap">
         {/* The public page's section heading, written out: this file is also used inside the app, which doesn't load the public site. */}
         <h2 id="rv-home-title" className="pub-h2">
-          What {studios && couples ? 'studios and couples' : studios ? 'studios' : 'couples'} say
+          What {who} say
         </h2>
         {d.average !== null && (
           <p className="rv-home-avg">
-            <Stars value={d.average} size="lg" /> <strong>{d.average.toFixed(1)}</strong> from {d.total} studio review{d.total === 1 ? '' : 's'}
+            <Stars value={d.average} size="lg" /> <strong>{d.average.toFixed(1)}</strong> from {d.total} {visitors ? 'review' : 'studio review'}
+            {d.total === 1 ? '' : 's'}
           </p>
         )}
-        <div className="rv-home-grid">
-          {d.reviews.map((r, i) => {
-            const couple = r.audience === 'couple'
-            return (
-              <figure key={i} className="pub-card rv-home-card">
-                <Stars value={r.rating} />
-                {r.text && <blockquote>{r.text}</blockquote>}
-                <figcaption>
-                  {r.studioLogoUrl ? <img src={fileUrl(r.studioLogoUrl)} alt="" loading="lazy" /> : <i className={`bi bi-${couple ? 'hearts' : 'camera'}`} aria-hidden="true" />}
-                  <span className="rv-home-who">
-                    <span>{couple ? r.customerName : r.studioName}</span>
-                    {couple && <small>about {r.studioName}</small>}
-                  </span>
-                  <span className={`rv-home-tag${couple ? ' couple' : ''}`}>{couple ? 'Couple' : 'Studio'}</span>
-                </figcaption>
-              </figure>
-            )
-          })}
-        </div>
+        <ReviewsRow reviews={d.reviews} />
       </div>
     </section>
   )
