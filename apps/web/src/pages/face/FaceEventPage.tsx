@@ -53,7 +53,7 @@ export default function FaceEventPage() {
       </div>
       <div role="tabpanel">
         {tab === 'setup' && <SetupTab key={e.code} event={e} />}
-        {tab === 'booth' && <BoothTab projectId={e.projectId} />}
+        {tab === 'booth' && <BoothTab event={e} />}
         {tab === 'people' && <PeopleTab event={e} personId={url.person || null} onPick={(id) => setUrl({ tab: 'people', person: id })} onReview={(id) => setUrl({ tab: 'guests', guest: id, person: '' })} />}
         {tab === 'guests' && !url.guest && <GuestsTab event={e} onReview={(id) => setUrl({ tab: 'guests', guest: id })} />}
         {tab === 'guests' && url.guest && (

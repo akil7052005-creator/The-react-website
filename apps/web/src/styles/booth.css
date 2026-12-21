@@ -101,6 +101,13 @@
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
   -webkit-touch-callout: default;
 }
+/* A guest's own phone: a smaller photo, so that every button is on the screen. */
+.bo-own {
+  gap: 12px;
+}
+.bo-own .bo-photo {
+  max-height: 50dvh;
+}
 .bo-qr {
   width: min(70vw, 360px);
   border-radius: 24px;
@@ -279,10 +286,6 @@
 .bo-tips {
   margin: 0;
   padding-left: 18px;
-}
-.bo-setup-qr {
-  width: 180px;
-  border-radius: 12px;
 }
 .bo-thumbs {
   display: grid;

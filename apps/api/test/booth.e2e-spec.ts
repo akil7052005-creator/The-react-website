@@ -67,9 +67,13 @@ describe('Selfie booth', () => {
     expect(event.setup.scanFolderIds).toContain(folder.id)
 
     // A second photo goes into the same folder, once.
-    await take(await jpeg(30, 30, 200)).expect(201)
+    const second = await jpeg(30, 30, 200)
+    const link = (await take(second).expect(201)).body.token
+    // Sent again because the answer was lost: the same link, and no second photo.
+    expect((await take(second).expect(201)).body.token).toBe(link)
     const again = (await A.agent.get(`/api/v1/face-recognition/${project.id}`).expect(200)).body
     expect(again.folders.filter((f: { name: string }) => f.name === 'Selfie booth')).toHaveLength(1)
+    expect(again.folders.find((f: { name: string }) => f.name === 'Selfie booth')).toMatchObject({ photos: 2 })
     expect(again.setup.scanFolderIds.filter((i: string) => i === folder.id)).toHaveLength(1)
   })
 

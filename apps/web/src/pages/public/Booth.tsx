@@ -1,7 +1,7 @@
 import { BOOTH_PHOTO_MAX_BYTES, type BoothPageDto, type BoothSavedDto } from '@weddyzone/shared'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import markUrl from '../../assets/brand/logo-mark.png'
 import { FILTERS, GROUPS, filterById, type FilterGroup } from '../../components/booth/art'
 import { drawCamera, drawFilter, FRAME_FONT, framed, MARK_FONT, trimLogo } from '../../components/booth/draw'
@@ -14,8 +14,9 @@ import { api, isApiError, request } from '../../lib/api'
 import { appLinks } from '../../lib/env'
 import '../../styles/booth.css'
 
-// The selfie booth on a tablet at the venue (/b/<code>), never signed in.
-// Start → camera with filters → countdown → keep or retake → QR to the guest's phone → start.
+// The selfie booth (/b/<code>), never signed in, on a tablet at the venue or on a guest's own phone.
+// Start → camera with filters → countdown → keep or retake → then, on the tablet, a QR to the guest's phone;
+// on the guest's own phone (/b/<code>?guest=1, the QR shown at the event), the photo itself to save.
 
 type Step = 'start' | 'live' | 'preview' | 'done'
 type Shot = { blob: Blob; url: string }
@@ -36,6 +37,9 @@ const loadImage = (src: string) =>
     image.onerror = () => no(new Error('image'))
     image.src = src
   })
+
+const PHOTO_NAME = 'selfie-booth.jpg'
+const photoFile = (blob: Blob) => new File([blob], PHOTO_NAME, { type: 'image/jpeg' })
 
 const toJpeg = (c: HTMLCanvasElement, quality: number) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('jpeg'))), 'image/jpeg', quality))
 
@@ -103,7 +107,7 @@ function LiveCamera({ filterId, canvas, onReady }: { filterId: string; canvas: R
         onReady(true)
         paint()
       } catch {
-        if (alive) setProblem('The camera could not be opened. Allow the camera for this page, then close and start again.')
+        if (alive) setProblem('The camera could not be opened. Allow the camera for this page, then close and start again. If this opened inside another app, open it in Chrome or Safari.')
       }
     })()
     return () => {
@@ -127,7 +131,9 @@ function LiveCamera({ filterId, canvas, onReady }: { filterId: string; canvas: R
 
 export default function Booth() {
   const { code = '' } = useParams()
-  const page = useQuery({ queryKey: ['booth', code], queryFn: () => api.get<BoothPageDto>(`/public/booth/${code}`), retry: 1, refetchInterval: 60_000 })
+  const own = useSearchParams()[0].has('guest')
+  // Only the tablet keeps asking: many guests on the venue's Wi-Fi share one request limit.
+  const page = useQuery({ queryKey: ['booth', code], queryFn: () => api.get<BoothPageDto>(`/public/booth/${code}`), retry: 1, refetchInterval: own ? false : 60_000 })
   const [step, setStep] = useState<Step>('start')
   const [group, setGroup] = useState<FilterGroup>('heroes')
   const [filterId, setFilterId] = useState('none')
@@ -171,10 +177,11 @@ export default function Booth() {
   }, [])
 
   useEffect(() => {
-    if (!IDLE[step] || saving) return
+    // A guest's own phone never goes back by itself: the photo would vanish before it was saved.
+    if (own || !IDLE[step] || saving) return
     const timer = window.setTimeout(toStart, IDLE[step] * 1000)
     return () => window.clearTimeout(timer)
-  }, [step, touched, saving, toStart])
+  }, [own, step, touched, saving, toStart])
 
   // The preview's and the picture's memory is given back when it goes.
   useEffect(
@@ -212,9 +219,9 @@ export default function Booth() {
     setError(null)
     try {
       const form = new FormData()
-      form.append('photo', shot.blob, 'booth.jpg')
+      form.append('photo', shot.blob, PHOTO_NAME)
       const saved = await request<BoothSavedDto>('POST', `/public/booth/${code}/photos`, { body: form })
-      setQr(await qrDataUrl(`${appLinks.origin ?? window.location.origin}/bp/${saved.token}`, 600))
+      if (!own) setQr(await qrDataUrl(`${appLinks.origin ?? window.location.origin}/bp/${saved.token}`, 600))
       setStep('done')
     } catch (e) {
       setError(isApiError(e) ? e.message : 'The photo could not be saved. Please try again.')
@@ -223,8 +230,13 @@ export default function Booth() {
     }
   }
 
+  function share() {
+    if (!shot) return
+    void navigator.share({ files: [photoFile(shot.blob)] }).catch(() => undefined)
+  }
+
   function start() {
-    void document.documentElement.requestFullscreen?.().catch(() => undefined)
+    if (!own) void document.documentElement.requestFullscreen?.().catch(() => undefined)
     setError(null)
     setStep('live')
   }
@@ -326,7 +338,28 @@ export default function Booth() {
         </div>
       )}
 
-      {step === 'done' && qr && (
+      {step === 'done' && own && shot && (
+        <div className="bo-centre bo-own">
+          <h2>Your photo is ready</h2>
+          <img className="bo-photo" src={shot.url} alt="Your photo" />
+          <a className="bo-main" href={shot.url} download={PHOTO_NAME}>
+            <i className="bi bi-download" aria-hidden="true" /> Save to phone
+          </a>
+          <p className="bo-small">On an iPhone, press and hold the photo, then choose “Save to Photos”.</p>
+          <div className="bo-row">
+            {navigator.canShare?.({ files: [photoFile(shot.blob)] }) && (
+              <button type="button" className="bo-second" onClick={share}>
+                Share
+              </button>
+            )}
+            <button type="button" className="bo-second" onClick={toStart}>
+              Take another
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 'done' && !own && qr && (
         <div className="bo-centre">
           <h2>Scan to get your photo</h2>
           <p>Open your phone camera and point it here.</p>

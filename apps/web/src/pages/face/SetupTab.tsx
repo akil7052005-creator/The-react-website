@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { faceKeys, useFaceActions } from '../../components/face/faceApi'
-import { fileSlug, qrDataUrl, saveFile, standeePdf, tableCardPdf, type CardContent } from '../../components/face/faceCard'
+import { cardWords, fileSlug, qrDataUrl, saveFile, shareQr, standeePdf, tableCardPdf, type CardContent } from '../../components/face/faceCard'
 import { FieldShell } from '../../components/form/form'
 import { useConfirm } from '../../components/Modal'
 import { TimePicker12h } from '../../components/reminders/TimePicker12h'
@@ -40,13 +40,14 @@ export function ShowOnScreen({ c, onClose }: { c: CardContent; onClose: () => vo
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
     }
   }, [c.url, onClose])
+  const words = cardWords(c)
   return (
     <div ref={ref} className="fr-screen" role="dialog" aria-modal="true" aria-label="QR on screen">
       {c.coverUrl && <img className="fr-screen-cover" src={c.coverUrl} alt="" />}
       <h2>{c.coupleName}</h2>
-      <p className="fr-screen-lead">Get your photos from {c.eventName}</p>
-      {qr ? <img className="fr-screen-qr" src={qr} alt="QR code to register for your photos" /> : <Skeleton width="min(50vh, 70vw)" height="min(50vh, 70vw)" radius={16} />}
-      <p className="fr-screen-steps">① Scan &nbsp; ② Fill the form &nbsp; ③ Get your photos on WhatsApp</p>
+      <p className="fr-screen-lead">{words.lead}</p>
+      {qr ? <img className="fr-screen-qr" src={qr} alt={words.alt} /> : <Skeleton width="min(50vh, 70vw)" height="min(50vh, 70vw)" radius={16} />}
+      <p className="fr-screen-steps">{words.steps.join(' \u00a0 ')}</p>
       <p className="fr-screen-studio">{c.studioName}</p>
       <button type="button" className="fr-screen-close" onClick={onClose} aria-label="Close full screen">
         <i className="bi bi-x-lg" aria-hidden="true" />
@@ -110,19 +111,6 @@ export function SetupTab({ event }: { event: FaceEventDto }) {
       setTimeout(() => URL.revokeObjectURL(href), 10_000)
     })
   const shareText = `Get your photos from ${event.eventName}! Scan or tap to register: ${event.url}`
-  async function share() {
-    try {
-      if (navigator.share) {
-        const files = qr ? [new File([await (await fetch(qr)).blob()], `${name}.png`, { type: 'image/png' })] : []
-        const data: ShareData = { title: event.eventName, text: shareText, ...(files.length && navigator.canShare?.({ files }) ? { files } : {}) }
-        await navigator.share(data)
-        return
-      }
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return
-    }
-    window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, '_blank', 'noopener')
-  }
   async function uploadCover(file: File | undefined) {
     if (!file) return
     const fd = new FormData()
@@ -241,7 +229,7 @@ export function SetupTab({ event }: { event: FaceEventDto }) {
           <button type="button" className="btn btn-ghost" disabled={busy === 'standee'} onClick={() => void pdf('standee', standeePdf, `${name}-a4-standee.pdf`)}>
             <i className="bi bi-file-earmark-pdf" aria-hidden="true" /> A4 standee
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => void share()}>
+          <button type="button" className="btn btn-ghost" onClick={() => void shareQr(qr, name, event.eventName, shareText)}>
             <i className="bi bi-whatsapp" aria-hidden="true" /> Share on WhatsApp
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => void copyText(event.url)}>

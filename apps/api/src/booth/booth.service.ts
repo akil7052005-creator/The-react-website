@@ -3,7 +3,7 @@ import type { FaceEvent } from '@prisma/client'
 import { BOOTH_FOLDER, BOOTH_MAX_PHOTOS, BOOTH_PHOTO_MAX_BYTES, ERROR_CODES, FACE_CODE_RE, type BoothPageDto, type BoothPhotoDto, type BoothSavedDto, type BoothSetup, type BoothStudioDto } from '@weddyzone/shared'
 import { randomUUID } from 'node:crypto'
 import { AppError, conflict, fileInvalid, notFound } from '../common/errors'
-import { toIso } from '../common/util'
+import { sha256, toIso } from '../common/util'
 import { config } from '../config'
 import { assertFaceEventAllowed, assertFaceOn, faceUnavailable, newToken } from '../face-recognition/face-access'
 import { fileUrls } from '../core/files.service'
@@ -113,6 +113,10 @@ export class BoothService {
     if (!(await this.isOpen(e))) throw new AppError(HttpStatus.CONFLICT, ERROR_CODES.READ_ONLY, 'The booth is closed. Please ask the photographer.')
     if (!file?.buffer?.length || !isJpeg(file.buffer)) throw fileInvalid('That isn’t a photo from the booth')
     if (file.buffer.length > BOOTH_PHOTO_MAX_BYTES) throw new AppError(HttpStatus.PAYLOAD_TOO_LARGE, ERROR_CODES.FILE_TOO_LARGE, 'The photo is too large.')
+    // The same picture sent again (the phone lost the first answer): the same link, not a "duplicate" error.
+    const sent = await this.prisma.photo.findFirst({ where: { selectionId: e.projectId, deletedAt: null, sha256: sha256(file.buffer) }, select: { id: true } })
+    const before = sent && (await this.prisma.boothPhoto.findFirst({ where: { faceEventId: e.id, photoId: sent.id }, select: { token: true } }))
+    if (before) return { token: before.token }
     if ((await this.prisma.boothPhoto.count({ where: { faceEventId: e.id } })) >= BOOTH_MAX_PHOTOS) throw conflict('The booth has taken as many photos as this event allows.')
     const folderId = await this.folder(e)
     const name = `booth-${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomUUID().slice(0, 4)}.jpg`

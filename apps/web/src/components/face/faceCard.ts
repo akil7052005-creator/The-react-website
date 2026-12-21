@@ -90,9 +90,30 @@ export interface CardContent {
   eventName: string
   studioName: string
   coverUrl: string | null
+  /** The selfie booth's QR; without it, Face Recognition's. */
+  booth?: boolean
 }
 
-const STEPS = ['① Scan', '② Fill the form', '③ Get your photos on WhatsApp']
+/** What the card and the venue screen say around the QR. */
+export function cardWords(c: Pick<CardContent, 'booth' | 'eventName'>) {
+  return c.booth
+    ? { lead: 'Selfie booth: take a photo with a filter', steps: ['① Scan', '② Pick a filter', '③ Take your selfie and save it'], alt: 'QR code of the selfie booth' }
+    : { lead: `Get your photos from ${c.eventName}`, steps: ['① Scan', '② Fill the form', '③ Get your photos on WhatsApp'], alt: 'QR code to register for your photos' }
+}
+
+/** The phone's share sheet with the QR picture; WhatsApp with the words where there is none. */
+export async function shareQr(qr: string | null, fileName: string, title: string, text: string) {
+  try {
+    if (navigator.share) {
+      const files = qr ? [new File([await (await fetch(qr)).blob()], `${fileName}.png`, { type: 'image/png' })] : []
+      await navigator.share({ title, text, ...(files.length && navigator.canShare?.({ files }) ? { files } : {}) })
+      return
+    }
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
+}
 
 /** Draws the card on a canvas of the given pixel size. */
 async function drawCard(c: CardContent, width: number, height: number) {
@@ -126,13 +147,14 @@ async function drawCard(c: CardContent, width: number, height: number) {
   ctx.fillText(fitText(ctx, c.coupleName, u * 7, u * 4, '700', width - u * 16), width / 2, y)
   ctx.fillStyle = INK
   y += u * 6
-  ctx.fillText(fitText(ctx, `Get your photos from ${c.eventName}`, u * 4.2, u * 2.6, '500', width - u * 16), width / 2, y)
+  const words = cardWords(c)
+  ctx.fillText(fitText(ctx, words.lead, u * 4.2, u * 2.6, '500', width - u * 16), width / 2, y)
   const qrSize = Math.min(width - u * 30, height - y - u * 34)
   const qr = await loadImage(await qrDataUrl(c.url, Math.round(qrSize)))
   y += u * 3
   ctx.drawImage(qr, (width - qrSize) / 2, y, qrSize, qrSize)
   y += qrSize + u * 6
-  for (const s of STEPS) {
+  for (const s of words.steps) {
     ctx.fillStyle = INK
     ctx.fillText(fitText(ctx, s, u * 3.6, u * 2.4, '600', width - u * 16), width / 2, y)
     y += u * 5

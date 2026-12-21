@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fileSlug, jpegToPdf } from './faceCard'
+import { cardWords, fileSlug, jpegToPdf } from './faceCard'
 
 const bytesOf = (b: Blob) =>
   new Promise<Uint8Array>((resolve) => {
@@ -32,5 +32,13 @@ describe('face QR card', () => {
   it('makes file names from the event', () => {
     expect(fileSlug('Face QR', 'Priya weds Arun!')).toBe('face-qr-priya-weds-arun')
     expect(fileSlug('', '')).toBe('face-qr')
+  })
+})
+
+describe('the words around a QR', () => {
+  it('says what each QR is for', () => {
+    expect(cardWords({ eventName: 'Wedding' }).lead).toBe('Get your photos from Wedding')
+    expect(cardWords({ eventName: 'Wedding', booth: true }).lead).toContain('Selfie booth')
+    expect(cardWords({ eventName: 'Wedding', booth: true }).steps).toHaveLength(3)
   })
 })
