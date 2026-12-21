@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import markUrl from '../../assets/brand/logo-mark.png'
 import { FILTERS, GROUPS, filterById, type FilterGroup } from '../../components/booth/art'
-import { drawCamera, drawFilter, FRAME_FONT, framed, MARK_FONT, trimLogo } from '../../components/booth/draw'
+import { drawCamera, drawFilter, FRAME_FONT, framed, loadPictures, MARK_FONT, trimLogo } from '../../components/booth/draw'
 import { FilterIcon } from '../../components/booth/FilterIcon'
 import { coverCrop, placeFace, type Size } from '../../components/booth/place'
 import { loadTracker, type Tracker } from '../../components/booth/tracker'
@@ -160,6 +160,7 @@ export default function Booth() {
   // The filters are about 18 MB the first time: fetched while the start screen is up.
   useEffect(() => {
     void loadTracker().catch(() => undefined)
+    void loadPictures(FILTERS)
   }, [])
 
   // The tablet's screen stays on while the booth is open.

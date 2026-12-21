@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { BoothFilter } from './art'
-import { drawFilter } from './draw'
+import { drawFilter, loadPictures } from './draw'
 import type { Face } from './place'
 
 /** The face the drawings are made around (art.ts), so a filter can be shown on a little figure. */
@@ -12,22 +12,31 @@ export function FilterIcon({ filter }: { filter: BoothFilter }) {
   useEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, SIZE, SIZE)
-    ctx.scale(SIZE / 400, SIZE / 400)
-    ctx.translate(0, -10)
-    const oval = (x: number, y: number, rx: number, ry: number, fill: string) => {
-      ctx.fillStyle = fill
-      ctx.beginPath()
-      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
-      ctx.fill()
+    let shown = true
+    const paint = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, SIZE, SIZE)
+      ctx.scale(SIZE / 400, SIZE / 400)
+      ctx.translate(0, -10)
+      const oval = (x: number, y: number, rx: number, ry: number, fill: string) => {
+        ctx.fillStyle = fill
+        ctx.beginPath()
+        ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      oval(200, 500, 170, 130, '#6F6893')
+      oval(200, 250, 100, 124, '#D7A889')
+      oval(163, 236, 11, 8, '#2A1C16')
+      oval(237, 236, 11, 8, '#2A1C16')
+      oval(200, 318, 30, 9, '#8E4A45')
+      drawFilter(ctx, filter, [FIGURE])
     }
-    oval(200, 500, 170, 130, '#6F6893')
-    oval(200, 250, 100, 124, '#D7A889')
-    oval(163, 236, 11, 8, '#2A1C16')
-    oval(237, 236, 11, 8, '#2A1C16')
-    oval(200, 318, 30, 9, '#8E4A45')
-    drawFilter(ctx, filter, [FIGURE])
+    paint()
+    // Pictures arrive after the first paint.
+    void loadPictures([filter]).then((got) => shown && got.length && paint())
+    return () => {
+      shown = false
+    }
   }, [filter])
   return <canvas ref={ref} width={SIZE} height={SIZE} aria-hidden="true" />
 }

@@ -1,6 +1,8 @@
-// The selfie booth's filters: Wedmanage's own drawings and heroes. Each part is drawn on a 400 × 520 sheet around
+// The selfie booth's filters: Wedmanage's own drawings and heroes, and some public-domain pictures (pictures/). Each part is drawn on a 400 × 520 sheet around
 // a face whose eyes are at (163, 236) and (237, 236), whose head is 200 wide and whose chin is at y 360; `anchor`
 // says which point of a real face the part follows (place.ts). Shapes may run off the sheet (costumes do).
+
+import * as art from './pictures'
 
 export type Anchor = 'head' | 'eyes' | 'lip' | 'nose' | 'mouth' | 'chin'
 export interface Shape {
@@ -16,6 +18,8 @@ export interface Shape {
   evenOdd?: boolean
   /** A comic shout written instead of a shape (`d` is then empty), in `fill` with a `stroke` edge. */
   word?: { text: string; x: number; y: number; size: number; tilt: number }
+  /** A ready-made picture drawn instead of a shape (`d` is then empty), turned by `tilt` about its middle. */
+  picture?: { src: string; x: number; y: number; w: number; h: number; tilt: number }
 }
 export interface Part {
   anchor: Anchor
@@ -131,6 +135,24 @@ const comicSuit = (main: string, shade: string, trim: string): Shape[] => [
   { d: 'M58 452C84 516 162 530 200 492C238 530 316 516 342 452M200 492L200 670M152 550q24 14 48 0q24 14 48 0M158 592q21 12 42 0q21 12 42 0', stroke: INK, width: 6, alpha: 1 },
   { d: 'M132 368L200 446L268 368', stroke: INK, width: 24 },
   { d: 'M132 368L200 446L268 368', stroke: trim, width: 11 },
+]
+
+/** A picture `w` wide with its top left corner at (x, y). */
+const picture = ([src, width, height]: art.Art, x: number, y: number, w: number, tilt = 0): Shape => ({ d: '', picture: { src, x, y, w, h: (w * height) / width, tilt } })
+
+/** Glasses or a mask, with its two eye openings (fractions of the picture: left, right, and how far down) `gap` apart on the eyes. */
+const specs = (a: art.Art, [left, right, down]: [number, number, number], gap: number): Shape => {
+  const w = gap / (right - left)
+  return picture(a, 200 - ((left + right) / 2) * w, 236 - (down * w * a[2]) / a[1], w)
+}
+
+/** A filter that is one picture. */
+const one = (id: string, name: string, group: FilterGroup, anchor: Anchor, shape: Shape): BoothFilter => ({ id, name, group, parts: [{ anchor, shapes: [shape] }] })
+
+/** A rabbit's nose and whiskers. */
+const WHISKERS: Shape[] = [
+  { d: 'M170 278L104 262M170 288L100 290M170 298L108 318M230 278L296 262M230 288L300 290M230 298L292 318', stroke: '#FFFFFF', width: 4 },
+  { d: ellipse(200, 266, 17, 12), grad: [254, 278, '#FFB3C6', '#E8628A'], stroke: '#8F2D4A', width: 3 },
 ]
 
 export const FILTERS: BoothFilter[] = [
@@ -653,6 +675,42 @@ export const FILTERS: BoothFilter[] = [
       },
     ],
   },
+  {
+    id: 'bunny',
+    name: 'Bunny',
+    group: 'fun',
+    parts: [
+      { anchor: 'head', shapes: [picture(art.BUNNY_LEFT, 62, 4, 124), picture(art.BUNNY_RIGHT, 214, 4, 124)] },
+      { anchor: 'nose', shapes: WHISKERS },
+    ],
+  },
+  {
+    id: 'butterflies',
+    name: 'Butterflies',
+    group: 'fun',
+    parts: [{ anchor: 'head', shapes: [picture(art.BUTTERFLY_MONARCH, 10, 48, 118, -0.2), picture(art.BUTTERFLY_BLUE, 262, 18, 134, 0.25), picture(art.BUTTERFLY_PINK, 304, 200, 98, 0.2), picture(art.BUTTERFLY_PINK, 140, 40, 74, -0.15), picture(art.BUTTERFLY_BLUE, 14, 240, 76, -0.35)] }],
+  },
+  one('party', 'Party Hat', 'fun', 'head', picture(art.PARTY_HAT, 148, 2, 112, 0.14)),
+  one('santa', 'Santa Hat', 'fun', 'head', picture(art.SANTA_HAT, 12, -10, 285)),
+  one('cowboy', 'Cowboy', 'fun', 'head', picture(art.COWBOY, 36, 40, 328)),
+  {
+    id: 'gentleman',
+    name: 'Gentleman',
+    group: 'fun',
+    parts: [
+      { anchor: 'chin', shapes: [picture(art.BOW_TIE, 134, 376, 132)] },
+      { anchor: 'head', shapes: [picture(art.TOP_HAT, 80, -24, 240, -0.05)] },
+      { anchor: 'lip', shapes: [picture(art.MOUSTACHE, 142, 275, 116)] },
+    ],
+  },
+  one('pixel', 'Pixel Shades', 'fun', 'eyes', specs(art.PIXEL_SHADES, [0.444, 0.819, 0.46], 80)),
+  one('sunset', 'Sunset Shades', 'fun', 'eyes', specs(art.SUNSET_SHADES, [0.238, 0.756, 0.49], 94)),
+  one('cateye', 'Cat-Eye', 'fun', 'eyes', specs(art.CAT_EYE, [0.294, 0.706, 0.6], 82)),
+  one('clown', 'Clown', 'fun', 'eyes', specs(art.CLOWN, [0.254, 0.752, 0.28], 74)),
+  one('masquerade', 'Masquerade', 'fun', 'eyes', specs(art.LACE_MASK, [0.262, 0.738, 0.615], 92)),
+  one('roses', 'Rose Crown', 'wedding', 'head', picture(art.ROSE_CROWN, 46, 52, 308)),
+  one('tiara', 'Tiara', 'wedding', 'head', picture(art.TIARA, 100, 58, 200)),
+  one('jewels', 'Jewel Crown', 'wedding', 'head', picture(art.JEWEL_CROWN, 88, 30, 224)),
 ]
 
 export const filterById = (id: string) => FILTERS.find((f) => f.id === id) ?? FILTERS[0]

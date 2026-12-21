@@ -46,4 +46,10 @@ describe('the booth picture', () => {
     expect(new Set(FILTERS.map((f) => f.id)).size).toBe(FILTERS.length)
     expect(FILTERS.every((f) => f.name && (f.id === 'none' || (f.group && f.parts.length)))).toBe(true)
   })
+
+  it('gives every picture an address and a size', () => {
+    const pictures = FILTERS.flatMap((f) => f.parts.flatMap((p) => p.shapes.flatMap((s) => s.picture ?? [])))
+    expect(pictures.length).toBeGreaterThan(0)
+    expect(pictures.every((p) => p.src && p.w > 0 && p.h > 0 && Number.isFinite(p.x + p.y + p.tilt))).toBe(true)
+  })
 })

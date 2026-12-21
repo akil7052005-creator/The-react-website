@@ -19,6 +19,21 @@ const pathOf = (d: string) => {
   return p
 }
 
+const pictures = new Map<string, HTMLImageElement>()
+/** A ready-made picture, fetched the first time it is asked for. */
+function pictureOf(src: string) {
+  let image = pictures.get(src)
+  if (!image) {
+    pictures.set(src, (image = new Image()))
+    image.src = src
+  }
+  return image
+}
+
+/** Done when every picture these filters need has arrived, or failed to. */
+export const loadPictures = (filters: BoothFilter[]) =>
+  Promise.all(filters.flatMap((f) => f.parts.flatMap((p) => p.shapes.flatMap((s) => (s.picture ? [pictureOf(s.picture.src).decode().catch(() => undefined)] : [])))))
+
 function comicWord(ctx: CanvasRenderingContext2D, word: NonNullable<Shape['word']>, fill: string, edge: string, width: number) {
   ctx.save()
   ctx.translate(word.x, word.y)
@@ -58,6 +73,18 @@ function drawPart(ctx: CanvasRenderingContext2D, part: Part, face: Face) {
     ctx.shadowOffsetY = 4 * at.scale
     if (s.word) {
       comicWord(ctx, s.word, s.fill!, s.stroke!, s.width ?? 1)
+      continue
+    }
+    if (s.picture) {
+      const { src, x, y, w, h, tilt } = s.picture
+      const image = pictureOf(src)
+      // Until it has arrived the face is left as it is; the camera paints again the next moment.
+      if (!image.complete || !image.naturalWidth) continue
+      ctx.save()
+      ctx.translate(x + w / 2, y + h / 2)
+      ctx.rotate(tilt)
+      ctx.drawImage(image, -w / 2, -h / 2, w, h)
+      ctx.restore()
       continue
     }
     if (s.fill || s.grad) {
