@@ -425,6 +425,47 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       expect((await E.agent.get('/api/v1/me/subscription').expect(200)).body.readOnly).toBe(false)
     })
 
+    it('the one-time correction dates already-moved studios from the day they were changed, and touches no others', async () => {
+      const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
+      // How a studio looked after the old Change plan: on Pro, not a trial, never paid, still on the trial's end date.
+      const moved = async (name: string, daysAgo: number, data: object = {}) => {
+        const T = await signup(app, { plan: 'trial', studioName: name })
+        const sub = await prisma.subscription.update({ where: { studioId: T.studioId }, data: { planId: pro.id, cycle: 'MONTHLY', isTrial: false, status: 'ACTIVE', currentPeriodEnd: TRIAL_OFFER_END, ...data } })
+        const at = new Date(Date.now() - daysAgo * DAY)
+        await prisma.subscriptionEvent.create({ data: { subscriptionId: sub.id, type: 'PLAN_CHANGED_BY_ADMIN', createdAt: at } })
+        return { id: sub.id, at, agent: T.agent }
+      }
+      const recent = await moved('Recently Moved Studio', 10)
+      const old = await moved('Long Ago Moved Studio', 50)
+      const yearly = await moved('Yearly Moved Studio', 5, { cycle: 'YEARLY' })
+      const handSet = await moved('Hand Set Studio', 10, { currentPeriodEnd: addDays(TRIAL_OFFER_END, 40) })
+      const paid = await moved('Paid Studio', 10, { amountPaid: 60000 })
+      const sql = readFileSync(join(__dirname, '../prisma/migrations/20261224090000_admin_moved_studios_end_dates/migration.sql'), 'utf8')
+      await prisma.$executeRawUnsafe(sql)
+      const get = (id: string) => prisma.subscription.findUniqueOrThrow({ where: { id }, include: { events: true } })
+
+      const r = await get(recent.id)
+      expect(r.currentPeriodStart).toEqual(recent.at)
+      expect(r.currentPeriodEnd).toEqual(addCycle(recent.at, 'MONTHLY', istParts(recent.at).day))
+      expect(r).toMatchObject({ status: 'ACTIVE', graceEndsAt: null, anchorDay: istParts(recent.at).day })
+      expect(r.events.filter((e) => e.type === 'DEADLINE_CHANGED_BY_ADMIN')).toHaveLength(1)
+
+      // A date already gone by: in grace from today, not read-only.
+      const o = await get(old.id)
+      expect(o.currentPeriodEnd).toEqual(addCycle(old.at, 'MONTHLY', istParts(old.at).day))
+      expect(o.status).toBe('GRACE')
+      expect(Math.round((o.graceEndsAt!.getTime() - Date.now()) / DAY)).toBe(7)
+      expect((await old.agent.get('/api/v1/me/subscription').expect(200)).body).toMatchObject({ status: 'GRACE', readOnly: false })
+
+      expect((await get(yearly.id)).currentPeriodEnd).toEqual(addCycle(yearly.at, 'YEARLY', istParts(yearly.at).day))
+      expect((await get(handSet.id)).currentPeriodEnd).toEqual(addDays(TRIAL_OFFER_END, 40))
+      expect((await get(paid.id)).currentPeriodEnd).toEqual(TRIAL_OFFER_END)
+
+      // Running it again changes nothing more.
+      await prisma.$executeRawUnsafe(sql)
+      expect((await get(recent.id)).events.filter((e) => e.type === 'DEADLINE_CHANGED_BY_ADMIN')).toHaveLength(1)
+    })
+
     it('sends a manual reminder on chosen channels and lists it on the detail page', async () => {
       const res = await admin.post(`/api/v1/admin/subscriptions/${subId}/remind`).send({ channels: ['IN_APP', 'EMAIL'] }).expect(200)
       expect(res.body.results).toEqual([
