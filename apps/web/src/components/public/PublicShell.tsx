@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { APP_NAME } from '../../lib/brand'
-import { CONTACT, contactLinkProps } from '../../lib/contact'
+import { CONTACT, contactLinkProps, SOCIAL } from '../../lib/contact'
 import { PublicMenu, scrollToSection, usePublicMenu, type Arrival } from './SiteHeader'
 import { BrandMark } from '../BrandMark'
 
@@ -121,15 +121,11 @@ function Footer() {
         <div>
           <h2>Follow us</h2>
           <div className="pub-social">
-            <a href="#" aria-label="Instagram (link to be added)">
-              <i className="bi bi-instagram" aria-hidden="true" />
-            </a>
-            <a href="#" aria-label="Facebook (link to be added)">
-              <i className="bi bi-facebook" aria-hidden="true" />
-            </a>
-            <a href="#" aria-label="YouTube (link to be added)">
-              <i className="bi bi-youtube" aria-hidden="true" />
-            </a>
+            {SOCIAL.map((x) => (
+              <a key={x.icon} {...(x.href ? { href: x.href, target: '_blank', rel: 'noreferrer', 'aria-label': x.name } : { href: '#', 'aria-label': `${x.name} (link to be added)` })}>
+                <i className={`bi bi-${x.icon}`} aria-hidden="true" />
+              </a>
+            ))}
           </div>
         </div>
       </div>
