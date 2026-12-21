@@ -25,7 +25,7 @@ describe('message content rules', () => {
   const member = renderTeamMessage('MEMBER', TEAM_DEFAULT_MESSAGES.MEMBER, values.member(suresh))
 
   it('the customer gets the captain only', () => {
-    expect(customer).toBe('Hi Priya, your team for the Wedding on 20 Dec 2026 is ready! Your captain is Karthik – +91 98400 22222. Please contact him for any event-day coordination. – Golden Hour')
+    expect(customer).toBe('Hi Priya, your team for the Wedding on 20 Dec 2026 is ready! Your captain is Karthik – +91 98400 22222. Please contact them for any event-day coordination. – Golden Hour')
     for (const s of ['Suresh', 'Arjun', '98400 33333', '98400 44444']) expect(customer).not.toContain(s)
   })
   it('the captain gets the customer’s phone and the team list', () => {

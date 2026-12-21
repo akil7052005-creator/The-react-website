@@ -1345,12 +1345,6 @@ a.ps-upload {
   box-shadow: 0 10px 22px -10px rgba(225, 6, 44, 0.55);
 }
 
-/* The badges' screen-reader labels are position:absolute; anchor them inside the scroll area
-   so they can't widen the page on phones. */
-.ps-page .table-wrap {
-  position: relative;
-}
-
 /* Laptop widths: tighter badges and action buttons so less of the table needs scrolling. */
 @media (max-width: 1440px) {
   .ps-page .ps-chips {
@@ -2631,10 +2625,44 @@ a.ps-upload {
 
 /* Admin → Studios */
 .admin-studios .as-email {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 165px;
+}
+.admin-studios .as-date {
   white-space: nowrap;
+}
+/* Ten columns: headings and the small notes wrap, and laptops get tighter cells, so Status,
+   Face Recognition and Remove stay in view. */
+.admin-studios .as-table th {
+  white-space: normal;
+}
+@media (max-width: 1500px) {
+  .admin-studios .as-table th,
+  .admin-studios .as-table td {
+    padding-inline: 5px;
+  }
+  .admin-studios .as-table .pl-name {
+    max-width: 130px;
+    white-space: normal;
+  }
+  .admin-studios .as-table .fr-admin-toggle + .pl-event {
+    max-width: 80px;
+    white-space: normal;
+  }
+  .admin-studios .as-table .pl-c-sno {
+    width: 40px;
+    min-width: 40px;
+  }
+}
+/* Smaller laptops: a touch smaller text for the same ten columns. */
+@media (max-width: 1320px) {
+  .admin-studios .as-table,
+  .admin-studios .as-table th {
+    font-size: 12.5px;
+  }
+  .admin-studios .as-table .pl-name,
+  .admin-studios .as-email {
+    max-width: 120px;
+  }
 }
 .as-status {
   display: inline-block;

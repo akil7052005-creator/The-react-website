@@ -355,7 +355,7 @@ function MyWebsite() {
                     </td>
                     <td>{formatDate(l.eventDate)}</td>
                     <td>{l.city ?? '—'}</td>
-                    <td className="cell-sub" style={{ maxWidth: 280 }}>
+                    <td className="cell-sub cell-wrap">
                       {l.message ?? '—'}
                     </td>
                     <td>{timeAgo(l.createdAt)}</td>

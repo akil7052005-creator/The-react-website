@@ -446,6 +446,11 @@
   justify-content: center;
   margin: 24px 0 0;
 }
+/* A darker pink on this grey: the lighter one is just under the contrast minimum for small text. */
+.rv-home-write .pub-btn.ghost:not(:hover) {
+  border-color: var(--pub-accent-hover);
+  color: var(--pub-accent-hover);
+}
 
 /* Admin → App Reviews: the Visitor tag beside a visitor's name. */
 .rv-admin-tag {

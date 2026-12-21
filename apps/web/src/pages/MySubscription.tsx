@@ -126,7 +126,8 @@ function MySubscription() {
         </div>
 
         <Card title="Usage This Billing Cycle" subtitle="Point cursor at any meter to inspect usage breakdown" feature={featureInfo.mySubscription}>
-          {usage.map((u) => {
+          {/* No album meter: Digital Album is no longer part of the studio app. */}
+          {usage.filter((u) => u.key !== 'albums').map((u) => {
             const tip = usageTips[u.key]
             const pct = u.limit ? Math.round((u.used / u.limit) * 100) : 0
             return (
@@ -200,7 +201,7 @@ function MySubscription() {
             />
           ) : (
             <div className="table-wrap">
-              <table className="table">
+              <table className="table table-tight">
                 <thead>
                   <tr>
                     <th>Billing Date</th>
@@ -213,7 +214,7 @@ function MySubscription() {
                 <tbody>
                   {recentPayments.map((p) => (
                     <tr key={p.id}>
-                      <td>{formatDate(p.createdAt)}</td>
+                      <td className="rm-nowrap">{formatDate(p.createdAt)}</td>
                       <td>
                         {p.description}
                         {p.paidByAdmin && (

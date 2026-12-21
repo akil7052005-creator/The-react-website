@@ -1,7 +1,7 @@
 import { lazy, StrictMode, Suspense, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, type RouteObject } from 'react-router-dom'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useMatches, type RouteObject } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import './index.css'
 import './styles/tokens.css'
@@ -89,7 +89,8 @@ const MyProfile = page(() => import('./pages/MyProfile'))
 const HelpCenter = page(() => import('./pages/HelpCenter'))
 const SupportTickets = page(() => import('./pages/SupportTickets'))
 const Logout = page(() => import('./pages/Logout'))
-const NotFound = page(() => import('./pages/NotFound'))
+// Takes the words on its button (a signed-out visitor goes "home"), so plain lazy().
+const NotFound = lazy(() => import('./pages/NotFound'))
 const PublicSelection = page(() => import('./pages/public/PublicSelection'))
 const PublicAlbum = page(() => import('./pages/public/PublicAlbum'))
 const ClientAuth = page(() => import('./pages/public/client/ClientAuth'))
@@ -132,9 +133,11 @@ function Root() {
 function HomeOrStudio() {
   const me = useMeQuery()
   const { pathname } = useLocation()
-  if (pathname === '/') {
+  // A wrong address says so to a visitor too, instead of asking them to sign in first.
+  const unknown = useMatches().some((m) => (m.handle as { notFound?: boolean } | undefined)?.notFound)
+  if (pathname === '/' || unknown) {
     if (me.isPending) return <PageSkeleton />
-    if (me.isError) return <Home />
+    if (me.isError) return unknown ? <NotFound back="Back to home" /> : <Home />
   }
   return (
     <RequireAuth>
@@ -197,7 +200,7 @@ const studioRoutes: RouteObject[] = [
   { path: 'help', element: <HelpCenter /> },
   { path: 'support', element: <SupportTickets /> },
   { path: 'logout', element: <Logout /> },
-  { path: '*', element: <NotFound /> },
+  { path: '*', element: <NotFound />, handle: { notFound: true } },
 ]
 
 const router = createBrowserRouter([

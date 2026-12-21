@@ -158,7 +158,8 @@ function PlanEditor({ plan, onClose }: { plan: AdminPlanDto; onClose: () => void
         <label className="check-row full">
           <input type="checkbox" checked={draft.favourites} onChange={(e) => set('favourites', e.target.checked)} /> Customer favourites (tick picks, heart favourites)
         </label>
-        {LIMIT_FIELDS.map((f) => (
+        {/* The album limit has no field (Digital Album was removed); saving keeps its value. */}
+        {LIMIT_FIELDS.filter((f) => f.key !== 'albums').map((f) => (
           <Fragment key={f.key}>
             {field(
             `p-${f.key}`,
@@ -255,7 +256,6 @@ export default function AdminPlans() {
                 {(
                   [
                     ['eventsPerMonth', 'Events / month', limitText(p.limits.eventsPerMonth)],
-                    ['albums', 'Albums', limitText(p.limits.albums)],
                     ['storageGb', 'Storage', storageText(p.limits.storageGb)],
                     ['teamSeats', 'Team seats', formatNumber(p.limits.teamSeats)],
                     ['includedCredits', 'WhatsApp credits included', formatNumber(p.limits.includedCredits)],

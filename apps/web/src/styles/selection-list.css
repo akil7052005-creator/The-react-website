@@ -321,6 +321,7 @@ th[aria-sort='descending'] .pl-sort .bi {
   border-radius: 8px;
 }
 .pl-code button {
+  white-space: nowrap;
   padding: 7px 10px;
   border: 0;
   font: inherit;
@@ -430,6 +431,13 @@ th[aria-sort='descending'] .pl-sort .bi {
   border-color: #f8c4cf;
   background: #fff1f3;
   color: #c81e3a;
+}
+
+/* Laptops: the buttons may take two lines, so the Action column is not pushed out of view. */
+@media (min-width: 1101px) and (max-width: 1440px) {
+  .pl-actions {
+    flex-wrap: wrap;
+  }
 }
 
 /* S.NO and PROJECT stay in view while the table scrolls sideways on smaller screens. */

@@ -110,13 +110,12 @@ function AdminStudios() {
           <EmptyState icon="shop" title="No studios match" text="Try a different name, phone, email or plan." />
         ) : (
           <div className="pl-scroll">
-            <table className="pl-table" data-testid="studios-table">
+            <table className="pl-table as-table" data-testid="studios-table">
               <thead>
                 <tr>
                   <th className="pl-c-sno">S.No</th>
                   <th>Studio name</th>
-                  <th>Owner &amp; phone</th>
-                  <th>Email</th>
+                  <th>Owner &amp; contact</th>
                   <th>Plan</th>
                   <th>Start date</th>
                   <th>Expiry date</th>
@@ -135,16 +134,12 @@ function AdminStudios() {
                       </strong>
                     </td>
                     <td>
-                      {s.owner ? (
-                        <>
-                          <span className="pl-name">{s.owner.name}</span>
-                          {s.owner.phone && <span className="pl-event">{s.owner.phone}</span>}
-                        </>
-                      ) : (
-                        '—'
-                      )}
+                      <span className="pl-name">{s.owner?.name ?? '—'}</span>
+                      {s.owner?.phone && <span className="pl-event">{s.owner.phone}</span>}
+                      <span className="pl-event as-email" title={s.email ?? undefined}>
+                        {s.email ?? '—'}
+                      </span>
                     </td>
-                    <td className="as-email">{s.email ?? '—'}</td>
                     <td>
                       <span className="as-plan">
                         {s.plan ?? '—'}
@@ -156,8 +151,8 @@ function AdminStudios() {
                       </span>
                       {s.period && <span className="pl-event">{s.period}</span>}
                     </td>
-                    <td>{s.startDate ? formatIstDate(s.startDate) : '—'}</td>
-                    <td>
+                    <td className="as-date">{s.startDate ? formatIstDate(s.startDate) : '—'}</td>
+                    <td className="as-date">
                       {s.expiryDate ? formatIstDate(s.expiryDate) : '—'}
                       {s.daysLeft !== null && <span className="pl-event">{expiryText(s.daysLeft)}</span>}
                     </td>

@@ -200,7 +200,7 @@ export default function AdminSubscriptions() {
                       </td>
                       <td>{planCycle(r)}</td>
                       <td className="num">{r.amountPaise ? formatMoney(r.amountPaise) : '—'}</td>
-                      <td>{formatIstDate(r.endDate)}</td>
+                      <td className="rm-nowrap">{formatIstDate(r.endDate)}</td>
                       <td>
                         <DaysLeftBadge row={r} />
                       </td>

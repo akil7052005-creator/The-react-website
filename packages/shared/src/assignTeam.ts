@@ -37,7 +37,7 @@ export const TEAM_PLACEHOLDERS: Record<TeamMessageKind, readonly string[]> = {
 
 export const TEAM_DEFAULT_MESSAGES: Record<TeamMessageKind, string> = {
   CUSTOMER:
-    'Hi {name}, your team for the {event} on {event_date} is ready! Your captain is {captain_name} – {captain_phone}. Please contact him for any event-day coordination. – {studio}',
+    'Hi {name}, your team for the {event} on {event_date} is ready! Your captain is {captain_name} – {captain_phone}. Please contact them for any event-day coordination. – {studio}',
   CAPTAIN: "Hi {captain_name}, you're the Captain for {customer_name}'s {event} on {event_date}. Customer: {customer_phone}. Team: {team_list}. – {studio}",
   MEMBER: "Hi {member_name}, you're assigned as {category} for {customer_name}'s {event} on {event_date}. Captain: {captain_name} – {captain_phone}. – {studio}",
 }

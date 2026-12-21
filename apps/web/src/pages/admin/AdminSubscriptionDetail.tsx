@@ -180,7 +180,7 @@ export default function AdminSubscriptionDetail() {
 
       <div className="grid grid-2">
         <Card title="Usage vs plan limits">
-          {s.usage.map((u) => (
+          {s.usage.filter((u) => u.key !== 'albums').map((u) => (
             <div className="progress-row" key={u.key}>
               <div className="progress-meta">
                 <strong>{u.label}</strong>

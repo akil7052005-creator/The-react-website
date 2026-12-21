@@ -18,7 +18,7 @@ export function HeroActions({ signedIn }: { signedIn: boolean }) {
           {signedIn ? 'Go to dashboard' : 'Start Free Trial'} <Arrow />
         </button>
         {DEMO_VIDEO_ID && (
-          <button ref={demoButton} type="button" className="pub-demo-btn" onClick={() => setDemo(true)} aria-haspopup="dialog" aria-label="Watch demo video">
+          <button ref={demoButton} type="button" className="pub-demo-btn" onClick={() => setDemo(true)} aria-haspopup="dialog">
             <span className="pub-demo-play" aria-hidden="true">
               <i className="bi bi-play-fill" />
             </span>

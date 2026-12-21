@@ -25,6 +25,13 @@
 .fcb-wa {
   background: #25d366;
 }
+/* Room below the page, so the last button can always be scrolled clear of the floating one. */
+body:has(.fcb) .content {
+  padding-bottom: 104px;
+}
+body:has(.plm-add-bar) .fcb {
+  bottom: calc(84px + env(safe-area-inset-bottom));
+}
 @media (max-width: 720px) {
   .fcb {
     right: 16px;

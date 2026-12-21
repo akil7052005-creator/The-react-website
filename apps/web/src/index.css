@@ -721,7 +721,10 @@ img {
 .pill-neutral { background: var(--surface-2); color: var(--text-2); }
 
 /* ---------- Tables ---------- */
+/* position: screen-reader labels and switch inputs inside cells are absolute; anchored here they stay
+   inside the scroll area instead of widening the whole page on phones. */
 .table-wrap {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -766,6 +769,29 @@ img {
 .table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* Tables in a narrow card: cells wrap when they must, so no column is pushed out of view. */
+.table.table-tight th,
+.table.table-tight td {
+  padding-inline: 10px;
+  white-space: normal;
+}
+.table.table-tight td.rm-nowrap,
+.table.admin-subs-table td.rm-nowrap {
+  white-space: nowrap;
+}
+.table.table-tight th:first-child,
+.table.table-tight td:first-child {
+  padding-left: 18px;
+}
+
+/* Free text in a table: wraps inside its column (table cells are one line by default). */
+.table td.cell-wrap {
+  min-width: 220px;
+  max-width: 320px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .cell-main {
@@ -1410,6 +1436,7 @@ img {
 
 .form-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;

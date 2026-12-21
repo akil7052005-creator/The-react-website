@@ -38,7 +38,7 @@ test('Watch demo: the Quotation to Team guide sits under the demo in the same po
   page.on('pageerror', (e) => errors.push(e.message))
   await page.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>player</p>' }))
   await page.goto('/')
-  const demo = page.getByRole('button', { name: 'Watch demo video' })
+  const demo = page.getByRole('button', { name: /^Watch demo/ })
   await demo.click()
   const popup = page.getByRole('dialog', { name: 'Wedmanage demo' })
   const list = popup.getByRole('group', { name: 'More videos' })
@@ -95,7 +95,7 @@ test('Watch demo: beside Start Free Trial (same height); plays YouTube in a popu
   // No network to YouTube in tests: a stand-in page.
   await page.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>player</p>' }))
   await page.goto('/')
-  const demo = page.getByRole('button', { name: 'Watch demo video' })
+  const demo = page.getByRole('button', { name: /^Watch demo/ })
   await expect(demo).toContainText('Watch demo')
   await expect(demo).toContainText('2 min · how it works')
   // Read every position in one go, once the hero has settled.

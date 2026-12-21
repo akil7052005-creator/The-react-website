@@ -88,6 +88,14 @@
 .admin-subs-table td {
   padding-inline: 14px;
   vertical-align: middle;
+  white-space: normal;
+}
+/* Laptops: tighter cells so Status, Auto-renew and the actions stay in view. */
+@media (max-width: 1500px) {
+  .admin-subs-table th,
+  .admin-subs-table td {
+    padding-inline: 7px;
+  }
 }
 .admin-subs-table .owner {
   display: grid;
