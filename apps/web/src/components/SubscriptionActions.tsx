@@ -1,18 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  addCycle,
   adminCancelSchema,
   adminChangePlanSchema,
   extendSubscriptionSchema,
   istDate,
+  istParts,
   REMINDER_CHANNELS,
   setDeadlineSchema,
   todayIST,
   type AdminAlertSettingsDto,
   type AdminPlanDto,
   type AdminSubscriptionRowDto,
+  type BillingCycle,
   type ReminderChannel,
 } from '@weddyzone/shared'
 import { useState } from 'react'
+import { useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { formatIstDate } from '../lib/admin'
 import { api } from '../lib/api'
@@ -21,7 +25,7 @@ import { applyApiErrors, FieldShell, SubmitButton, TextAreaField, TextField, use
 import { Modal } from './Modal'
 
 export type SubscriptionAction = 'extend' | 'edit-deadline' | 'change-plan' | 'cancel' | 'remind'
-type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate'>
+type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate' | 'isTrial'>
 
 const CHANNEL_LABELS: Record<ReminderChannel, string> = { IN_APP: 'In-app', EMAIL: 'Email', WHATSAPP: 'WhatsApp' }
 
@@ -135,12 +139,22 @@ function ChangePlanDialog({ row, onClose }: { row: Row; onClose: () => void }) {
   })
   const close = useGuardedClose(form.formState.isDirty, onClose)
   const errors = form.formState.errors
+  // Off the free trial onto a paid plan the server starts a new period today, so show the date it will end on.
+  const [planId, cycle] = useWatch({ control: form.control, name: ['planId', 'billingCycle'] })
+  const chosen = plans.data?.find((p) => p.id === planId)
+  const fromFree = row.isTrial || row.plan.code.startsWith('STARTER')
+  const [now] = useState(() => new Date())
+  const newEnd = fromFree && chosen && !chosen.code.startsWith('STARTER') ? addCycle(now, cycle as BillingCycle, istParts(now).day).toISOString() : null
   return (
     <Modal
       open
       onClose={close}
       title="Change plan"
-      subtitle={`${row.studio.name} · the deadline (${formatIstDate(row.endDate)}) stays the same and no payment is taken`}
+      subtitle={
+        newEnd
+          ? `${row.studio.name} · starts today and ends on ${formatIstDate(newEnd)}; no payment is taken`
+          : `${row.studio.name} · the deadline (${formatIstDate(row.endDate)}) stays the same and no payment is taken`
+      }
       icon="arrow-left-right"
       busy={save.isPending}
       footer={

@@ -820,7 +820,10 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
     return { sub, end }
   }
 
-  /** Puts the studio on another plan/cycle without a payment; the deadline stays. */
+  /**
+   * Puts the studio on another plan/cycle without a payment. Coming off the free trial (or the free plan) onto a paid
+   * plan, a new period starts now and ends one billing cycle later; between paid plans the deadline stays.
+   */
   async adminChangePlan(id: string, planId: string, cycle: BillingCycle, note: string, actorId: string) {
     const plan = await this.prisma.plan.findUnique({ where: { id: planId } })
     if (!plan) throw badRequest('Unknown plan', { planId: 'Select a plan' })
@@ -829,13 +832,28 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
     const { sub, queued } = await this.prisma.$transaction(async (tx) => {
       const sub = await this.lockSubscription(tx, { id })
       if (sub.planId === plan.id && sub.cycle === cycle) throw conflict(`Already on ${plan.name} (${CYCLE_LABELS[cycle]})`)
-      const status = computeStatus(stateOf({ ...sub, isTrial: false }), new Date(), settings)
-      await tx.subscription.update({ where: { id }, data: { planId: plan.id, cycle, isTrial: false, status } })
+      const now = new Date()
+      const freshStart = (sub.isTrial || sub.plan.code.startsWith('STARTER')) && !plan.code.startsWith('STARTER')
+      // The same dates a paid purchase made today would get; the monthly limits count from today too.
+      const anchorDay = istParts(now).day
+      const end = freshStart ? addCycle(now, cycle, anchorDay) : sub.currentPeriodEnd
+      const next = {
+        planId: plan.id,
+        cycle,
+        isTrial: false,
+        ...(freshStart
+          ? { currentPeriodStart: now, currentPeriodEnd: end, usageAnchor: now, anchorDay, graceEndsAt: null, lastPaymentFailedAt: null, cancelAtPeriodEnd: false, cancelledAt: null, cancelReason: null, cancelDetails: null }
+          : {}),
+      }
+      const changed = stateOf({ ...sub, ...next })
+      // A trial that had already run out (or was cancelled) is live again from today.
+      const status = computeStatus(freshStart ? { ...changed, status: 'ACTIVE' } : changed, now, settings)
+      await tx.subscription.update({ where: { id }, data: { ...next, status } })
       await this.event(tx, id, 'PLAN_CHANGED_BY_ADMIN', {
         fromPlan: `${sub.plan.name} (${cycleLabel(sub.cycle)})`,
         toPlan: `${plan.name} (${cycleLabel(cycle)})`,
         actorId,
-        note,
+        note: freshStart ? `${note} (starts ${istDay(now)}, ends ${istDay(end)})` : note,
       })
       const queued = await this.alerts.queue(
         {
@@ -843,7 +861,7 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
           channels: ['IN_APP'],
           type: 'SUBSCRIPTION_CHANGED',
           title: `${plan.name} plan`,
-          message: `Wedmanage moved your studio to ${plan.name} (${CYCLE_LABELS[cycle]}) until ${istDay(sub.currentPeriodEnd)}`,
+          message: `Wedmanage moved your studio to ${plan.name} (${CYCLE_LABELS[cycle]}) until ${istDay(end)}`,
           link: '/my-subscription',
           icon: 'patch-check',
           subscriptionId: id,

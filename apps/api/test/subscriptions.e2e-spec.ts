@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { addDays, daysLeft, fromIst, istDate, istParts, splitInclusiveGstPaise, TRIAL_OFFER_END } from '@weddyzone/shared'
+import { addCycle, addDays, daysLeft, fromIst, istDate, istParts, splitInclusiveGstPaise, TRIAL_OFFER_END } from '@weddyzone/shared'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import request from 'supertest'
@@ -386,6 +386,43 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       const ev = await prisma.subscriptionEvent.findFirstOrThrow({ where: { subscriptionId: subId, type: 'PLAN_CHANGED_BY_ADMIN' } })
       expect(ev).toMatchObject({ fromPlan: 'Pro (Monthly)', toPlan: 'Studio (Yearly)', note: 'Goodwill upgrade' })
       expect(await prisma.adminAuditLog.count({ where: { action: 'subscription.change_plan', targetId: subId } })).toBe(1)
+    })
+
+    it('moving a studio off the free trial to a paid plan starts a new period today; between paid plans the date stays', async () => {
+      const T = await signup(app, { plan: 'trial', studioName: 'Trial To Pro Studio' })
+      const before = await prisma.subscription.findUniqueOrThrow({ where: { studioId: T.studioId } })
+      expect(before.currentPeriodEnd).toEqual(TRIAL_OFFER_END)
+      const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
+      const vip = await prisma.plan.findUniqueOrThrow({ where: { code: 'STUDIO' } })
+      const url = `/api/v1/admin/subscriptions/${before.id}/change-plan`
+
+      const t0 = Date.now()
+      await admin.post(url).send({ planId: pro.id, billingCycle: 'MONTHLY', note: 'Moved to Pro' }).expect(200)
+      const sub = await prisma.subscription.findUniqueOrThrow({ where: { id: before.id } })
+      expect(sub.currentPeriodStart.getTime()).toBeGreaterThanOrEqual(t0 - 1000)
+      expect(sub.currentPeriodEnd).toEqual(addCycle(sub.currentPeriodStart, 'MONTHLY', istParts(sub.currentPeriodStart).day))
+      expect(sub.usageAnchor).toEqual(sub.currentPeriodStart)
+      expect(sub).toMatchObject({ planId: pro.id, cycle: 'MONTHLY', isTrial: false })
+      expect(['ACTIVE', 'EXPIRING_SOON']).toContain(sub.status)
+      const ev = await prisma.subscriptionEvent.findFirstOrThrow({ where: { subscriptionId: before.id, type: 'PLAN_CHANGED_BY_ADMIN' } })
+      expect(ev.note).toMatch(/^Moved to Pro \(starts .+, ends .+\)$/)
+
+      // Pro → VIP afterwards: the date just set stays.
+      await admin.post(url).send({ planId: vip.id, billingCycle: 'MONTHLY', note: 'Upgrade' }).expect(200)
+      expect((await prisma.subscription.findUniqueOrThrow({ where: { id: before.id } })).currentPeriodEnd).toEqual(sub.currentPeriodEnd)
+    })
+
+    it('a trial that already ran out is live again when moved to a paid plan', async () => {
+      const E = await signup(app, { plan: 'trial', studioName: 'Ran Out Studio' })
+      const long = new Date(Date.now() - 60 * DAY)
+      const before = await prisma.subscription.update({ where: { studioId: E.studioId }, data: { currentPeriodStart: addDays(long, -14), currentPeriodEnd: long, status: 'EXPIRED' } })
+      expect((await E.agent.get('/api/v1/me/subscription').expect(200)).body.readOnly).toBe(true)
+      const vip = await prisma.plan.findUniqueOrThrow({ where: { code: 'STUDIO' } })
+      await admin.post(`/api/v1/admin/subscriptions/${before.id}/change-plan`).send({ planId: vip.id, billingCycle: 'YEARLY', note: 'Given a year' }).expect(200)
+      const sub = await prisma.subscription.findUniqueOrThrow({ where: { id: before.id } })
+      expect(sub.currentPeriodEnd).toEqual(addCycle(sub.currentPeriodStart, 'YEARLY', istParts(sub.currentPeriodStart).day))
+      expect(sub).toMatchObject({ status: 'ACTIVE', isTrial: false, graceEndsAt: null })
+      expect((await E.agent.get('/api/v1/me/subscription').expect(200)).body.readOnly).toBe(false)
     })
 
     it('sends a manual reminder on chosen channels and lists it on the detail page', async () => {
