@@ -250,7 +250,7 @@ test.describe('Write a review box', () => {
   const prompt = (page: Page) => page.locator('aside.rv-visit')
   const box = (page: Page) => page.getByRole('region', { name: 'What people say' })
 
-  test('no review yet: an invitation box under How it works; Write a review opens the card at once, and the review is sent once', async ({ page }) => {
+  test('no review yet: an invitation box above How it works; Write a review opens the card at once, and the review is sent once', async ({ page }) => {
     await stub(page, empty())
     const posts: unknown[] = []
     await page.route('**/api/v1/public/app-reviews', (route) => {
@@ -263,8 +263,15 @@ test.describe('Write a review box', () => {
     await expect(box(page)).toBeVisible()
     await expect(box(page).getByText('Be the first to review')).toBeVisible()
     await expect(page.locator('.rv-viewport')).toHaveCount(0)
-    // It sits where the reviews row sits, right under How it works, and does not widen the page.
-    expect(await page.locator('section[aria-labelledby="how"] + section').getAttribute('aria-labelledby')).toBe('rv-home-title')
+    // It sits where the reviews row sits: hero, reviews, How it works, About, touching with no gap; the page is not widened.
+    expect(await page.locator('section.pub-hero + section').getAttribute('aria-labelledby')).toBe('rv-home-title')
+    expect(await page.locator('section[aria-labelledby="rv-home-title"] + section').getAttribute('aria-labelledby')).toBe('how')
+    expect(await page.locator('section[aria-labelledby="how"] + section').getAttribute('id')).toBe('about')
+    const gaps = await page.evaluate(() => {
+      const all = ['section.pub-hero', 'section[aria-labelledby="rv-home-title"]', 'section[aria-labelledby="how"]', '#about'].map((q) => document.querySelector(q)!.getBoundingClientRect())
+      return all.slice(1).map((r, i) => Math.round(r.top - all[i]!.bottom))
+    })
+    expect(gaps).toEqual([0, 0, 0])
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
     await expect(prompt(page)).toHaveCount(0)
 

@@ -163,7 +163,8 @@ test('admin: a studio review it allowed is on the home page by itself; App Revie
   await expect(card).toContainText('about ')
   await expect(card).toContainText('<b>Amazing</b> photos')
   await expect(both.locator('figure', { hasText: 'Selection used to take us days' }).locator('.rv-home-tag')).toHaveText('Studio')
-  // Directly below "How it works".
-  expect(await visitor.locator('section[aria-labelledby="how"] + section').getAttribute('aria-labelledby')).toBe('rv-home-title')
+  // Directly below the hero and above "How it works".
+  expect(await visitor.locator('section.pub-hero + section').getAttribute('aria-labelledby')).toBe('rv-home-title')
+  expect(await visitor.locator('section[aria-labelledby="rv-home-title"] + section').getAttribute('aria-labelledby')).toBe('how')
   if (process.env.SHOT_DIR) await both.screenshot({ path: `${process.env.SHOT_DIR}/reviews-section.png` })
 })

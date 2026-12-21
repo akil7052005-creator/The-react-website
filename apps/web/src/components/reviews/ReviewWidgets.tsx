@@ -212,7 +212,7 @@ function ReviewsRow({ reviews }: { reviews: PublicHomeReviewDto[] }) {
 }
 
 /**
- * Wedmanage home page, under "How it works": studios' reviews of Wedmanage and couples' reviews of their studios, each
+ * Wedmanage home page, above "How it works": studios' reviews of Wedmanage and couples' reviews of their studios, each
  * marked which it is. Only the reviews that are switched on; hidden when there are none (or Reviews is off), and the heading names only
  * who is there.
  */

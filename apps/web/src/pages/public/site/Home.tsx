@@ -60,6 +60,8 @@ export default function Home({ panel }: { panel?: Arrival }) {
         </div>
       </section>
 
+      <HomeReviewsSection onWrite={askForReview ? () => setWriteRequest((n) => n + 1) : undefined} />
+
       <section className="pub-section" aria-labelledby="how">
         <div className="pub-wrap">
           <SectionTitle id="how">How it works</SectionTitle>
@@ -93,8 +95,6 @@ export default function Home({ panel }: { panel?: Arrival }) {
           </div>
         </div>
       </section>
-
-      <HomeReviewsSection onWrite={askForReview ? () => setWriteRequest((n) => n + 1) : undefined} />
 
       <section className="pub-section alt" id="about" aria-labelledby="about-title">
         <div className="pub-wrap pub-about">
