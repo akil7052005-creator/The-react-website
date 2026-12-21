@@ -3,8 +3,9 @@ import { CONTACT } from '../lib/contact'
 
 const WHATSAPP = CONTACT.find((c) => c.label === 'WhatsApp')!.href!
 
-/** Pages that are not Wedmanage's own: the couple's gallery and album, a studio's own website, admin and print views. */
-const HIDDEN_ON = /^\/(s|select|selection|a|w|admin)(\/|$)|\/print$/
+/** Pages that are not Wedmanage's own: the couple's gallery and album, a studio's own website, admin and print views,
+ *  and the selfie booth's tablet, which guests must not leave. */
+const HIDDEN_ON = /^\/(s|select|selection|a|w|b|admin)(\/|$)|\/print$/
 
 /** Floating WhatsApp button, bottom-right, on every page except the hidden ones above. */
 export function FloatingContactButtons() {

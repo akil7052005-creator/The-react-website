@@ -1600,6 +1600,11 @@ model FaceEvent {
   /// Set up by a studio that wasn't on VIP when Face Recognition became VIP only for good: it keeps
   /// this event (only this one; new events need VIP). Never set by the app.
   keptAccess      Boolean   @default(false) @map("kept_access")
+  /// Selfie booth: a page at /b/<code> on a tablet at the venue. Null until first turned on.
+  boothCode       String?   @unique @map("booth_code")
+  boothEnabled    Boolean   @default(false) @map("booth_enabled")
+  /// The names on the photo frame; empty = the couple's name.
+  boothTitle      String    @default("") @map("booth_title")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
@@ -1610,9 +1615,25 @@ model FaceEvent {
   jobs    FaceScanJob[]
   people       FacePerson[]
   peoplePhotos FacePeoplePhoto[]
+  boothPhotos  BoothPhoto[]
 
   @@index([studioId, createdAt])
   @@map("face_events")
+}
+
+/// A photo taken at the selfie booth: it is an ordinary photo of the event, with a private download link.
+model BoothPhoto {
+  id          String   @id @default(uuid()) @db.Uuid
+  faceEventId String   @map("face_event_id") @db.Uuid
+  photoId     String   @map("photo_id") @db.Uuid
+  /// The guest's download page (/bp/<token>).
+  token       String   @unique
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  event FaceEvent @relation(fields: [faceEventId], references: [id], onDelete: Cascade)
+
+  @@index([faceEventId, createdAt])
+  @@map("booth_photos")
 }
 
 /// A guest who registered with a selfie. One per phone number per event.

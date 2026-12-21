@@ -27,6 +27,8 @@ import { FacePeopleController } from './face-recognition/face-people.controller'
 import { FacePeopleService } from './face-recognition/face-people.service'
 import { FacePublicService } from './face-recognition/face-public.service'
 import { FaceService } from './face-recognition/face.service'
+import { BoothController, PublicBoothController, PublicBoothPhotoController } from './booth/booth.controller'
+import { BoothService } from './booth/booth.service'
 import { AdminAppReviewsController, ClientReviewController, PublicReviewsController, StudioReviewsController } from './reviews/reviews.controller'
 import { ReviewsService } from './reviews/reviews.service'
 import { ReportsController } from './reports/reports.controller'
@@ -99,6 +101,9 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     PublicFaceGalleryController,
     AdminFaceController,
     FacePeopleController,
+    BoothController,
+    PublicBoothController,
+    PublicBoothPhotoController,
     ClientReviewController,
     StudioReviewsController,
     AdminAppReviewsController,
@@ -151,6 +156,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     FaceJobsService,
     FacePublicService,
     FacePeopleService,
+    BoothService,
     ReviewsService,
     DefaultTemplatesService,
     DefaultTemplatesJobsService,
