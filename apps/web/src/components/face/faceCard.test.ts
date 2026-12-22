@@ -36,9 +36,8 @@ describe('face QR card', () => {
 })
 
 describe('the words around a QR', () => {
-  it('says what each QR is for', () => {
+  it('says what the QR is for', () => {
     expect(cardWords({ eventName: 'Wedding' }).lead).toBe('Get your photos from Wedding')
-    expect(cardWords({ eventName: 'Wedding', booth: true }).lead).toContain('Selfie booth')
-    expect(cardWords({ eventName: 'Wedding', booth: true }).steps).toHaveLength(3)
+    expect(cardWords({ eventName: 'Wedding' }).steps).toHaveLength(3)
   })
 })

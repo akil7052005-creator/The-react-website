@@ -1,4 +1,0 @@
-*.wasm binary
-*.task binary
-*.mjs -text
-*.js -text

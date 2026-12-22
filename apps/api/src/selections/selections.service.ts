@@ -419,11 +419,10 @@ export class SelectionsService {
     studioId: string,
     id: string,
     file: UploadedFile | undefined,
-    opts: { limits?: UploadLimitsDto; folder?: string | null; folderId?: string | null; original?: ReturnType<typeof originalMeta>; allowLocked?: boolean } = {},
+    opts: { limits?: UploadLimitsDto; folder?: string | null; folderId?: string | null; original?: ReturnType<typeof originalMeta> } = {},
   ) {
     const s = await this.find(studioId, id)
-    // allowLocked: a selfie booth photo still joins the event after the couple submitted their picks.
-    if (!opts.allowLocked && isSelectionLocked(s.status)) throw readOnly('This selection was submitted — photos can no longer be added.')
+    if (isSelectionLocked(s.status)) throw readOnly('This selection was submitted — photos can no longer be added.')
     const { limits } = opts
     if (limits?.readOnly) throw renewToUpload(limits)
     if (limits && file && file.size > limits.maxPhotoMb * MB) throw fileTooLarge(limits)

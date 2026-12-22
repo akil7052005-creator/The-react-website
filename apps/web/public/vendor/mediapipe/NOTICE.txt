@@ -1,4 +1,0 @@
-MediaPipe Tasks Vision 1.5.0 (Google), Apache License 2.0, from the npm package @mediapipe/tasks-vision:
-vision_bundle.mjs and wasm/vision_wasm_internal.{js,wasm}.
-face_landmarker.task: Google MediaPipe Face Landmarker model (float16, version 1), from
-storage.googleapis.com/mediapipe-models. Used by the selfie booth to follow faces on the device.

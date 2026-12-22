@@ -63,8 +63,6 @@ const FaceEvents = page(() => import('./pages/face/FaceEvents'))
 const FaceEventPage = page(() => import('./pages/face/FaceEventPage'))
 const FaceRegister = page(() => import('./pages/public/FaceRegister'))
 const FaceGallery = page(() => import('./pages/public/FaceGallery'))
-const Booth = page(() => import('./pages/public/Booth'))
-const BoothPhoto = page(() => import('./pages/public/BoothPhoto'))
 const AllSubscription = page(() => import('./pages/AllSubscription'))
 const MySubscription = page(() => import('./pages/MySubscription'))
 const AllAccess = page(() => import('./pages/AllAccess'))
@@ -231,9 +229,6 @@ const router = createBrowserRouter([
       // Face Recognition: a guest's registration (/f/<code>) and private gallery (/p/<token>).
       { path: '/f/:code', element: <FaceRegister /> },
       { path: '/p/:token', element: <FaceGallery /> },
-      // Selfie booth: the venue's tablet (/b/<code>) and a guest's photo (/bp/<token>).
-      { path: '/b/:code', element: <Booth /> },
-      { path: '/bp/:token', element: <BoothPhoto /> },
       { path: '/q/:token', element: <QuotationPublic /> },
       {
         path: '/my-subscription/invoices/:id',

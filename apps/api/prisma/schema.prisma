@@ -1600,7 +1600,8 @@ model FaceEvent {
   /// Set up by a studio that wasn't on VIP when Face Recognition became VIP only for good: it keeps
   /// this event (only this one; new events need VIP). Never set by the app.
   keptAccess      Boolean   @default(false) @map("kept_access")
-  /// Selfie booth: a page at /b/<code> on a tablet at the venue. Null until first turned on.
+  /// Selfie booth (removed from the app on 22 Dec 2026; its code is kept in a separate zip). The three booth_ columns
+  /// and the booth_photos table are left in the database, unused.
   boothCode       String?   @unique @map("booth_code")
   boothEnabled    Boolean   @default(false) @map("booth_enabled")
   /// The names on the photo frame; empty = the couple's name.
@@ -1622,6 +1623,7 @@ model FaceEvent {
 }
 
 /// A photo taken at the selfie booth: it is an ordinary photo of the event, with a private download link.
+/// Unused: the booth was removed from the app on 22 Dec 2026.
 model BoothPhoto {
   id          String   @id @default(uuid()) @db.Uuid
   faceEventId String   @map("face_event_id") @db.Uuid

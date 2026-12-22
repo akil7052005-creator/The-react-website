@@ -90,15 +90,11 @@ export interface CardContent {
   eventName: string
   studioName: string
   coverUrl: string | null
-  /** The selfie booth's QR; without it, Face Recognition's. */
-  booth?: boolean
 }
 
 /** What the card and the venue screen say around the QR. */
-export function cardWords(c: Pick<CardContent, 'booth' | 'eventName'>) {
-  return c.booth
-    ? { lead: 'Selfie booth: take a photo with a filter', steps: ['① Scan', '② Pick a filter', '③ Take your selfie and save it'], alt: 'QR code of the selfie booth' }
-    : { lead: `Get your photos from ${c.eventName}`, steps: ['① Scan', '② Fill the form', '③ Get your photos on WhatsApp'], alt: 'QR code to register for your photos' }
+export function cardWords(c: Pick<CardContent, 'eventName'>) {
+  return { lead: `Get your photos from ${c.eventName}`, steps: ['① Scan', '② Fill the form', '③ Get your photos on WhatsApp'], alt: 'QR code to register for your photos' }
 }
 
 /** The phone's share sheet with the QR picture; WhatsApp with the words where there is none. */
