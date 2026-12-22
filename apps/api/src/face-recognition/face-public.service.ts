@@ -6,6 +6,7 @@ import {
   FACE_SELFIE_EDGE_PX,
   FACE_SELFIE_MAX_BYTES,
   faceGuestDeleteOn,
+  faceLiveShows,
   faceWindowState,
   sameFaceName,
   SELFIE_PROBLEM_TEXT,
@@ -21,6 +22,7 @@ import { extname } from 'node:path'
 import sharp from 'sharp'
 import { AppError, notFound } from '../common/errors'
 import { toIso } from '../common/util'
+import { config } from '../config'
 import { asDownload, sentOriginal, StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { PhotoPreviewService } from '../selections/previews.service'
@@ -47,6 +49,9 @@ export function selfieKind(buf: Buffer): 'jpeg' | 'png' | 'heic' | null {
   if (buf.length > 12 && buf.subarray(4, 8).toString('latin1') === 'ftyp' && /^(heic|heix|hevc|heim|heis|mif1|msf1)$/.test(buf.subarray(8, 12).toString('latin1'))) return 'heic'
   return null
 }
+
+/** The studio has gone through this guest's photos (and maybe sent them). */
+const reviewed = (status: string) => status === 'REVIEWED' || status === 'SENT'
 
 @Injectable()
 export class FacePublicService {
@@ -89,6 +94,7 @@ export class FacePublicService {
       consentText: consentText(e.retentionDays),
       // The guest's phone checks the photo is clear before it is sent.
       photoCheck: true,
+      ...(e.liveGallery ? { live: true } : {}),
     }
   }
 
@@ -136,6 +142,7 @@ export class FacePublicService {
     const consent = { consentText: consentText(e.retentionDays), consentAt: new Date(), consentIp: ip }
     const existing = (await this.prisma.faceGuest.findMany({ where: { faceEventId: e.id, phone: b.phone } })).find((g) => sameFaceName(g.name, b.name))
     let guestId: string
+    let galleryToken: string
     if (existing) {
       await this.storage.remove(existing.selfieKey).catch(() => undefined)
       if (existing.selfie2Key) await this.storage.remove(existing.selfie2Key).catch(() => undefined)
@@ -150,15 +157,18 @@ export class FacePublicService {
         }),
       ])
       guestId = existing.id
+      galleryToken = existing.galleryToken
     } else {
+      galleryToken = newToken()
       guestId = (
         await this.prisma.faceGuest.create({
-          data: { faceEventId: e.id, name: b.name, phone: b.phone, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', ...second, deviceId: b.deviceId, galleryToken: newToken(), deleteTokenHash: hashToken(deleteToken), ...consent },
+          data: { faceEventId: e.id, name: b.name, phone: b.phone, side: b.side ?? null, selfieKey, selfieMime: 'image/jpeg', ...second, deviceId: b.deviceId, galleryToken, deleteTokenHash: hashToken(deleteToken), ...consent },
         })
       ).id
     }
     this.log.log(`guest ${guestId} ${existing ? 're-registered' : 'registered'} for event ${e.id}`)
-    return { deleteToken, updated: Boolean(existing) }
+    // With the live gallery on, the guest gets their private page at once (what it shows is decided by galleryPhotos).
+    return { deleteToken, updated: Boolean(existing), ...(e.liveGallery ? { galleryUrl: `${config().APP_URL}/p/${galleryToken}` } : {}) }
   }
 
   /** "Delete my data" from the done page (the phone's delete token). */
@@ -186,13 +196,18 @@ export class FacePublicService {
     if (!g || g.event.purgedAt || g.event.studio.removedAt || g.event.project.deletedAt) throw gone()
     const end = faceGuestDeleteOn(g.sentAt, g.event.project.event.date, g.event.retentionDays)
     if (end && end <= new Date()) throw gone()
-    if (g.status !== 'REVIEWED' && g.status !== 'SENT') throw gone()
+    // Before the studio has reviewed a guest there is a gallery only when the event's live gallery is on.
+    if (!reviewed(g.status) && !g.event.liveGallery) throw gone()
     return g
   }
 
-  /** The guest's reviewed photos (not removed, still in the project). */
+  /**
+   * The guest's photos (not removed, still in the project): once the studio has reviewed them, every sure one; before
+   * that (the live gallery) only the ones that pass the stricter limit in faceLiveShows, nobody having looked at them.
+   */
   private async galleryPhotos(g: Awaited<ReturnType<FacePublicService['galleryGuest']>>) {
-    const matches = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }], omit: { descriptor: true } })
+    const found = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }], omit: { descriptor: true } })
+    const matches = reviewed(g.status) ? found : found.filter(faceLiveShows)
     const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: g.event.projectId, deletedAt: null, file: { mimeType: { startsWith: 'image/' } } }, include: { file: true, thumb: true, originalFile: true } })
     const byId = new Map(photos.map((p) => [p.id, p]))
     return matches.filter((m) => byId.has(m.photoId)).map((m) => ({ matchId: m.id, photo: byId.get(m.photoId)! }))
@@ -215,6 +230,7 @@ export class FacePublicService {
         downloadUrl: signedPath(`${base}/photos/${matchId}/download`),
       })),
       zipUrl: list.length ? signedPath(`${base}/zip`) : null,
+      ...(reviewed(g.status) ? {} : { live: true }),
     }
   }
 

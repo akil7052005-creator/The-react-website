@@ -1587,6 +1587,8 @@ model FaceEvent {
   /// Folder ids of the project to scan.
   scanFolderIds   Json      @default("[]") @map("scan_folder_ids")
   autoScan        Boolean   @default(false) @map("auto_scan")
+  /// Live gallery: a guest's very sure photos show on their private page during the event, before the studio reviews them.
+  liveGallery     Boolean   @default(false) @map("live_gallery")
   /// FaceMatchThreshold, 80–99.
   threshold       Int       @default(90)
   /// Watermark guest photos with the project's watermark.

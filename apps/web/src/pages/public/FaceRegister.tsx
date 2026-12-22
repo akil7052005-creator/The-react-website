@@ -88,8 +88,21 @@ const store = {
   },
 }
 
-/** Who was registered from this phone, each with their "Delete my data" token (older phones kept the token alone). */
-type Mine = { name: string; phone: string; token: string }
+/**
+ * Who was registered from this phone, each with their "Delete my data" token (older phones kept the token alone) and, when
+ * the studio's live gallery is on, the path of their private photo page (`gallery`).
+ */
+type Mine = { name: string; phone: string; token: string; gallery?: string }
+
+/** The page's address without the site in front of it, so it opens on whatever address this page was opened from. */
+const pathOf = (url: string | undefined) => {
+  if (!url) return undefined
+  try {
+    return new URL(url, window.location.origin).pathname
+  } catch {
+    return undefined
+  }
+}
 function readMine(key: string): Mine[] {
   const raw = store.get(key)
   if (!raw) return []
@@ -365,7 +378,7 @@ export default function FaceRegister() {
     try {
       const r = await request<FaceRegisterResultDto>('POST', `/public/face/${encodeURIComponent(code)}/register`, { body: fd })
       const who = cleanFaceName(name)
-      keep([...mine.filter((m) => !(sameFaceName(m.name, who) && lastTen(m.phone) === lastTen(phone))), { name: who, phone, token: r.deleteToken }])
+      keep([...mine.filter((m) => !(sameFaceName(m.name, who) && lastTen(m.phone) === lastTen(phone))), { name: who, phone, token: r.deleteToken, gallery: pathOf(r.galleryUrl) }])
       setStep('done')
     } catch (err) {
       if (isApiError(err) && err.fields?.selfie) {
@@ -564,6 +577,7 @@ export default function FaceRegister() {
               <p>
                 Your selfie is used only to find you in this event’s photos, and your number only to send them to you. Nothing is shared with anyone else or used for any other event. Your selfie, phone number and face data are{' '}
                 {faceRetentionIsNever(page.retentionDays) ? 'kept until the studio deletes them' : `deleted ${page.retentionDays} days after your photos are sent to you`}, or at once if you tap “Delete my data”.
+                {page.live ? ' During the event, photos that clearly show you can appear on your own private page, which only you can open.' : ''}
               </p>
             </details>
             {submitError && (
@@ -592,7 +606,14 @@ export default function FaceRegister() {
               <>
                 <i className="bi bi-check-circle-fill" aria-hidden="true" />
                 <h2>You’re registered!</h2>
-                <p>We’ll send your photos on WhatsApp once they’re ready.</p>
+                <p>{page.live ? 'Your photos will appear on your private page during the event. We’ll also send them on WhatsApp once they’re ready.' : 'We’ll send your photos on WhatsApp once they’re ready.'}</p>
+                {mine.map((m) =>
+                  m.gallery ? (
+                    <a key={`open-${m.token}`} className="btn btn-primary fg-big" href={m.gallery}>
+                      <i className="bi bi-images" aria-hidden="true" /> {mine.length > 1 ? `Open ${m.name || 'the earlier person'}’s photos` : 'Open my photos'}
+                    </a>
+                  ) : null,
+                )}
                 {page.state === 'open' && (
                   <button type="button" className="btn btn-ghost fg-big" onClick={addAnother}>
                     <i className="bi bi-person-plus" aria-hidden="true" /> Add another person (same number)

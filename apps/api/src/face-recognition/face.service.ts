@@ -196,6 +196,7 @@ export class FaceService {
       welcomeMessage: e.welcomeMessage,
       scanFolderIds: e.scanFolderIds as string[],
       autoScan: e.autoScan,
+      liveGallery: e.liveGallery,
       threshold: e.threshold,
       watermark: e.watermark,
       retentionDays: e.retentionDays,
@@ -234,6 +235,8 @@ export class FaceService {
         welcomeMessage: b.welcomeMessage,
         scanFolderIds: [...new Set(b.scanFolderIds)],
         autoScan: b.autoScan,
+        // A save from a page that does not know about the live gallery leaves it as it is.
+        ...(b.liveGallery === undefined ? {} : { liveGallery: b.liveGallery }),
         threshold: b.threshold,
         watermark: b.watermark,
         retentionDays: b.retentionDays,

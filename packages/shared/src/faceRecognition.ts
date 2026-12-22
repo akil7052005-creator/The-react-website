@@ -69,6 +69,8 @@ export const faceSetupSchema = z
     welcomeMessage: z.preprocess((v) => (typeof v === 'string' ? v.trim() : v ?? ''), z.string().max(FACE_WELCOME_MAX, `At most ${FACE_WELCOME_MAX} characters`)),
     scanFolderIds: z.array(z.string().uuid()).max(500),
     autoScan: z.boolean(),
+    /** Live gallery: a guest's very sure photos show on their private page during the event. Off until the studio turns it on. */
+    liveGallery: z.boolean().optional(),
     threshold: z.coerce.number().int().min(FACE_THRESHOLD_MIN, `${FACE_THRESHOLD_MIN} to ${FACE_THRESHOLD_MAX}`).max(FACE_THRESHOLD_MAX, `${FACE_THRESHOLD_MIN} to ${FACE_THRESHOLD_MAX}`),
     watermark: z.boolean(),
     retentionDays: z.coerce.number().refine((n) => (FACE_RETENTION_DAYS as readonly number[]).includes(n), 'Choose 30, 60 or 90 days, or Never'),
@@ -277,12 +279,16 @@ export interface FacePageDto {
   consentText: string
   /** People page: check the photo on the phone before sending it. */
   photoCheck?: boolean
+  /** The live gallery is on: the guest gets a private page right after registering. */
+  live?: boolean
 }
 
 export interface FaceRegisterResultDto {
   /** Lets this phone delete its data later ("Delete my data"). */
   deleteToken: string
   updated: boolean
+  /** The guest's private page (/p/<token>), only when the event's live gallery is on. */
+  galleryUrl?: string
 }
 
 /** A selfie the server refused, and why (shown to the guest). */
@@ -305,6 +311,8 @@ export interface FaceGalleryDto {
   expiresOn: string | null
   photos: { id: string; thumbUrl: string; viewUrl: string; downloadUrl: string }[]
   zipUrl: string | null
+  /** The studio has not reviewed this guest yet: only the surest photos are shown, and more can arrive. */
+  live?: boolean
 }
 
 export interface FaceAdminRowDto {

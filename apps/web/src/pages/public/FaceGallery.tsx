@@ -7,10 +7,20 @@ import { api, isApiError } from '../../lib/api'
 import { fileUrl } from '../../lib/env'
 import NotFound from '../NotFound'
 
-/** A guest's private gallery (/p/<token>): only their reviewed photos; view, download one, download all. */
+/** How often a live page asks for new photos (ms). */
+const LIVE_REFRESH_MS = 45_000
+
+/** A guest's private gallery (/p/<token>): their reviewed photos, or (during the event, when the studio turned it on) the ones that clearly show them so far; view, download one, download all. */
 export default function FaceGallery() {
   const { token = '' } = useParams()
-  const q = useQuery({ queryKey: ['face-gallery', token], queryFn: () => api.get<FaceGalleryDto>(`/public/face-gallery/${encodeURIComponent(token)}`), retry: false, staleTime: 30 * 60_000 })
+  const q = useQuery({
+    queryKey: ['face-gallery', token],
+    queryFn: () => api.get<FaceGalleryDto>(`/public/face-gallery/${encodeURIComponent(token)}`),
+    retry: false,
+    staleTime: 30 * 60_000,
+    // A live page (during the event) looks for new photos by itself; a finished one stays as it is.
+    refetchInterval: (query) => (query.state.data?.live ? LIVE_REFRESH_MS : false),
+  })
   const [open, setOpen] = useState<number | null>(null)
   const [deleted, setDeleted] = useState(false)
   const photos = q.data?.photos ?? []
@@ -50,7 +60,8 @@ export default function FaceGallery() {
       </main>
     )
   }
-  if (q.isError) {
+  // A failed refresh of a page already on screen leaves it as it is (a dropped connection at the venue is not an expired link).
+  if (q.isError && !q.data) {
     if (isApiError(q.error) && q.error.status === 404) {
       return (
         <main className="fg-page">
@@ -64,7 +75,7 @@ export default function FaceGallery() {
     }
     return <NotFound />
   }
-  const g = q.data
+  const g = q.data!
   const expires = g.expiresOn ? new Date(g.expiresOn).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : null
 
   return (
@@ -72,9 +83,19 @@ export default function FaceGallery() {
       <header className="fg-gallery-head">
         <p>{g.studioName}</p>
         <h1>{g.eventName}</h1>
-        <p>
-          Hi {g.guestName}, here {photos.length === 1 ? 'is your photo' : `are your ${photos.length} photos`}.{expires ? ` Available until ${expires}.` : ''}
-        </p>
+        {g.live && photos.length === 0 ? (
+          <p>Hi {g.guestName}, your photos will appear here as soon as the photographer adds them.</p>
+        ) : (
+          <p>
+            Hi {g.guestName}, here {photos.length === 1 ? 'is your photo' : `are your ${photos.length} photos`}
+            {g.live ? ' so far' : ''}.{expires ? ` Available until ${expires}.` : ''}
+          </p>
+        )}
+        {g.live && (
+          <p className="fg-live-note" role="status">
+            <i className="bi bi-broadcast" aria-hidden="true" /> Live: more photos appear here during the event. This page updates by itself.
+          </p>
+        )}
         {g.zipUrl && (
           <a className="btn btn-primary fg-big" href={fileUrl(g.zipUrl)} download>
             <i className="bi bi-download" aria-hidden="true" /> Download all

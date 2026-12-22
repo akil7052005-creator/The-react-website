@@ -6,12 +6,14 @@ import { formatIstDate } from '../../lib/admin'
 import { isApiError } from '../../lib/api'
 import { FaceUpgrade } from './FaceEvents'
 import { GuestsTab, ReviewTab } from './GuestTabs'
+import { LiveTab } from './LiveTab'
 import { PeopleTab } from './PeopleTab'
 import { SetupTab } from './SetupTab'
 
 const TABS = [
   ['people', 'People', 'person-bounding-box'],
   ['guests', 'Guests', 'people'],
+  ['live', 'Live', 'broadcast'],
   ['setup', 'QR & Setup', 'qr-code'],
 ] as const
 
@@ -51,6 +53,7 @@ export default function FaceEventPage() {
       </div>
       <div role="tabpanel">
         {tab === 'setup' && <SetupTab key={e.code} event={e} />}
+        {tab === 'live' && <LiveTab event={e} />}
         {tab === 'people' && <PeopleTab event={e} personId={url.person || null} onPick={(id) => setUrl({ tab: 'people', person: id })} onReview={(id) => setUrl({ tab: 'guests', guest: id, person: '' })} />}
         {tab === 'guests' && !url.guest && <GuestsTab event={e} onReview={(id) => setUrl({ tab: 'guests', guest: id })} />}
         {tab === 'guests' && url.guest && (
