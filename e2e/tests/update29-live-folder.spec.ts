@@ -58,6 +58,15 @@ test('studio: the Live tab, and turning the live gallery on', async ({ page }) =
   await expect(page.getByText('Live gallery is on')).toBeVisible()
   await expect(toggle).toBeChecked()
   await shot(page, 'live-tab-on')
+
+  // The camera guide: closed sections that open, with the official FileZilla link.
+  await expect(page.getByRole('heading', { name: 'Connect your camera (step by step)' })).toBeVisible()
+  const laptop = page.getByText('1. Set up the laptop (FileZilla Server, free)')
+  await laptop.click()
+  await expect(page.getByRole('link', { name: 'filezilla-project.org' })).toBeVisible()
+  await page.getByText('2. Tell the camera where to send photos').click()
+  await expect(page.getByRole('rowheader', { name: 'Port' })).toBeVisible()
+  await shot(page, 'live-guide-open')
   const after = await (await page.request.get(`/api/v1/face-recognition/${project.id}`)).json()
   expect(after.setup.liveGallery).toBe(true)
 

@@ -1334,3 +1334,60 @@ button.fr-photo:disabled {
   color: #a3123a;
   font-size: 0.85rem;
 }
+
+.fr-guide {
+  display: grid;
+  gap: 8px;
+}
+.fr-guide details {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.fr-guide summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.fr-guide details > :not(summary) {
+  margin-inline: 14px;
+}
+.fr-guide details > :last-child {
+  margin-block-end: 14px;
+}
+.fr-guide ol,
+.fr-guide ul {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+}
+.fr-guide p {
+  margin-block: 0 8px;
+}
+.fr-guide a {
+  color: var(--primary, #e8174a);
+  text-decoration: underline;
+}
+.fr-guide-table {
+  /* Inside the section's side margins (14px each side). */
+  width: calc(100% - 28px);
+  border-collapse: collapse;
+  margin-block-end: 8px;
+  font-size: 0.9rem;
+}
+.fr-guide-table th,
+.fr-guide-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+}
+.fr-guide-table thead th {
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+.fr-guide-table tbody th {
+  font-weight: 500;
+}

@@ -3,6 +3,7 @@ import type { FaceEventDto } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useFaceActions } from '../../components/face/faceApi'
+import { CameraGuide } from '../../components/face/live/CameraGuide'
 import { canWatchFolder, LIVE_EVENT_FOLDER, liveRunner, pickLiveFolder, useLiveState } from '../../components/face/live/liveRunner'
 import { Card, Toggle } from '../../components/ui'
 import { isApiError } from '../../lib/api'
@@ -131,6 +132,10 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
             Keep this page open and the computer awake while you watch a folder; closing the tab or letting the computer sleep stops it. A photo goes up once its file has stopped growing, so a photo still arriving over FTP is never sent half done. Wedmanage only reads the folder; it never moves or changes your photos.
           </p>
         </div>
+      </Card>
+
+      <Card title="Connect your camera (step by step)">
+        <CameraGuide />
       </Card>
     </div>
   )
