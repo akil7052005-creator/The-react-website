@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DirEntryHandle, FileEntryHandle } from '../../selection/localCopy'
-import { isUploaded, LIVE_BATCH_MAX, LIVE_BATCH_WAIT_MS, LIVE_SCAN_MS, LIVE_TRIES, LiveWatch, walkImages, type Candidate } from './liveFolder'
+import { faceFinderNotice, isUploaded, LIVE_BATCH_MAX, LIVE_BATCH_WAIT_MS, LIVE_SCAN_MS, LIVE_TRIES, LiveWatch, walkImages, type Candidate } from './liveFolder'
 
 const file = (name: string, size = 1000, lastModified = 1_000): FileEntryHandle => ({ kind: 'file', name, getFile: async () => ({ size, lastModified, name }) as unknown as File, createWritable: async () => ({ write: async () => undefined, close: async () => undefined }) })
 const dir = (name: string, entries: (DirEntryHandle | FileEntryHandle)[]): DirEntryHandle => ({
@@ -142,5 +142,22 @@ describe('photos that are in the event already', () => {
   })
   it('matches a photo whose path and size the event never saved on its name alone', () => {
     expect(isUploaded('IMG_2.JPG', 123, photos)).toBe(true)
+  })
+})
+
+describe('the message when the face finder stops', () => {
+  it('names the reason in the engine’s own words', () => {
+    const text = faceFinderNotice('Worker script failed to load')
+    expect(text).toContain('(Worker script failed to load)')
+    expect(text).toContain('Find guests')
+  })
+  it('says what to do when no guest has a readable selfie', () => {
+    const text = faceFinderNotice('No guest has a clear registration photo')
+    expect(text).toContain('no registered guest has a selfie')
+    expect(text).toContain('retake a clear selfie')
+    expect(text).toContain('press “Find guests”')
+  })
+  it('still makes sense with no reason at all', () => {
+    expect(faceFinderNotice(undefined)).toBe('The face finder stopped, so guests were not looked for. Press “Find guests” on the People page.')
   })
 })

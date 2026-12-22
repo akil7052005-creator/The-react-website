@@ -16,7 +16,7 @@ import { fileKey } from '../../selection/upload/uploadStore'
 import { createAccurateUploadReader } from '../accurate/uploadReader'
 import { getEngine } from '../accurate/pref'
 import { createUploadReader, peopleBase, type UploadReading } from '../reading'
-import { isUploaded, LIVE_SCAN_MS, LiveWatch, walkImages, type Candidate } from './liveFolder'
+import { faceFinderNotice, isUploaded, LIVE_SCAN_MS, LiveWatch, walkImages, type Candidate } from './liveFolder'
 
 /** The event folder the photos go into. */
 export const LIVE_EVENT_FOLDER = 'Live photos'
@@ -290,11 +290,14 @@ class LiveRunner {
         if (this.stopped) reader.stop()
         const r = await reader.done()
         this.reader = null
+        // Stopping the watch also stops the reader, which looks like a failure from inside: say nothing then.
+        const failed = r.engineFailed && !this.stopped
+        if (failed) console.error('Live folder: the face finder stopped:', r.engineError)
         this.set({
           reading: null,
           readTotal: this.state.readTotal + r.read,
           addedTotal: this.state.addedTotal + (r.added ?? 0),
-          ...(r.engineFailed ? { notice: { kind: 'warn' as const, text: 'The Accurate face engine could not start on this computer, so guests were not looked for. Press “Find guests” on the People page.' } } : {}),
+          ...(failed ? { notice: { kind: 'warn' as const, text: faceFinderNotice(r.engineError) } } : {}),
         })
       }
     } catch (e) {

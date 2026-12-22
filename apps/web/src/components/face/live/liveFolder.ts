@@ -47,6 +47,18 @@ export async function walkImages(root: DirEntryHandle, visit: (path: string, han
   await walk(root, '', 0)
 }
 
+/**
+ * What the studio is told when the face finder stopped during a group (the photos are up; only the matching did not run).
+ * `reason` is the error's own words.
+ */
+export function faceFinderNotice(reason: string | undefined): string {
+  const next = 'Press “Find guests” on the People page.'
+  if (reason && /no guest has a clear registration photo/i.test(reason)) {
+    return `Guests were not looked for: no registered guest has a selfie the face finder could read (none registered yet, or the selfies are not clear). Ask guests to retake a clear selfie, then ${next.charAt(0).toLowerCase()}${next.slice(1)}`
+  }
+  return `The face finder stopped${reason ? ` (${reason})` : ''}, so guests were not looked for. ${next}`
+}
+
 /** A photo already in the event, as the studio photo list describes it. */
 export interface UpPhoto {
   originalName: string

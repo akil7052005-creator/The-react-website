@@ -96,9 +96,10 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
         state.timings = timings
         run.held.clear()
         run.kept = 0
-      } catch {
+      } catch (e) {
         // The engine could not start (or no guest could be read): nothing was read, and the People page still lists every photo.
         state.engineFailed = true
+        state.engineError = e instanceof Error ? e.message : String(e)
       } finally {
         if (opened) closeAccurate()
         opened = false

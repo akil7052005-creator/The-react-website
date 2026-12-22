@@ -153,6 +153,8 @@ export interface UploadReading {
   engine?: 'accurate'
   /** The Accurate engine could not start on this computer: no photo was read. */
   engineFailed?: boolean
+  /** Why the Accurate engine stopped (the error's own words), for the message the studio sees. */
+  engineError?: string
   /** Where the time after the last upload went (ms): waiting for the reading to catch up, the second look, the second face check. */
   timings?: { waitMs: number; lookMs: number; checkMs: number; passes: number }
 }
