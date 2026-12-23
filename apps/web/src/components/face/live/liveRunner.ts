@@ -4,7 +4,7 @@
 // to another page of Wedmanage; closing or reloading the tab ends it.
 
 import type { QueryClient } from '@tanstack/react-query'
-import type { FaceEventDto, SelectionFolderDto, StudioSelectionPhotoDto, UploadCompleteDto, UploadSign, UploadSignDto } from '@weddyzone/shared'
+import type { FaceEventDto, FacePeopleDto, SelectionFolderDto, StudioSelectionPhotoDto, UploadCompleteDto, UploadSign, UploadSignDto } from '@weddyzone/shared'
 import { useSyncExternalStore } from 'react'
 import { api, isApiError } from '../../../lib/api'
 import { fileUrl } from '../../../lib/env'
@@ -13,10 +13,11 @@ import { refreshSelection } from '../../selection/selectionUi'
 import { copiesOf, stopCopyPool, uploadConcurrency } from '../../selection/upload/copyPool'
 import { UploadQueue, type QueueItem } from '../../selection/upload/uploadQueue'
 import { fileKey } from '../../selection/upload/uploadStore'
+import { scanAccurate } from '../accurate/peopleRun'
 import { createAccurateUploadReader } from '../accurate/uploadReader'
 import { getEngine } from '../accurate/pref'
 import { createUploadReader, peopleBase, type UploadReading } from '../reading'
-import { faceFinderNotice, isUploaded, LIVE_SCAN_MS, LiveWatch, walkImages, type Candidate } from './liveFolder'
+import { faceFinderNotice, isUploaded, LIVE_SCAN_MS, LiveCatchUp, LiveWatch, walkImages, type Candidate } from './liveFolder'
 
 /** The event folder the photos go into. */
 export const LIVE_EVENT_FOLDER = 'Live photos'
@@ -40,6 +41,8 @@ export interface LiveState {
   uploading: { done: number; total: number } | null
   /** Looking for guests in the group that went up. */
   reading: UploadReading | null
+  /** Looking for guests who registered later in the photos that went up before: what is being done now. */
+  catchUp: { text: string; done: number; total: number } | null
   /** Photos in which guests were looked for, and found for. */
   readTotal: number
   addedTotal: number
@@ -58,6 +61,7 @@ const IDLE: LiveState = {
   gaveUp: 0,
   uploading: null,
   reading: null,
+  catchUp: null,
   readTotal: 0,
   addedTotal: 0,
   notice: null,
@@ -104,6 +108,7 @@ class LiveRunner {
   private folderId = ''
   private photos: StudioSelectionPhotoDto[] = []
   private busy = false
+  private catchUpPlan = new LiveCatchUp()
   private firstScan = true
   private skipExisting = false
   /** The folder could not be read at the last look. */
@@ -134,6 +139,7 @@ class LiveRunner {
     this.dir = dir
     this.qc = qc
     this.watch = new LiveWatch()
+    this.catchUpPlan = new LiveCatchUp()
     this.firstScan = true
     this.skipExisting = !existing
     this.folderProblem = false
@@ -167,7 +173,7 @@ class LiveRunner {
     this.lock = null
     document.removeEventListener('visibilitychange', this.onVisible)
     window.removeEventListener('beforeunload', this.onUnload)
-    this.set({ status: 'idle', scanning: false, uploading: null, waiting: 0 })
+    this.set({ status: 'idle', scanning: false, uploading: null, catchUp: null, waiting: 0 })
   }
 
   /** Stops with a message the studio sees on the Live tab. */
@@ -181,6 +187,7 @@ class LiveRunner {
       await this.scan()
       if (this.stopped || token !== this.token) return
       if (!this.busy && this.watch.due(Date.now())) void this.sendGroup(token)
+      else if (!this.busy && getEngine() === 'accurate' && this.catchUpPlan.due(Date.now())) void this.catchUp(token)
       await new Promise<void>((resolve) => {
         const t = setTimeout(resolve, LIVE_SCAN_MS)
         this.wakeUp = () => {
@@ -317,6 +324,51 @@ class LiveRunner {
       }
       // More may have piled up while this group went up.
       if (!this.stopped && token === this.token && this.watch.due(Date.now())) void this.sendGroup(token)
+    }
+  }
+
+  /**
+   * A guest who registered after some photos went up (or a photo that could not be read) is searched for by itself: this
+   * asks how many photos are still to be searched for some guest, and runs the same search as "Find guests". Photos read
+   * before on this computer are only compared, not read again. It steps aside as soon as a group of new photos is ready.
+   */
+  private async catchUp(token: number) {
+    if (this.busy || !this.qc) return
+    this.busy = true
+    const projectId = this.state.projectId!
+    const give = () => this.stopped || token !== this.token
+    try {
+      const data = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate`)
+      if (give()) return
+      // Nobody to look for yet: the photos wait until a guest registers (the face finder is not started for nothing).
+      const left = data.guests.length ? data.pending.length : 0
+      if (!this.catchUpPlan.asked(left, Date.now())) return
+      const r = await scanAccurate({
+        projectId,
+        again: false,
+        quiet: true,
+        progress: (text, done = 0, total = 0) => {
+          if (!give()) this.set({ catchUp: { text, done, total } })
+        },
+        stopped: () => give() || this.watch.due(Date.now()),
+        refresh: () => void this.qc?.invalidateQueries({ queryKey: ['face'] }),
+      })
+      if (give()) return
+      this.set({ addedTotal: this.state.addedTotal + r.added })
+      this.catchUpPlan.after(Date.now(), r.complete)
+    } catch (e) {
+      if (give()) return
+      console.error('Live folder: looking for late guests failed:', e)
+      this.catchUpPlan.failed(Date.now())
+    } finally {
+      this.busy = false
+      stopCopyPool()
+      if (token === this.token) {
+        this.set({ catchUp: null })
+        if (this.qc) void this.qc.invalidateQueries({ queryKey: ['face'] })
+        // A group may have become ready while this ran.
+        if (!this.stopped && this.watch.due(Date.now())) void this.sendGroup(token)
+      }
     }
   }
 

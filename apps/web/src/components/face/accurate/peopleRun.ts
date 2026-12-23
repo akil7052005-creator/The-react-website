@@ -27,27 +27,51 @@ export interface AccurateScan {
   stopped: () => boolean
   /** Called now and then while photos are read, so the page shows what has been found so far. */
   refresh: () => void
+  /** No pop-ups: the Live tab runs this by itself and shows its own line. */
+  quiet?: boolean
 }
 
+export interface AccurateScanResult {
+  /** Photos added to guests. */
+  added: number
+  /** Photos that could not be read or compared. */
+  failed: number
+  /** It went all the way through: it was not stopped part way (photos that could not be read do not change that). */
+  complete: boolean
+}
+
+const hush = { success: () => 0, error: () => 0, info: () => 0, warning: () => 0 }
+
 /** Runs the whole thing; the caller shows errors (a thrown error is "could not read the photos"). */
-export async function scanAccurate(o: AccurateScan) {
+export async function scanAccurate(o: AccurateScan): Promise<AccurateScanResult> {
   const { projectId, again } = o
+  const say: Pick<typeof toast, 'success' | 'error' | 'info' | 'warning'> = o.quiet ? hush : toast
+  const nothing = (complete: boolean): AccurateScanResult => ({ added: 0, failed: 0, complete })
   o.progress('Getting the Accurate engine ready (about 80 MB the first time)…', 0, 0)
   const pool = await loadAccurate()
   try {
     const first = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate`)
     const { guests, failed: noPhoto } = await readGuests(pool, first.selfies, (i, n) => o.progress(`Reading guest photo ${i} of ${n}`, i, n), o.stopped)
-    if (o.stopped()) return void toast.success('Stopped.')
-    if (!guests.length) return void toast.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
+    if (o.stopped()) {
+      say.success('Stopped.')
+      return nothing(false)
+    }
+    if (!guests.length) {
+      say.error('No guest has a clear photo yet, so nothing can be matched. Ask them to register again with a clear photo.')
+      return nothing(true)
+    }
 
     const data = await api.get<FacePeopleDto>(`${peopleBase(projectId)}?engine=accurate${again ? '&all=1' : ''}`)
-    if (!data.pending.length) return void toast.success('No new photos to read')
+    if (!data.pending.length) {
+      say.success('No new photos to read')
+      return nothing(true)
+    }
     const run = createAccurateRun(guests, data.taught)
     let found = new Map<string, FileEntryHandle>()
     if (o.originals) {
       o.progress('Finding the originals…', 0, 0)
       found = await findOriginals(o.originals, data.pending)
-      if (found.size < data.pending.length) toast.info(`${nf.format(data.pending.length - found.size)} originals not found: their stored copies are read instead.`)
+      if (found.size < data.pending.length) say.info(`${nf.format(data.pending.length - found.size)} originals not found: their stored copies are read instead.`)
     }
 
     let failed = noPhoto
@@ -102,14 +126,15 @@ export async function scanAccurate(o: AccurateScan) {
       await lookAgain(projectId, run, (i, n) => o.progress(`${text}: ${nf.format(i + 1)} of ${nf.format(n)}`, i, n), o.stopped, pool)
     }
 
-    if (failed) toast.error(`${failed} could not be read. Press Find guests to try them again.`)
-    else if (o.stopped()) toast.success('Stopped. What was read is saved.')
+    if (failed) say.error(`${failed} could not be read. Press Find guests to try them again.`)
+    else if (o.stopped()) say.success('Stopped. What was read is saved.')
     else {
       const text = (run.added ? `${count(run.added)} more found for your guests.` : 'No more photos found.') + (run.maybe ? ` ${count(run.maybe)} to check.` : '')
       const kept = reused ? ` ${count(reused)} already read on this computer were not read again.` : ''
-      if (run.missed.size) toast.warning(`${text} ${count(run.missed.size)} could not be checked the second time: press Look again once more.`)
-      else toast.success(text + kept)
+      if (run.missed.size) say.warning(`${text} ${count(run.missed.size)} could not be checked the second time: press Look again once more.`)
+      else say.success(text + kept)
     }
+    return { added: run.added, failed: failed + run.missed.size, complete: !o.stopped() }
   } finally {
     closeAccurate()
   }
