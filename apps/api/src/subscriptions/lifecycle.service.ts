@@ -821,11 +821,12 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
   }
 
   /**
-   * Puts the studio on another plan/cycle without a payment. Coming off the free trial (or the free plan) onto a paid
-   * plan, a new period starts now and ends one billing cycle later. A paid plan moved to another billing cycle runs the
-   * new cycle from today (so a yearly plan is a full year), but only when that ends later than the deadline it has, and
-   * not for a studio whose payments renew by themselves (that is the gateway's schedule, not ours to move). Moved to
-   * another plan on the same cycle, the deadline stays.
+   * Puts the studio on another plan/cycle without a payment, and the plan's dates follow the plan: a new period starts
+   * today and runs one whole billing cycle (a monthly plan a month, a yearly plan a year). That is done coming off the
+   * free trial (or the free plan) onto a paid plan, for a plan the admin gave (the studio never paid for it), and for any
+   * move to another billing cycle. It is not done (the deadline stays) when it would not end at least a day later than the
+   * deadline the studio has, so a deadline is never made earlier, or for a studio whose payments renew by themselves
+   * (that is the gateway's schedule, not ours to move), or for a plan the studio paid for and keeps on the same cycle.
    */
   async adminChangePlan(id: string, planId: string, cycle: BillingCycle, note: string, actorId: string) {
     const plan = await this.prisma.plan.findUnique({ where: { id: planId } })
@@ -840,8 +841,10 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
       // The same dates a paid purchase made today would get; the monthly limits count from today too.
       const anchorDay = istParts(now).day
       const newEnd = addCycle(now, cycle, anchorDay)
-      const newCycle = !fromFree && !plan.code.startsWith('STARTER') && cycle !== sub.cycle && !sub.autoRenew && !sub.gatewaySubscriptionId && newEnd > sub.currentPeriodEnd
-      const freshStart = fromFree || newCycle
+      const given = sub.amountPaid === 0
+      const follows =
+        !plan.code.startsWith('STARTER') && !sub.autoRenew && !sub.gatewaySubscriptionId && newEnd >= addDays(sub.currentPeriodEnd, 1) && (given || cycle !== sub.cycle)
+      const freshStart = fromFree || follows
       const end = freshStart ? newEnd : sub.currentPeriodEnd
       const next = {
         planId: plan.id,

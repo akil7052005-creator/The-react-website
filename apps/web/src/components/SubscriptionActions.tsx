@@ -25,7 +25,7 @@ import { applyApiErrors, FieldShell, SubmitButton, TextAreaField, TextField, use
 import { Modal } from './Modal'
 
 export type SubscriptionAction = 'extend' | 'edit-deadline' | 'change-plan' | 'cancel' | 'remind'
-type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate' | 'isTrial' | 'autoRenew'>
+type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate' | 'isTrial' | 'autoRenew' | 'amountPaise'>
 
 const CHANNEL_LABELS: Record<ReminderChannel, string> = { IN_APP: 'In-app', EMAIL: 'Email', WHATSAPP: 'WhatsApp' }
 
@@ -139,16 +139,19 @@ function ChangePlanDialog({ row, onClose }: { row: Row; onClose: () => void }) {
   })
   const close = useGuardedClose(form.formState.isDirty, onClose)
   const errors = form.formState.errors
-  // Off the free trial onto a paid plan, or to another billing cycle (when that ends later and nothing renews by itself),
-  // the server starts a new period today, so show the date it will end on.
+  // The plan's dates follow the plan: off the free trial, for a plan the admin gave (never paid for), or on another billing
+  // cycle, the server starts a new period today (when that ends at least a day later and nothing renews by itself), so show
+  // the date it will end on. The server decides; this only tells the admin first.
   const [planId, cycle] = useWatch({ control: form.control, name: ['planId', 'billingCycle'] })
   const chosen = plans.data?.find((p) => p.id === planId)
   const fromFree = row.isTrial || row.plan.code.startsWith('STARTER')
   const [now] = useState(() => new Date())
   const toPaid = chosen !== undefined && !chosen.code.startsWith('STARTER')
   const candidate = toPaid ? addCycle(now, cycle as BillingCycle, istParts(now).day) : null
-  const freshCycle = !fromFree && candidate !== null && cycle !== row.cycle && !row.autoRenew && candidate > new Date(row.endDate)
-  const newEnd = candidate && (fromFree || freshCycle) ? candidate.toISOString() : null
+  const given = row.amountPaise === 0
+  const freshCycle = !fromFree && candidate !== null && (given || cycle !== row.cycle) && !row.autoRenew && candidate.getTime() - new Date(row.endDate).getTime() >= 86_400_000
+  const unchanged = planId === row.plan.id && cycle === row.cycle
+  const newEnd = !unchanged && candidate && (fromFree || freshCycle) ? candidate.toISOString() : null
   return (
     <Modal
       open
