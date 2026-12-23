@@ -391,7 +391,7 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       expect(await prisma.adminAuditLog.count({ where: { action: 'subscription.change_plan', targetId: subId } })).toBe(1)
     })
 
-    it('moving a studio off the free trial to a paid plan starts a new period today; between paid plans the date stays', async () => {
+    it('moving a studio off the free trial to a paid plan starts a new period today; moved again straight away, the date just set stays', async () => {
       const T = await signup(app, { plan: 'trial', studioName: 'Trial To Pro Studio' })
       const before = await prisma.subscription.findUniqueOrThrow({ where: { studioId: T.studioId } })
       expect(before.currentPeriodEnd).toEqual(TRIAL_OFFER_END)
@@ -410,7 +410,7 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       const ev = await prisma.subscriptionEvent.findFirstOrThrow({ where: { subscriptionId: before.id, type: 'PLAN_CHANGED_BY_ADMIN' } })
       expect(ev.note).toMatch(/^Moved to Pro \(starts .+, ends .+\)$/)
 
-      // Pro → VIP afterwards: the date just set stays.
+      // Pro → VIP straight after: it would end no later than the date just set, so that stays.
       await admin.post(url).send({ planId: vip.id, billingCycle: 'MONTHLY', note: 'Upgrade' }).expect(200)
       expect((await prisma.subscription.findUniqueOrThrow({ where: { id: before.id } })).currentPeriodEnd).toEqual(sub.currentPeriodEnd)
     })
@@ -452,6 +452,77 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       expect(kept).toMatchObject({ planId: vip.id, cycle: 'YEARLY' })
       expect(kept.currentPeriodEnd).toEqual(b.currentPeriodEnd)
       expect(kept.currentPeriodStart).toEqual(b.currentPeriodStart)
+    })
+
+    it('the plan\'s dates follow the plan: one the admin gave starts today on any change; one the studio paid for keeps its date on the same cycle', async () => {
+      const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
+      const vip = await prisma.plan.findUniqueOrThrow({ where: { code: 'STUDIO' } })
+      const url = (id: string) => `/api/v1/admin/subscriptions/${id}/change-plan`
+      const make = async (name: string, data: object) => {
+        const T = await signup(app, { plan: 'trial', studioName: name })
+        return prisma.subscription.update({ where: { studioId: T.studioId }, data: { planId: pro.id, cycle: 'MONTHLY', isTrial: false, status: 'ACTIVE', currentPeriodStart: addDays(new Date(), -10), currentPeriodEnd: addDays(new Date(), 20), ...data } })
+      }
+      // Given by the admin (never paid), 10 days into a month: moved to VIP on the same cycle, it starts today and runs a whole month.
+      const given = await make('Given Plan Studio', {})
+      const t0 = Date.now()
+      await admin.post(url(given.id)).send({ planId: vip.id, billingCycle: 'MONTHLY', note: 'Upgrade' }).expect(200)
+      const moved = await prisma.subscription.findUniqueOrThrow({ where: { id: given.id } })
+      expect(moved.planId).toBe(vip.id)
+      expect(moved.currentPeriodStart.getTime()).toBeGreaterThanOrEqual(t0 - 1000)
+      expect(moved.currentPeriodEnd).toEqual(addCycle(moved.currentPeriodStart, 'MONTHLY', istParts(moved.currentPeriodStart).day))
+
+      // Paid for (a payment was taken): the same cycle keeps the period the studio paid for.
+      const paid = await make('Paid Plan Studio', { amountPaid: 60000 })
+      await admin.post(url(paid.id)).send({ planId: vip.id, billingCycle: 'MONTHLY', note: 'Upgrade' }).expect(200)
+      const kept = await prisma.subscription.findUniqueOrThrow({ where: { id: paid.id } })
+      expect(kept.planId).toBe(vip.id)
+      expect(kept.currentPeriodEnd).toEqual(paid.currentPeriodEnd)
+      expect(kept.currentPeriodStart).toEqual(paid.currentPeriodStart)
+    })
+
+    it('the one-time correction gives a hand-set yearly plan its whole year, and touches no others', async () => {
+      const vip = await prisma.plan.findUniqueOrThrow({ where: { code: 'STUDIO' } })
+      // How a studio looked after the old Change plan: moved to Yearly on a plan that was only a month long.
+      const start = addDays(new Date(), -3)
+      const oneMonth = addCycle(start, 'MONTHLY', istParts(start).day)
+      const made = async (name: string, data: object = {}, events: { type: 'DEADLINE_CHANGED_BY_ADMIN' | 'EXTENDED_BY_ADMIN'; daysAgo: number }[] = []) => {
+        const T = await signup(app, { plan: 'trial', studioName: name })
+        const sub = await prisma.subscription.update({ where: { studioId: T.studioId }, data: { planId: vip.id, cycle: 'YEARLY', isTrial: false, status: 'ACTIVE', currentPeriodStart: start, currentPeriodEnd: oneMonth, ...data } })
+        await prisma.subscriptionEvent.create({ data: { subscriptionId: sub.id, type: 'PLAN_CHANGED_BY_ADMIN', createdAt: addDays(new Date(), -1) } })
+        for (const e of events) await prisma.subscriptionEvent.create({ data: { subscriptionId: sub.id, type: e.type, createdAt: addDays(new Date(), -e.daysAgo) } })
+        return sub.id
+      }
+      const victim = await made('Short Yearly Studio')
+      const setAfter = await made('Date Set After Studio', {}, [{ type: 'DEADLINE_CHANGED_BY_ADMIN', daysAgo: 0 }])
+      const extended = await made('Extended After Studio', {}, [{ type: 'EXTENDED_BY_ADMIN', daysAgo: 0 }])
+      const setBefore = await made('Date Set Before Studio', {}, [{ type: 'DEADLINE_CHANGED_BY_ADMIN', daysAgo: 2 }])
+      const paid = await made('Paid Yearly Studio', { amountPaid: 500000 })
+      const renews = await made('Renews Yearly Studio', { autoRenew: true, gatewaySubscriptionId: 'sub_migration_keep' })
+      const cancelled = await made('Cancelled Yearly Studio', { status: 'CANCELLED' })
+      const full = await made('Full Year Studio', { currentPeriodEnd: addCycle(start, 'YEARLY', istParts(start).day) })
+      const monthly = await made('Monthly Studio', { cycle: 'MONTHLY' })
+      const before = new Map<string, Date>()
+      for (const id of [victim, setAfter, extended, paid, renews, cancelled, full, monthly]) before.set(id, (await prisma.subscription.findUniqueOrThrow({ where: { id } })).currentPeriodEnd)
+
+      const sql = readFileSync(join(__dirname, '../prisma/migrations/20261227090000_admin_plan_dates_follow_cycle/migration.sql'), 'utf8')
+      await prisma.$executeRawUnsafe(sql)
+      const get = (id: string) => prisma.subscription.findUniqueOrThrow({ where: { id }, include: { events: true } })
+
+      const v = await get(victim)
+      expect(v.currentPeriodStart).toEqual(start)
+      expect(v.currentPeriodEnd).toEqual(addCycle(start, 'YEARLY', istParts(start).day))
+      expect(v).toMatchObject({ status: 'ACTIVE', graceEndsAt: null })
+      const note = v.events.filter((e) => e.type === 'DEADLINE_CHANGED_BY_ADMIN')
+      expect(note).toHaveLength(1)
+      expect(note[0].note).toMatch(/ → .*: the plan runs its whole billing cycle from its start$/)
+
+      // A date the admin set before the plan change was overtaken by the change itself: that one is corrected too.
+      expect((await get(setBefore)).currentPeriodEnd).toEqual(addCycle(start, 'YEARLY', istParts(start).day))
+
+      // Everyone else is exactly as they were: a date set or extended after the change, a plan paid for, one that renews by itself, a cancelled one, one already a full year, a monthly one.
+      for (const id of [setAfter, extended, paid, renews, cancelled, full, monthly]) {
+        expect((await get(id)).currentPeriodEnd).toEqual(before.get(id))
+      }
     })
 
     it('a trial that already ran out is live again when moved to a paid plan', async () => {
