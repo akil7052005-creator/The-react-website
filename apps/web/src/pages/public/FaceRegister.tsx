@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
 import { loadFaceFinder, warmUpFaceFinder } from '../../components/face/engine'
 import FaceGuide from '../../components/face/FaceGuide'
+import { ownWhatsappLink } from '../../components/face/guestWhatsapp'
 import { cropToFace, prepareSelfie, SelfieError } from '../../components/face/selfie'
 import { checkFrame, checkPhoto, type PhotoProblem, type Placing } from '../../components/face/selfieCheck'
 import { Spinner } from '../../components/ui'
@@ -606,14 +607,25 @@ export default function FaceRegister() {
               <>
                 <i className="bi bi-check-circle-fill" aria-hidden="true" />
                 <h2>You’re registered!</h2>
-                <p>{page.live ? 'Your photos will appear on your private page during the event. We’ll also send them on WhatsApp once they’re ready.' : 'We’ll send your photos on WhatsApp once they’re ready.'}</p>
-                {mine.map((m) =>
-                  m.gallery ? (
-                    <a key={`open-${m.token}`} className="btn btn-primary fg-big" href={m.gallery}>
-                      <i className="bi bi-images" aria-hidden="true" /> {mine.length > 1 ? `Open ${m.name || 'the earlier person'}’s photos` : 'Open my photos'}
-                    </a>
-                  ) : null,
-                )}
+                <p>{page.live ? 'Your photos will appear on your private page during the event. Send the link to your WhatsApp so you can open it any time.' : 'We’ll send your photos on WhatsApp once they’re ready.'}</p>
+                {mine.map((m) => {
+                  if (!m.gallery) return null
+                  const who = mine.length > 1 ? `${m.name || 'the earlier person'}’s` : 'my'
+                  // The guest's own copy of the link, in their own WhatsApp (they tap Send there).
+                  const own = ownWhatsappLink(m.phone, page.eventName, m.gallery, window.location.origin)
+                  return (
+                    <div key={`open-${m.token}`} className="fg-open">
+                      {own && (
+                        <a className="btn btn-primary fg-big" href={own} target="_blank" rel="noopener noreferrer">
+                          <i className="bi bi-whatsapp" aria-hidden="true" /> Send {who} photos link to WhatsApp
+                        </a>
+                      )}
+                      <a className={`btn ${own ? 'btn-ghost' : 'btn-primary'} fg-big`} href={m.gallery}>
+                        <i className="bi bi-images" aria-hidden="true" /> {mine.length > 1 ? `Open ${m.name || 'the earlier person'}’s photos` : 'Open my photos'}
+                      </a>
+                    </div>
+                  )
+                })}
                 {page.state === 'open' && (
                   <button type="button" className="btn btn-ghost fg-big" onClick={addAnother}>
                     <i className="bi bi-person-plus" aria-hidden="true" /> Add another person (same number)

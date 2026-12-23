@@ -615,6 +615,12 @@ button.fr-photo:disabled {
   display: grid;
   gap: 12px;
 }
+/* The guest's two buttons for their photos page: the link into their own WhatsApp, and open it now. */
+.fg-open {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
 .fg-welcome p,
 .fg-selfie p {
   margin: 0;
