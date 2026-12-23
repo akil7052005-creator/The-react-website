@@ -187,6 +187,10 @@ export class FaceService {
       this.selections.studioName(studioId),
     ])
     const parts = (d: Date | null) => (d ? toIstParts(d) : null)
+    // A folder deleted after the setup was made leaves its id in the saved list. The page sends the whole setup back on
+    // every save (the Live gallery switch, Find guests), and saveSetup refuses ids that are not this event's folders,
+    // so a stale id would make every save fail with "Choose folders of this event". Only folders that still exist go out.
+    const existing = new Set(folders.map((f) => f.id))
     const setup: FaceSetup = {
       enabled: e.enabled,
       openFromDate: parts(e.openFrom)?.date,
@@ -194,7 +198,7 @@ export class FaceService {
       openTillDate: parts(e.openTill)?.date,
       openTillTime: parts(e.openTill)?.time,
       welcomeMessage: e.welcomeMessage,
-      scanFolderIds: e.scanFolderIds as string[],
+      scanFolderIds: (e.scanFolderIds as string[]).filter((id) => existing.has(id)),
       autoScan: e.autoScan,
       liveGallery: e.liveGallery,
       threshold: e.threshold,

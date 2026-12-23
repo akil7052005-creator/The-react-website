@@ -173,4 +173,30 @@ describe('Face Recognition: live gallery', () => {
     expect(await prisma.faceGuest.findUnique({ where: { id: ravi.id } })).toBeNull()
     await pub().get(gallery(ravi.galleryToken)).expect(404)
   })
+
+  it('a folder deleted after the setup does not stop the Live gallery switch from saving', async () => {
+    const temp = (await A.agent.post(`/api/v1/selections/${project.id}/folders`).send({ name: 'Live photos' }).expect(201)).body
+    await save({ scanFolderIds: [...(await setup()).scanFolderIds, temp.id] })
+    expect((await setup()).scanFolderIds).toContain(temp.id)
+
+    await A.agent.delete(`/api/v1/selections/${project.id}/folders/${temp.id}/with-photos`).expect(200)
+    // The saved list still holds the deleted folder's id; the page is not given it, so what it sends back is saved.
+    const stored = await prisma.faceEvent.findFirstOrThrow({ where: { projectId: project.id } })
+    expect(stored.scanFolderIds).toContain(temp.id)
+    expect((await setup()).scanFolderIds).not.toContain(temp.id)
+
+    const on = (await setup()).liveGallery
+    await save({ liveGallery: !on })
+    expect((await setup()).liveGallery).toBe(!on)
+    await save({ liveGallery: on })
+    expect((await prisma.faceEvent.findFirstOrThrow({ where: { projectId: project.id } })).scanFolderIds).not.toContain(temp.id)
+
+    // Another event's folder is still refused.
+    const other = (await B.agent.post('/api/v1/selections/details').send({ customerName: 'Other', customerPhone: '98400 55555', eventName: 'Other' }).expect(201)).body
+    const foreign = (await B.agent.post(`/api/v1/selections/${other.id}/folders`).send({ name: 'Theirs' }).expect(201)).body
+    const now = await setup()
+    const res = await A.agent.put(fr()).send({ ...now, scanFolderIds: [foreign.id] })
+    expect(res.status).toBe(400)
+    expect(res.body.error.message).toBe('Choose folders of this event')
+  })
 })
