@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DirEntryHandle, FileEntryHandle } from '../../selection/localCopy'
-import { faceFinderNotice, isUploaded, LIVE_BATCH_MAX, LIVE_BATCH_WAIT_MS, LIVE_SCAN_MS, LIVE_TRIES, LiveWatch, walkImages, type Candidate } from './liveFolder'
+import { faceFinderNotice, isUploaded, LIVE_BATCH_MAX, LIVE_BATCH_WAIT_MS, LIVE_CATCH_UP_MAX_MS, LIVE_CATCH_UP_MS, LIVE_CATCH_UP_STUCK, LIVE_SCAN_MS, LIVE_TRIES, LiveCatchUp, LiveWatch, walkImages, type Candidate } from './liveFolder'
 
 const file = (name: string, size = 1000, lastModified = 1_000): FileEntryHandle => ({ kind: 'file', name, getFile: async () => ({ size, lastModified, name }) as unknown as File, createWritable: async () => ({ write: async () => undefined, close: async () => undefined }) })
 const dir = (name: string, entries: (DirEntryHandle | FileEntryHandle)[]): DirEntryHandle => ({
@@ -159,5 +159,75 @@ describe('the message when the face finder stops', () => {
   })
   it('still makes sense with no reason at all', () => {
     expect(faceFinderNotice(undefined)).toBe('The face finder stopped, so guests were not looked for. Press “Find guests” on the People page.')
+  })
+})
+
+describe('looking for guests who registered later', () => {
+  it('asks at once, then every so often', () => {
+    const plan = new LiveCatchUp()
+    expect(plan.due(0)).toBe(true)
+    // Nothing left to search: it asks again after the usual wait.
+    expect(plan.asked(0, 0)).toBe(false)
+    expect(plan.due(LIVE_CATCH_UP_MS - 1)).toBe(false)
+    expect(plan.due(LIVE_CATCH_UP_MS)).toBe(true)
+  })
+
+  it('searches when photos are left, and asks again after the usual wait', () => {
+    const plan = new LiveCatchUp()
+    expect(plan.asked(124, 0)).toBe(true)
+    plan.after(60_000, true)
+    expect(plan.due(60_000 + LIVE_CATCH_UP_MS - 1)).toBe(false)
+    expect(plan.due(60_000 + LIVE_CATCH_UP_MS)).toBe(true)
+    // The search got everything: nothing left.
+    expect(plan.asked(0, 200_000)).toBe(false)
+  })
+
+  it('stops trying when searching keeps leaving the same photos behind, and tries again when the number changes', () => {
+    const plan = new LiveCatchUp()
+    let now = 0
+    let searches = 0
+    for (let i = 0; i < 10; i++) {
+      if (plan.asked(5, now)) {
+        searches++
+        plan.after(now, true)
+      }
+      now += LIVE_CATCH_UP_MAX_MS
+    }
+    // It gives up after this many searches in a row left the same five behind.
+    expect(searches).toBe(LIVE_CATCH_UP_STUCK)
+    // A different number is new work.
+    expect(plan.asked(7, now)).toBe(true)
+  })
+
+  it('waits longer after each search that leaves the same photos behind', () => {
+    const plan = new LiveCatchUp()
+    expect(plan.asked(5, 0)).toBe(true)
+    plan.after(0, true)
+    expect(plan.due(LIVE_CATCH_UP_MS)).toBe(true)
+    expect(plan.asked(5, LIVE_CATCH_UP_MS)).toBe(true)
+    plan.after(LIVE_CATCH_UP_MS, true)
+    expect(plan.due(LIVE_CATCH_UP_MS + LIVE_CATCH_UP_MS * 2 - 1)).toBe(false)
+    expect(plan.due(LIVE_CATCH_UP_MS + LIVE_CATCH_UP_MS * 2)).toBe(true)
+  })
+
+  it('does not count a search that stepped aside for a group of new photos', () => {
+    const plan = new LiveCatchUp()
+    let now = 0
+    for (let i = 0; i < 10; i++) {
+      expect(plan.asked(124, now)).toBe(true)
+      plan.after(now, false)
+      now += LIVE_CATCH_UP_MS
+    }
+  })
+
+  it('asks again soon after a failure, and does not count it', () => {
+    const plan = new LiveCatchUp()
+    let now = 0
+    for (let i = 0; i < 10; i++) {
+      expect(plan.asked(124, now)).toBe(true)
+      plan.failed(now)
+      expect(plan.due(now + LIVE_CATCH_UP_MS)).toBe(true)
+      now += LIVE_CATCH_UP_MS
+    }
   })
 })

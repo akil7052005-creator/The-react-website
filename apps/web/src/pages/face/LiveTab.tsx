@@ -61,7 +61,7 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
       <Card title="Send photos from a folder on this computer">
         <div className="stack-sm">
           <p className="muted fr-note">
-            Pick the folder your camera sends its photos to (for example by FTP with a small program such as the camera maker’s own or FileZilla Server). Wedmanage looks at it every few seconds and sends new photos to the event folder “{LIVE_EVENT_FOLDER}”. Then the guests who registered are looked for in them.
+            Pick the folder your camera sends its photos to (for example by FTP with a small program such as the camera maker’s own or FileZilla Server). Wedmanage looks at it every few seconds and sends new photos to the event folder “{LIVE_EVENT_FOLDER}”. Then the guests who registered are looked for in them. A guest who registers while you are watching is looked for in the photos already sent too, by itself (about once a minute, with the Accurate engine).
           </p>
 
           {!canWatchFolder() && <p className="fr-live-warn">Watching a folder needs Chrome or Edge on a computer. It does not work on a phone or tablet.</p>}
@@ -94,6 +94,11 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
                 <p>
                   Looking for guests: {n(live.reading.read)} of {n(live.reading.queued)} photos read
                   {live.reading.checking ? ` · second look ${n(live.reading.checking.done)} of ${n(live.reading.checking.total)}` : ''}
+                </p>
+              )}
+              {live.catchUp && (
+                <p>
+                  Looking for guests who registered later in the earlier photos · {live.catchUp.text}
                 </p>
               )}
               {live.readTotal > 0 && (

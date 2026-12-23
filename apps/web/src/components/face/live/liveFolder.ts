@@ -14,6 +14,12 @@ export const LIVE_BATCH_WAIT_MS = 90_000
 export const LIVE_BATCH_MAX = 40
 /** A photo that did not go up is tried this many times in all before it is given up. */
 export const LIVE_TRIES = 3
+/** While watching, the Live tab asks this often whether some guest still has photos to be searched (ms). */
+export const LIVE_CATCH_UP_MS = 45_000
+/** The longest wait between two such questions when searching keeps leaving the same photos behind (ms). */
+export const LIVE_CATCH_UP_MAX_MS = 10 * 60_000
+/** After this many searches in a row that left the same number of photos behind, it stops searching until that number changes. */
+export const LIVE_CATCH_UP_STUCK = 3
 /** Subfolders are followed this deep (a camera may make one folder a day). */
 const MAX_DEPTH = 6
 /** A folder with more photos than this is only looked at up to this many. */
@@ -170,5 +176,49 @@ export class LiveWatch {
         this.gaveUp++
       } else this.waiting.set(c.path, { c, since: now })
     }
+  }
+}
+
+/**
+ * A guest who registers while the folder is watched, or a photo that could not be read, is searched for by itself: every
+ * so often the runner asks how many photos are still to be searched for some guest, and searches them (the same search as
+ * "Find guests"). This is the bookkeeping: when to ask, and when to stop trying a number that does not go down.
+ */
+export class LiveCatchUp {
+  private nextAt = 0
+  private left = 0
+  private stuck = 0
+  /** The last search went all the way through (it was not stepped aside for a group of new photos). */
+  private ranThrough = false
+
+  /** Time to ask again. */
+  due(now: number) {
+    return now >= this.nextAt
+  }
+
+  /** `left` photos are still to be searched. True: search them now (then call `after`). */
+  asked(left: number, now: number): boolean {
+    // The same photos left behind by a search that went all the way through: it is not getting anywhere.
+    if (left > 0 && left === this.left) {
+      if (this.ranThrough) this.stuck++
+    } else this.stuck = 0
+    this.left = left
+    this.ranThrough = false
+    if (left === 0 || this.stuck >= LIVE_CATCH_UP_STUCK) {
+      this.nextAt = now + (left === 0 ? LIVE_CATCH_UP_MS : LIVE_CATCH_UP_MAX_MS)
+      return false
+    }
+    return true
+  }
+
+  /** A search has just ended. The wait grows each time the same photos were left behind. */
+  after(now: number, ranThrough: boolean) {
+    this.ranThrough = ranThrough
+    this.nextAt = now + Math.min(LIVE_CATCH_UP_MAX_MS, LIVE_CATCH_UP_MS * 2 ** this.stuck)
+  }
+
+  /** The question or the search failed (no internet, signed out): ask again soon, and do not count it. */
+  failed(now: number) {
+    this.nextAt = now + LIVE_CATCH_UP_MS
   }
 }
