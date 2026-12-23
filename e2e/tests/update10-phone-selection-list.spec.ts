@@ -149,7 +149,7 @@ test('phone: Add → Upload → Send (WhatsApp) → customer submits → Downloa
 
   // The card turns Selected without a reload, with Download Selected (2).
   await expect(card.locator('.pl-status')).toHaveText('Selected', { timeout: 15_000 })
-  await expect(card.locator('.plc-caption')).toHaveText('Submitted · ready to download · 100%')
+  await expect(card.locator('.plc-caption')).toHaveText('Submitted · ready to download') // no limit, so no percentage
   const chips = page.getByTestId('status-chips')
   await chips.getByRole('button', { name: /^Selected/ }).click()
   await expect(card).toBeVisible()
