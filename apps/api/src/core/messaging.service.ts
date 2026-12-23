@@ -36,7 +36,9 @@ export abstract class MessagingService {
 }
 
 export function render(template: string, vars: Record<string, string | number>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => (vars[key] !== undefined ? String(vars[key]) : ''))
+  // An event with no selection limit has quota 0: "pick up to {{quota}} photos" reads "pick photos", and "picked 5 of {{quota}} photos" reads "picked 5 photos".
+  const text = vars.quota === 0 ? template.replace(/\s+(?:up to|of)\s+\{\{quota\}\}/gi, '') : template
+  return text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => (key === 'quota' && vars[key] === 0 ? 'unlimited' : vars[key] !== undefined ? String(vars[key]) : ''))
 }
 
 export function waLink(phone: string, text: string): string {

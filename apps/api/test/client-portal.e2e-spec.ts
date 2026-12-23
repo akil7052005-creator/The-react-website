@@ -27,7 +27,9 @@ describe('Customer portal (/public/selection)', () => {
     await resetDb(prisma)
     A = await signup(app)
     B = await signup(app)
-    s = (await A.agent.post('/api/v1/selections/details').send({ customerName: 'Meena Raj', customerPhone: '98400 12345', eventName: 'Wedding', quota: 3 }).expect(201)).body
+    s = (await A.agent.post('/api/v1/selections/details').send({ customerName: 'Meena Raj', customerPhone: '98400 12345', eventName: 'Wedding' }).expect(201)).body
+    // A new event has no selection limit; these tests need one, so the studio turns it on in the event's Settings.
+    await A.agent.patch(`/api/v1/selections/${s.id}/settings`).send({ limitOn: true, selectionLimit: 3 }).expect(200)
     photosFolder = (await A.agent.post(`/api/v1/selections/${s.id}/folders`).send({ name: 'Haldi' }).expect(201)).body
     videosFolder = (await A.agent.post(`/api/v1/selections/${s.id}/folders`).send({ name: 'Clips', type: 'video' }).expect(201)).body
     await A.agent.post(`/api/v1/selections/${s.id}/folders`).send({ name: 'Reception' }).expect(201)

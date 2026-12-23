@@ -6,8 +6,10 @@ import type { Response } from 'express'
 import {
   cleanFolderName,
   ERROR_CODES,
+  hasSelectionLimit,
   isSelectionLocked,
   isSelectionUnshared,
+  NO_SELECTION_LIMIT,
   resolveSelectionDefaults,
   resolveStoredSettings,
   SEND_VIA_LABELS,
@@ -283,9 +285,11 @@ export class SelectionsService {
   }
 
   /**
-   * "Event Details": customer, event name and selection limit in one step. The customer is reused
-   * when the studio already has a client with that phone and name; the event is dated today; the
-   * gallery stays open for the studio's default number of days. Starts as Pending (Draft).
+   * "Event Details": customer and event name in one step. The customer is reused when the studio
+   * already has a client with that phone and name; the event is dated today; the gallery stays open for
+   * the studio's default number of days. Starts as Pending (Draft). It has no selection limit: quota is
+   * NO_SELECTION_LIMIT and the per-event limit switch is off, so nothing caps what the customer picks
+   * (the studio can still turn a limit on in the event's Settings).
    */
   async createFromDetails(studioId: string, body: z.output<typeof eventDetailsSchema>) {
     const studio = await this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { selectionDefaults: true } })
@@ -315,43 +319,35 @@ export class SelectionsService {
           createdAt: new Date(),
           code: await this.newCode(tx),
           eventId: event.id,
-          quota: body.quota,
+          quota: NO_SELECTION_LIMIT,
           deadline: toDate(deadline),
           publicToken: randomToken(18),
           allowDownload: defaults.allowDownload,
           watermark: defaults.watermark,
           notesAllowed: defaults.notesAllowed,
           members: { create: [{ name: client.name, phone: client.phone }] },
-          // Remember the expiry choice so the settings page shows it (when it is one of its options).
-          ...([7, 15, 30, 60, 90].includes(galleryDays) ? { settings: { galleryExpiryDays: galleryDays } } : {}),
+          // No selection limit (limitOn is on unless said otherwise). The expiry choice is remembered so the
+          // settings page shows it (when it is one of its options).
+          settings: { limitOn: false, ...([7, 15, 30, 60, 90].includes(galleryDays) ? { galleryExpiryDays: galleryDays } : {}) },
         },
       })
-      await writeLog(tx, id, 'STUDIO', 'Created', `Limit ${body.quota} photos · gallery open until ${formatDeadline(deadline)}`)
+      await writeLog(tx, id, 'STUDIO', 'Created', `No selection limit · gallery open until ${formatDeadline(deadline)}`)
     })
     return this.dto(studioId, id)
   }
 
-  /** Manage: the customer's name and phone, the event name and the selection limit. */
+  /** Manage: the customer's name and phone and the event name. The event's selection limit is not touched (it is changed in its Settings). */
   async updateDetails(studioId: string, id: string, body: z.output<typeof eventDetailsSchema>) {
     const s = await this.find(studioId, id)
-    if (body.quota !== s.quota) {
-      if (isSelectionLocked(s.status)) throw readOnly('The client already submitted. Unlock the selection to change the limit.')
-      const [dto] = await this.toDtos([s])
-      if (body.quota < dto.pickedCount) {
-        throw badRequest('Limit is below the photos already picked', { quota: `The client has already picked ${dto.pickedCount} photos — the limit must be at least that` })
-      }
-    }
     const changes = [
       body.customerName !== s.event.client.name ? `customer ${s.event.client.name} → ${body.customerName}` : null,
       body.customerPhone !== s.event.client.phone ? 'phone changed' : null,
       body.eventName !== s.event.title ? `event ${s.event.title} → ${body.eventName}` : null,
-      body.quota !== s.quota ? `limit ${s.quota} → ${body.quota}` : null,
     ].filter(Boolean)
     if (!changes.length) return this.dto(studioId, id)
     await this.prisma.$transaction(async (tx) => {
       await tx.client.update({ where: { id: s.event.clientId }, data: { name: body.customerName, phone: body.customerPhone } })
       await tx.event.update({ where: { id: s.eventId }, data: { title: body.eventName } })
-      await tx.selection.update({ where: { id }, data: { quota: body.quota } })
       await writeLog(tx, id, 'STUDIO', 'Details changed', changes.join(' · '))
     })
     return this.dto(studioId, id)
@@ -604,6 +600,7 @@ export class SelectionsService {
   private messageVars(s: SelectionWithRelations, picked: number) {
     return {
       eventTitle: s.event.title,
+      // 0 = no limit: render() drops "up to {{quota}}" / "of {{quota}}" from the text.
       quota: s.quota,
       picked,
       deadline: formatDeadline(toIso(s.deadline)),
@@ -926,7 +923,7 @@ export class SelectionsService {
         const alreadyPickedByFamily = (await tx.photoPick.count({ where: { photoId: photo.id } })) > 0
         const [{ n }] = await tx.$queryRaw<{ n: bigint }[]>`
           SELECT COUNT(DISTINCT photo_id) AS n FROM photo_picks WHERE selection_id = ${s.id}::uuid`
-        if (!alreadyPickedByFamily && Number(n) >= s.quota) {
+        if (hasSelectionLimit(s.quota) && !alreadyPickedByFamily && Number(n) >= s.quota) {
           throw new AppError(
             HttpStatus.CONFLICT,
             ERROR_CODES.QUOTA_LOCKED,
@@ -1000,7 +997,7 @@ export class SelectionsService {
       await tx.event.updateMany({ where: { id: s.eventId, status: 'AWAITING_SELECTION' }, data: { status: 'IN_PROGRESS' } })
       return Number(n)
     })
-    await writeLog(this.prisma, s.id, 'CLIENT', 'Submitted', `${count} of ${s.quota} photos${memberName ? ` · by ${memberName}` : ''}`)
+    await writeLog(this.prisma, s.id, 'CLIENT', 'Submitted', `${hasSelectionLimit(s.quota) ? `${count} of ${s.quota}` : count} photos${memberName ? ` · by ${memberName}` : ''}`)
     await this.notifications.notify(s.studioId, {
       type: 'SELECTION_SUBMITTED',
       title: s.event.client.name,

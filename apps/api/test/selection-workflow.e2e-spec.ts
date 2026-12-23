@@ -433,12 +433,12 @@ describe('Studio workflow: Photo Selection', () => {
   })
 
   describe('Event Details (add, manage, delete)', () => {
-    const details = { customerName: 'Anitha Raj', customerPhone: '98400 55555', eventName: 'Anitha Engagement', quota: 120 }
+    const details = { customerName: 'Anitha Raj', customerPhone: '98400 55555', eventName: 'Anitha Engagement' }
     const summary = async () => (await A.agent.get('/api/v1/selections/summary').expect(200)).body
 
     it('validates the form', async () => {
-      const r = await A.agent.post('/api/v1/selections/details').send({ customerName: '', customerPhone: '12345', eventName: '', quota: 0 }).expect(400)
-      expect(Object.keys(r.body.error.fields).sort()).toEqual(['customerName', 'customerPhone', 'eventName', 'quota'])
+      const r = await A.agent.post('/api/v1/selections/details').send({ customerName: '', customerPhone: '12345', eventName: '' }).expect(400)
+      expect(Object.keys(r.body.error.fields).sort()).toEqual(['customerName', 'customerPhone', 'eventName'])
       expect(r.body.error.fields.customerPhone).toBe('Enter a valid 10-digit Indian mobile number')
     })
 
@@ -448,7 +448,7 @@ describe('Studio workflow: Photo Selection', () => {
       const b = (await A.agent.post('/api/v1/selections/details').send({ ...details, eventName: 'Anitha Reception' }).expect(201)).body
       for (const s of [a, b]) {
         expect(s.code).toMatch(/^\d{6}$/)
-        expect(s).toMatchObject({ status: 'DRAFT', photoCount: 0, pickedCount: 0, folderCount: 0, videoCount: 0, quota: 120 })
+        expect(s).toMatchObject({ status: 'DRAFT', photoCount: 0, pickedCount: 0, folderCount: 0, videoCount: 0, quota: 0 })
         expect(s.client).toMatchObject({ name: 'Anitha Raj', phone: '+919840055555' })
       }
       expect(a.code).not.toBe(b.code)
@@ -464,11 +464,43 @@ describe('Studio workflow: Photo Selection', () => {
       }
     })
 
-    it('Manage edits the customer, event name and limit', async () => {
+    it('Manage edits the customer and event name; the limit is not touched', async () => {
       const s = (await A.agent.post('/api/v1/selections/details').send({ ...details, customerPhone: '98400 66666' }).expect(201)).body
-      const r = await A.agent.put(`/api/v1/selections/${s.id}/details`).send({ customerName: 'Anitha R', customerPhone: '98400 77777', eventName: 'Anitha & Karthik Engagement', quota: 80 }).expect(200)
-      expect(r.body).toMatchObject({ quota: 80, client: { name: 'Anitha R', phone: '+919840077777' }, event: { title: 'Anitha & Karthik Engagement' } })
+      const r = await A.agent.put(`/api/v1/selections/${s.id}/details`).send({ customerName: 'Anitha R', customerPhone: '98400 77777', eventName: 'Anitha & Karthik Engagement' }).expect(200)
+      expect(r.body).toMatchObject({ quota: 0, client: { name: 'Anitha R', phone: '+919840077777' }, event: { title: 'Anitha & Karthik Engagement' } })
       await B.agent.put(`/api/v1/selections/${s.id}/details`).send(details).expect(404)
+    })
+
+    it('an event that already has a limit keeps it when the details are saved, even from an older page that still sends one', async () => {
+      const s = (await A.agent.post('/api/v1/selections/details').send({ ...details, customerPhone: '98400 66667' }).expect(201)).body
+      await A.agent.patch(`/api/v1/selections/${s.id}/settings`).send({ limitOn: true, selectionLimit: 120 }).expect(200)
+      const r = await A.agent.put(`/api/v1/selections/${s.id}/details`).send({ customerName: 'Anitha R', customerPhone: '98400 66667', eventName: 'Anitha Sangeet', quota: 80 }).expect(200)
+      expect(r.body).toMatchObject({ quota: 120, event: { title: 'Anitha Sangeet' } })
+      expect((await prisma.selection.findUniqueOrThrow({ where: { id: s.id } })).quota).toBe(120)
+    })
+
+    it('a new event has no hidden selection limit: nothing is capped, and the messages do not mention a number', async () => {
+      const s = (await A.agent.post('/api/v1/selections/details').send({ ...details, customerPhone: '98400 66668' }).expect(201)).body
+      const row = await prisma.selection.findUniqueOrThrow({ where: { id: s.id } })
+      expect(row.quota).toBe(0)
+      expect(row.settings).toMatchObject({ limitOn: false })
+      expect(await A.agent.get(`/api/v1/selections/${s.id}/settings`).expect(200).then((r) => r.body)).toMatchObject({ limitOn: false })
+      // The customer picks more photos than any made-up number would allow.
+      for (let i = 0; i < 4; i++) await upload(s.id).expect(201)
+      const view = (await pub().get(`/api/v1/public/selections/${s.publicToken}`).expect(200)).body
+      expect(view.quota).toBe(0)
+      for (const p of view.photos) {
+        await pub().post(`/api/v1/public/selections/${s.publicToken}/picks`).send({ photoId: p.id, memberId: view.members[0].id, picked: true }).expect(200)
+      }
+      const after = (await pub().get(`/api/v1/public/selections/${s.publicToken}`).expect(200)).body
+      expect(after.pickedCount).toBe(4)
+      // Messages: no "up to 0 photos" / "picked 4 of 0 photos".
+      const invite = (await A.agent.get(`/api/v1/selections/${s.id}/message-preview`).query({ type: 'invite' }).expect(200)).body
+      const reminder = (await A.agent.get(`/api/v1/selections/${s.id}/message-preview`).query({ type: 'reminder' }).expect(200)).body
+      expect(invite.body).not.toMatch(/up to|\b0\b photos|of 0/)
+      expect(invite.body).toContain('favourite photos')
+      expect(reminder.body).toContain('you have picked 4 photos')
+      expect(reminder.body).not.toMatch(/of 0|of unlimited/)
     })
 
     it('Delete removes the selection with its photos; the counts drop and the event goes', async () => {

@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common'
 import type { Prisma } from '@prisma/client'
 import {
   ERROR_CODES,
+  hasSelectionLimit,
   NO_EXPIRY_DATE,
   resolveStoredSettings,
   todayIST,
@@ -109,6 +110,10 @@ export class EventSettingsService {
     if (limit !== undefined && limit !== s.quota) {
       data.quota = limit
       changes.push(`selection limit ${limit}`)
+    }
+    // An event added without a limit has quota 0: switching the limit on needs a number of photos.
+    if (next.limitOn && !hasSelectionLimit(limit ?? s.quota)) {
+      throw badRequest('Enter the selection limit', { selectionLimit: 'Enter how many photos the customer can select' })
     }
     for (const k of ['videoDownload'] as const) {
       if (body[k] === undefined) continue

@@ -86,7 +86,6 @@ test('phone: Add → Upload → Send (WhatsApp) → customer submits → Downloa
   await details.getByLabel('Customer Name').fill(customer)
   await details.getByLabel('Customer Phone Number').fill('98450 77889')
   await details.getByLabel('Event Name').fill(eventTitle)
-  await details.getByLabel(/Selection Limit/).fill('2')
   await details.getByRole('button', { name: 'Add Event' }).click()
   await expect(details).toHaveCount(0)
   const card = page.getByTestId('selection-cards').locator('article', { hasText: customer })
@@ -109,7 +108,7 @@ test('phone: Add → Upload → Send (WhatsApp) → customer submits → Downloa
   await expect(page.getByText('3 photos uploaded')).toBeVisible({ timeout: 60_000 })
   rmSync(root, { recursive: true, force: true })
   await page.goto('/photo-selection')
-  await expect(card.locator('.plc-count')).toHaveText(['1 folder', '3 photos', '0 / 2 picked'])
+  await expect(card.locator('.plc-count')).toHaveText(['1 folder', '3 photos', '0 picked'])
 
   // Send on WhatsApp from the card: the same Send/Share dialog.
   await card.getByRole('button', { name: /^Send code/ }).click()

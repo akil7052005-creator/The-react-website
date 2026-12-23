@@ -43,7 +43,8 @@ test('Add Photo Selection: Event Details validates, then adds the event at the t
   await dialog.getByRole('button', { name: 'Add Event' }).click()
   await expect(dialog.getByText('Customer name is required')).toBeVisible()
   await expect(dialog.getByText('Event name is required')).toBeVisible()
-  await expect(dialog.getByText('Enter the selection limit')).toBeVisible()
+  // There is no selection limit field: only these three are asked for.
+  await expect(dialog.getByLabel(/Selection Limit/)).toHaveCount(0)
   await dialog.getByLabel('Customer Phone Number').fill('12345')
   await dialog.getByRole('button', { name: 'Add Event' }).click()
   await expect(dialog.getByText('Enter a valid 10-digit Indian mobile number')).toBeVisible()
@@ -51,7 +52,6 @@ test('Add Photo Selection: Event Details validates, then adds the event at the t
   await dialog.getByLabel('Customer Name').fill(couple)
   await dialog.getByLabel('Customer Phone Number').fill('98450 11223')
   await dialog.getByLabel('Event Name').fill(eventTitle)
-  await dialog.getByLabel(/Selection Limit/).fill('2')
   await dialog.getByRole('button', { name: 'Add Event' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText(/Event added · code \d{6}/)).toBeVisible()
@@ -62,8 +62,8 @@ test('Add Photo Selection: Event Details validates, then adds the event at the t
   await expect(top.locator('.pl-status')).toHaveText('Pending')
   if (phone) {
     // Phones: a card with the counts, a progress bar, Upload / Send / ⋮, and the code in the ⋮ sheet.
-    await expect(top.locator('.plc-count')).toHaveText(['0 folders', '0 photos', '0 / 2 picked'])
-    await expect(top.locator('.plc-caption')).toHaveText('Waiting for customer · 0%')
+    await expect(top.locator('.plc-count')).toHaveText(['0 folders', '0 photos', '0 picked'])
+    await expect(top.locator('.plc-caption')).toHaveText('Waiting for customer')
     await top.getByRole('button', { name: `More actions for ${eventTitle}` }).click()
     const sheet = page.getByRole('dialog', { name: new RegExp(couple) })
     await expect(sheet.getByRole('button', { name: /^Copy code \d{6}$/ })).toBeVisible()
@@ -101,6 +101,9 @@ test('studio: upload folders, block a duplicate, set a PIN, share', async ({ pag
   await row.getByRole('link', { name: `Upload & Download: ${eventTitle}` }).click()
   await expect(page).toHaveURL(/\/photo-selection\/[0-9a-f-]{36}$/)
   selectionUrl = page.url()
+  // A new event has no selection limit: this test needs one (2), so it is turned on in the event's Settings.
+  const id = selectionUrl.match(/\/photo-selection\/([0-9a-f-]{36})$/)![1]
+  expect((await page.request.patch(`/api/v1/selections/${id}/settings`, { data: { limitOn: true, selectionLimit: 2 } })).ok()).toBe(true)
   await expect(page.getByText('No folders yet — click Upload Folder')).toBeVisible()
   await expect(page.getByTestId('event-info')).toContainText(`Customer : ${couple}`)
 

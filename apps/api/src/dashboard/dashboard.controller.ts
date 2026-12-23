@@ -140,7 +140,9 @@ export class DashboardController {
     const pipeline = [
       ...openSelections.map((s) => {
         const n = Number(picked.find((p) => p.selection_id === s.id)?.n ?? 0)
-        return { name: `${s.event.title} — Selection`, progress: Math.min(100, Math.round((n / s.quota) * 100)), link: '/photo-selection' }
+        // No limit (quota 0) has nothing to measure against: the bar shows that picking started.
+        const progress = s.quota > 0 ? Math.min(100, Math.round((n / s.quota) * 100)) : n > 0 ? 50 : 0
+        return { name: `${s.event.title} — Selection`, progress, link: '/photo-selection' }
       }),
       ...workAlbums.map((a) => ({
         name: `${a.title} — Album ${a.status === 'IN_REVIEW' ? 'review' : 'design'}`,

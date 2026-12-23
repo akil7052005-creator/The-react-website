@@ -28,7 +28,14 @@ export function resolveSelectionDefaults(raw: unknown): SelectionDefaultsDto {
 export const SUGGESTED_FOLDERS = ['Haldi', 'Mehendi', 'Wedding', 'Reception'] as const
 
 /** "124 / 150 picked". */
-export const pickedLabel = (picked: number, quota: number) => `${picked} / ${quota} picked`
+/**
+ * A selection's `quota` of 0 means "no limit": events added from Event Details start like this. Events made
+ * before keep the number they were given.
+ */
+export const NO_SELECTION_LIMIT = 0
+export const hasSelectionLimit = (quota: number) => quota > 0
+
+export const pickedLabel = (picked: number, quota: number) => (hasSelectionLimit(quota) ? `${picked} / ${quota} picked` : `${picked} picked`)
 
 // ---------------------------------------------------------------- folders
 

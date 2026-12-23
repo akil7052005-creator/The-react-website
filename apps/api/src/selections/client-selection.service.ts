@@ -6,6 +6,7 @@ import {
   CODE_MAX_FAILURES,
   ERROR_CODES,
   eventStatusOf,
+  hasSelectionLimit,
   isSelectionLocked,
   isSelectionUnshared,
   NO_EXPIRY_DATE,
@@ -241,7 +242,8 @@ export class ClientSelectionService {
       eventName: s.event.title,
       customerName: s.event.client.name,
       studio: { name: s.studio.name, logoUrl: s.studio.logoFileId ? fileUrls.public(s.studio.logoFileId) : null },
-      selectionLimit: s.stored.limitOn ? s.quota : null,
+      // No limit when the switch is off, or when the event has none (quota 0).
+      selectionLimit: s.stored.limitOn && hasSelectionLimit(s.quota) ? s.quota : null,
       status: eventStatusOf(status),
       submittedAt: s.submittedAt?.toISOString() ?? null,
       readOnly: isSelectionLocked(status),
@@ -341,7 +343,7 @@ export class ClientSelectionService {
           if (!s.stored.allowSelection) throw readOnly('Selecting photos is turned off for this gallery.')
           if (!canSelect(s, isVideoMime(photo.file.mimeType))) throw readOnly('Videos can be watched but not selected.')
           const picked = await this.pickedIds(s.id, tx)
-          if (s.stored.limitOn && picked.size >= s.quota) {
+          if (s.stored.limitOn && hasSelectionLimit(s.quota) && picked.size >= s.quota) {
             throw new AppError(HttpStatus.CONFLICT, ERROR_CODES.QUOTA_LOCKED, `You can select up to ${s.quota} photos`, undefined, { quota: s.quota })
           }
           await tx.photoPick.create({ data: { selectionId: s.id, photoId: photo.id, memberId: member.id } })

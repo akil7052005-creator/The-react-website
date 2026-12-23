@@ -24,7 +24,6 @@ test('Pro studio, face feature on: opening Upload Folder shows the folders windo
   await form.getByLabel('Customer Name').fill(couple)
   await form.getByLabel('Customer Phone Number').fill('98450 11224')
   await form.getByLabel('Event Name').fill(eventTitle)
-  await form.getByLabel(/Selection Limit/).fill('2')
   await form.getByRole('button', { name: 'Add Event' }).click()
   await expect(form).toHaveCount(0)
   await page.locator('tr', { hasText: couple }).getByRole('link', { name: `Upload & Download: ${eventTitle}` }).click()
