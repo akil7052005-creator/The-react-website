@@ -822,7 +822,10 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
 
   /**
    * Puts the studio on another plan/cycle without a payment. Coming off the free trial (or the free plan) onto a paid
-   * plan, a new period starts now and ends one billing cycle later; between paid plans the deadline stays.
+   * plan, a new period starts now and ends one billing cycle later. A paid plan moved to another billing cycle runs the
+   * new cycle from today (so a yearly plan is a full year), but only when that ends later than the deadline it has, and
+   * not for a studio whose payments renew by themselves (that is the gateway's schedule, not ours to move). Moved to
+   * another plan on the same cycle, the deadline stays.
    */
   async adminChangePlan(id: string, planId: string, cycle: BillingCycle, note: string, actorId: string) {
     const plan = await this.prisma.plan.findUnique({ where: { id: planId } })
@@ -833,10 +836,13 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
       const sub = await this.lockSubscription(tx, { id })
       if (sub.planId === plan.id && sub.cycle === cycle) throw conflict(`Already on ${plan.name} (${CYCLE_LABELS[cycle]})`)
       const now = new Date()
-      const freshStart = (sub.isTrial || sub.plan.code.startsWith('STARTER')) && !plan.code.startsWith('STARTER')
+      const fromFree = (sub.isTrial || sub.plan.code.startsWith('STARTER')) && !plan.code.startsWith('STARTER')
       // The same dates a paid purchase made today would get; the monthly limits count from today too.
       const anchorDay = istParts(now).day
-      const end = freshStart ? addCycle(now, cycle, anchorDay) : sub.currentPeriodEnd
+      const newEnd = addCycle(now, cycle, anchorDay)
+      const newCycle = !fromFree && !plan.code.startsWith('STARTER') && cycle !== sub.cycle && !sub.autoRenew && !sub.gatewaySubscriptionId && newEnd > sub.currentPeriodEnd
+      const freshStart = fromFree || newCycle
+      const end = freshStart ? newEnd : sub.currentPeriodEnd
       const next = {
         planId: plan.id,
         cycle,

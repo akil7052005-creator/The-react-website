@@ -25,7 +25,7 @@ import { applyApiErrors, FieldShell, SubmitButton, TextAreaField, TextField, use
 import { Modal } from './Modal'
 
 export type SubscriptionAction = 'extend' | 'edit-deadline' | 'change-plan' | 'cancel' | 'remind'
-type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate' | 'isTrial'>
+type Row = Pick<AdminSubscriptionRowDto, 'id' | 'studio' | 'plan' | 'cycle' | 'endDate' | 'isTrial' | 'autoRenew'>
 
 const CHANNEL_LABELS: Record<ReminderChannel, string> = { IN_APP: 'In-app', EMAIL: 'Email', WHATSAPP: 'WhatsApp' }
 
@@ -139,12 +139,16 @@ function ChangePlanDialog({ row, onClose }: { row: Row; onClose: () => void }) {
   })
   const close = useGuardedClose(form.formState.isDirty, onClose)
   const errors = form.formState.errors
-  // Off the free trial onto a paid plan the server starts a new period today, so show the date it will end on.
+  // Off the free trial onto a paid plan, or to another billing cycle (when that ends later and nothing renews by itself),
+  // the server starts a new period today, so show the date it will end on.
   const [planId, cycle] = useWatch({ control: form.control, name: ['planId', 'billingCycle'] })
   const chosen = plans.data?.find((p) => p.id === planId)
   const fromFree = row.isTrial || row.plan.code.startsWith('STARTER')
   const [now] = useState(() => new Date())
-  const newEnd = fromFree && chosen && !chosen.code.startsWith('STARTER') ? addCycle(now, cycle as BillingCycle, istParts(now).day).toISOString() : null
+  const toPaid = chosen !== undefined && !chosen.code.startsWith('STARTER')
+  const candidate = toPaid ? addCycle(now, cycle as BillingCycle, istParts(now).day) : null
+  const freshCycle = !fromFree && candidate !== null && cycle !== row.cycle && !row.autoRenew && candidate > new Date(row.endDate)
+  const newEnd = candidate && (fromFree || freshCycle) ? candidate.toISOString() : null
   return (
     <Modal
       open

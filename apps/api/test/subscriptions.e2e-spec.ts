@@ -384,7 +384,10 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       const sub = await prisma.subscription.findUniqueOrThrow({ where: { id: subId }, include: { plan: true } })
       expect(sub).toMatchObject({ cycle: 'YEARLY', plan: { code: 'STUDIO' } })
       const ev = await prisma.subscriptionEvent.findFirstOrThrow({ where: { subscriptionId: subId, type: 'PLAN_CHANGED_BY_ADMIN' } })
-      expect(ev).toMatchObject({ fromPlan: 'Pro (Monthly)', toPlan: 'Studio (Yearly)', note: 'Goodwill upgrade' })
+      // Monthly to yearly by hand: the yearly plan starts today (the timeline note says when it starts and ends).
+      expect(ev).toMatchObject({ fromPlan: 'Pro (Monthly)', toPlan: 'Studio (Yearly)' })
+      expect(ev.note).toMatch(/^Goodwill upgrade \(starts .+, ends .+\)$/)
+      expect(sub.currentPeriodEnd).toEqual(addCycle(sub.currentPeriodStart, 'YEARLY', istParts(sub.currentPeriodStart).day))
       expect(await prisma.adminAuditLog.count({ where: { action: 'subscription.change_plan', targetId: subId } })).toBe(1)
     })
 
@@ -410,6 +413,45 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
       // Pro → VIP afterwards: the date just set stays.
       await admin.post(url).send({ planId: vip.id, billingCycle: 'MONTHLY', note: 'Upgrade' }).expect(200)
       expect((await prisma.subscription.findUniqueOrThrow({ where: { id: before.id } })).currentPeriodEnd).toEqual(sub.currentPeriodEnd)
+    })
+
+    it('a paid plan moved to another billing cycle by hand runs the new cycle from today: a yearly plan is a full year, never earlier, and not when it renews by itself', async () => {
+      const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
+      const vip = await prisma.plan.findUniqueOrThrow({ where: { code: 'STUDIO' } })
+      // A paid Pro (monthly) with 20 days left.
+      const paidPro = async (name: string, data: object = {}) => {
+        const T = await signup(app, { plan: 'trial', studioName: name })
+        return prisma.subscription.update({ where: { studioId: T.studioId }, data: { planId: pro.id, cycle: 'MONTHLY', isTrial: false, status: 'ACTIVE', currentPeriodEnd: addDays(new Date(), 20), ...data } })
+      }
+      const url = (id: string) => `/api/v1/admin/subscriptions/${id}/change-plan`
+      const get = (id: string) => prisma.subscription.findUniqueOrThrow({ where: { id } })
+
+      // Monthly -> yearly: a full year from today (the old 20-day deadline is not kept).
+      const a = await paidPro('Monthly To Yearly Studio')
+      const t0 = Date.now()
+      await admin.post(url(a.id)).send({ planId: vip.id, billingCycle: 'YEARLY', note: 'Given a year' }).expect(200)
+      const yearly = await get(a.id)
+      expect(yearly).toMatchObject({ planId: vip.id, cycle: 'YEARLY' })
+      expect(yearly.currentPeriodStart.getTime()).toBeGreaterThanOrEqual(t0 - 1000)
+      expect(yearly.currentPeriodEnd).toEqual(addCycle(yearly.currentPeriodStart, 'YEARLY', istParts(yearly.currentPeriodStart).day))
+      expect(yearly.usageAnchor).toEqual(yearly.currentPeriodStart)
+      const ev = await prisma.subscriptionEvent.findFirstOrThrow({ where: { subscriptionId: a.id, type: 'PLAN_CHANGED_BY_ADMIN' } })
+      expect(ev.note).toMatch(/^Given a year \(starts .+, ends .+\)$/)
+
+      // Yearly -> monthly: the deadline is never made earlier.
+      await admin.post(url(a.id)).send({ planId: pro.id, billingCycle: 'MONTHLY', note: 'Down a step' }).expect(200)
+      const down = await get(a.id)
+      expect(down).toMatchObject({ planId: pro.id, cycle: 'MONTHLY' })
+      expect(down.currentPeriodEnd).toEqual(yearly.currentPeriodEnd)
+      expect(down.currentPeriodStart).toEqual(yearly.currentPeriodStart)
+
+      // A studio whose payments renew by themselves keeps its date: that schedule is the gateway's.
+      const b = await paidPro('Renews By Itself Studio', { autoRenew: true, gatewaySubscriptionId: 'sub_keep_my_date' })
+      await admin.post(url(b.id)).send({ planId: vip.id, billingCycle: 'YEARLY', note: 'Upgrade' }).expect(200)
+      const kept = await get(b.id)
+      expect(kept).toMatchObject({ planId: vip.id, cycle: 'YEARLY' })
+      expect(kept.currentPeriodEnd).toEqual(b.currentPeriodEnd)
+      expect(kept.currentPeriodStart).toEqual(b.currentPeriodStart)
     })
 
     it('a trial that already ran out is live again when moved to a paid plan', async () => {

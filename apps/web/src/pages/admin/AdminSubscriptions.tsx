@@ -22,8 +22,8 @@ const TAB_LABELS: Record<AdminSubscriptionTab, string> = {
   failed: 'Failed',
 }
 const SORTS = [
-  { value: 'endDate', label: 'Soonest deadline' },
-  { value: '-endDate', label: 'Latest deadline' },
+  { value: 'endDate', label: 'Soonest end date' },
+  { value: '-endDate', label: 'Latest end date' },
   { value: '-createdAt', label: 'Newest' },
   { value: '-amount', label: 'Highest amount' },
   { value: 'studio', label: 'Studio A–Z' },
@@ -78,7 +78,7 @@ export default function AdminSubscriptions() {
     <div className="stack">
       <PageHeader
         title="Subscriptions"
-        subtitle="Every studio's plan and deadline. Times are in IST."
+        subtitle="Every studio's plan, with the date it started and the date it ends. Times are in IST."
         actions={
           <button className="btn btn-ghost" onClick={exportCsv} disabled={exporting}>
             <i className="bi bi-download" /> {exporting ? 'Exporting…' : 'Export CSV'}
@@ -134,11 +134,11 @@ export default function AdminSubscriptions() {
               </select>
             </label>
             <label>
-              Deadline from
+              End date from
               <input type="date" value={url.expiresFrom} onChange={(e) => setUrl({ expiresFrom: e.target.value })} />
             </label>
             <label>
-              Deadline to
+              End date to
               <input type="date" value={url.expiresTo} min={url.expiresFrom || undefined} onChange={(e) => setUrl({ expiresTo: e.target.value })} />
             </label>
             <label>
@@ -155,7 +155,7 @@ export default function AdminSubscriptions() {
         )}
 
         {list.isPending ? (
-          <TableSkeleton rows={8} cols={7} />
+          <TableSkeleton rows={8} cols={8} />
         ) : list.isError ? (
           <ErrorState error={list.error} onRetry={() => list.refetch()} />
         ) : rows.length === 0 ? (
@@ -175,7 +175,8 @@ export default function AdminSubscriptions() {
                     <th>Owner</th>
                     <th>Plan</th>
                     <th className="num">Amount</th>
-                    <th>Deadline</th>
+                    <th>Start date</th>
+                    <th>End date</th>
                     <th>Days left</th>
                     {showGraceEnds && <th>Grace ends (IST)</th>}
                     <th>Status</th>
@@ -200,6 +201,7 @@ export default function AdminSubscriptions() {
                       </td>
                       <td>{planCycle(r)}</td>
                       <td className="num">{r.amountPaise ? formatMoney(r.amountPaise) : '—'}</td>
+                      <td className="rm-nowrap">{formatIstDate(r.startDate)}</td>
                       <td className="rm-nowrap">{formatIstDate(r.endDate)}</td>
                       <td>
                         <DaysLeftBadge row={r} />
