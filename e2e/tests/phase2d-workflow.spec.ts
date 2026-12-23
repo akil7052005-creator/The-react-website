@@ -17,9 +17,9 @@ async function clientToken(page: Page) {
   return (await r.json()).token as string
 }
 
-test('setup: an event with 3 photos, notes on, limit 2', async ({ page }) => {
+test('setup: an event with 3 photos, notes on, limit 2 (turned on in its Settings: a new event has none)', async ({ page }) => {
   await login(page)
-  sel = await (await page.request.post('/api/v1/selections/details', { data: { customerName: customer, customerPhone: '98450 55667', eventName: eventTitle, quota: 2 } })).json()
+  sel = await (await page.request.post('/api/v1/selections/details', { data: { customerName: customer, customerPhone: '98450 55667', eventName: eventTitle } })).json()
   const folder = await (await page.request.post(`/api/v1/selections/${sel.id}/folders`, { data: { name: 'Sangeet' } })).json()
   for (let i = 0; i < 3; i++) {
     const r = await page.request.post(`/api/v1/selections/${sel.id}/photos`, {
@@ -27,7 +27,7 @@ test('setup: an event with 3 photos, notes on, limit 2', async ({ page }) => {
     })
     expect(r.ok()).toBe(true)
   }
-  expect((await page.request.patch(`/api/v1/selections/${sel.id}/settings`, { data: { photoNotes: true } })).ok()).toBe(true)
+  expect((await page.request.patch(`/api/v1/selections/${sel.id}/settings`, { data: { photoNotes: true, limitOn: true, selectionLimit: 2 } })).ok()).toBe(true)
 })
 
 test('Manage opens the event’s Settings page with Edit Event Details at the top', async ({ page }) => {

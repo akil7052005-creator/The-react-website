@@ -135,7 +135,8 @@ function SelectionRules({ data, onSaved, selectionId }: { data: EventSettings; s
             min={1}
             max={100000}
             aria-label="Selection limit (photos)"
-            value={Number.isFinite(draft.selectionLimit) ? draft.selectionLimit : ''}
+            // A new event has no limit (0): the box stays empty until the studio turns the limit on and types a number.
+            value={Number.isFinite(draft.selectionLimit) && draft.selectionLimit > 0 ? draft.selectionLimit : ''}
             disabled={!draft.limitOn}
             onChange={(e) => set({ selectionLimit: e.target.valueAsNumber })}
           />

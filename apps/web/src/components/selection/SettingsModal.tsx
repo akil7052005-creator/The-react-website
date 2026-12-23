@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import type { SelectionOverviewDto } from '@weddyzone/shared'
+import { hasSelectionLimit, type SelectionOverviewDto } from '@weddyzone/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, download } from '../../lib/api'
@@ -69,7 +69,7 @@ function PicksTab({ overview }: { overview: SelectionOverviewDto }) {
       <section className="st-section">
         <h3>Client picks</h3>
         <p className="muted">
-          {s.pickedCount} of {s.quota} picked.{' '}
+          {hasSelectionLimit(s.quota) ? `${s.pickedCount} of ${s.quota}` : s.pickedCount} picked.{' '}
           {s.status === 'SUBMITTED' ? 'The client submitted their selection.' : s.status === 'DELIVERED' ? 'Delivered.' : 'The client is still choosing.'}
         </p>
         {s.status === 'SUBMITTED' && (

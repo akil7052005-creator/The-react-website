@@ -8,7 +8,7 @@ import { applyApiErrors, FieldShell, SubmitButton, useGuardedClose, useZodForm }
 import { Modal } from '../Modal'
 import { refreshSelection } from './selectionUi'
 
-type Values = { customerName: string; customerPhone: string; eventName: string; quota: number | string }
+type Values = { customerName: string; customerPhone: string; eventName: string }
 type Form = ReturnType<typeof useZodForm<typeof eventDetailsSchema>>
 
 /** A rounded input with a light grey icon in front of it. */
@@ -34,11 +34,12 @@ function IconField({
 /** "+91 98400 12345" / "+919840012345" → "9840012345" for the input. */
 const localPhone = (phone: string) => phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '')
 
-const valuesOf = (s: SelectionDto) => ({ customerName: s.client.name, customerPhone: localPhone(s.client.phone), eventName: s.event.title, quota: s.quota })
+const valuesOf = (s: SelectionDto) => ({ customerName: s.client.name, customerPhone: localPhone(s.client.phone), eventName: s.event.title })
 
 /**
- * The Event Details form: adds a photo selection (customer, phone, event name, selection limit), or
- * with `selection` edits those details. Used in its dialog and in the event's Settings.
+ * The Event Details form: adds a photo selection (customer, phone, event name), or with `selection`
+ * edits those details. There is no selection limit here: a new event has none (a limit can still be
+ * set per event in its Settings). Used in its dialog and in the event's Settings.
  */
 export function EventDetailsForm({
   selection,
@@ -52,7 +53,7 @@ export function EventDetailsForm({
   const qc = useQueryClient()
   const editing = Boolean(selection)
   const form = useZodForm(eventDetailsSchema, {
-    defaultValues: selection ? valuesOf(selection) : { customerName: '', customerPhone: '', eventName: '', quota: '' as unknown as number },
+    defaultValues: selection ? valuesOf(selection) : { customerName: '', customerPhone: '', eventName: '' },
   })
   const dirty = form.formState.isDirty
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange])
@@ -81,20 +82,6 @@ export function EventDetailsForm({
       <IconField form={form} name="customerName" label="Customer Name" icon="person" placeholder="Enter customer name" autoComplete="off" maxLength={80} />
       <IconField form={form} name="customerPhone" label="Customer Phone Number" icon="telephone" placeholder="Enter phone number" type="tel" inputMode="numeric" autoComplete="off" maxLength={16} />
       <IconField form={form} name="eventName" label="Event Name" icon="calendar-event" placeholder="Enter event name" maxLength={120} />
-      <IconField
-        form={form}
-        name="quota"
-        label={
-          <>
-            Selection Limit <span className="ed-suffix">(photos customer can select)</span>
-          </>
-        }
-        icon="check2-all"
-        placeholder="e.g. 100"
-        type="number"
-        inputMode="numeric"
-        min={1}
-      />
       <SubmitButton busy={save.isPending} className="btn btn-primary ed-submit">
         {editing ? 'Save Changes' : 'Add Event'}
       </SubmitButton>

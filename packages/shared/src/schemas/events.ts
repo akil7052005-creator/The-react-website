@@ -71,21 +71,14 @@ export const updateSelectionSchema = z.object({
 export type UpdateSelectionInput = z.input<typeof updateSelectionSchema>
 
 /**
- * "Event Details" on Photo Selection: the customer, the event name and the selection limit in one
- * step. Creates (or reuses, by phone) the client and the event behind the selection.
+ * "Event Details" on Photo Selection: the customer and the event name in one step. Creates (or
+ * reuses, by phone) the client and the event behind the selection. There is no selection limit:
+ * the new event has none (see NO_SELECTION_LIMIT). A `quota` sent by an older page is ignored.
  */
 export const eventDetailsSchema = z.object({
   customerName: requiredText('Customer name', 80, 2),
   customerPhone: phoneSchema,
   eventName: requiredText('Event name', 120, 2),
-  quota: z.preprocess(
-    (v) => (v === '' || v === null ? undefined : v),
-    z.coerce
-      .number({ error: 'Enter the selection limit' })
-      .int('The selection limit must be a whole number')
-      .min(1, 'The selection limit must be at least 1 photo')
-      .max(10_000, 'The selection limit can be at most 10,000 photos'),
-  ),
 })
 export type EventDetailsInput = z.input<typeof eventDetailsSchema>
 

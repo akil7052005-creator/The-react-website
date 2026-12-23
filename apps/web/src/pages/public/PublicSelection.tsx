@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { pickedLabel, type PublicSelectionDto, type PublicSelectionLockedDto } from '@weddyzone/shared'
+import { hasSelectionLimit, pickedLabel, type PublicSelectionDto, type PublicSelectionLockedDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -288,7 +288,9 @@ export default function PublicSelection() {
 
   // ---------------------------------------------------------------- gallery
 
-  const full = data.pickedCount >= data.quota
+  // An event with no limit (quota 0) never gets full.
+  const limited = hasSelectionLimit(data.quota)
+  const full = limited && data.pickedCount >= data.quota
   const folders = data.folders ?? []
   const inFolder = folder ? data.photos.filter((p) => p.folderId === folder) : data.photos
   const photos = view === 'review' ? data.photos.filter((p) => p.pickedBy.length) : inFolder.filter((p) => (filter === 'picked' ? p.pickedBy.length > 0 : true))
@@ -328,7 +330,7 @@ export default function PublicSelection() {
       title: 'Submit your selection?',
       message: (
         <>
-          You're sending <strong>{data.pickedCount}</strong> of {data.quota} photos to {data.studio.name}. After this the selection is locked — ask {data.studio.name} if you need to change it.
+          You're sending <strong>{data.pickedCount}</strong>{limited ? ` of ${data.quota}` : ''} photos to {data.studio.name}. After this the selection is locked — ask {data.studio.name} if you need to change it.
         </>
       ),
       confirmLabel: 'Submit selection',
@@ -360,7 +362,7 @@ export default function PublicSelection() {
           {data.favoritesEnabled !== false && (
             <div className="cg-counter" aria-live="polite">
               <strong data-testid="client-counter">{pickedLabel(data.pickedCount, data.quota)}</strong>
-              <Progress value={data.pickedCount} max={data.quota} label="Photos picked" />
+              {limited && <Progress value={data.pickedCount} max={data.quota} label="Photos picked" />}
             </div>
           )}
         </div>
@@ -373,7 +375,7 @@ export default function PublicSelection() {
             <p className="muted">
               {canPick ? (
                 <>
-                  Tap <i className="bi bi-heart" aria-label="the heart" /> on your favourites — up to {data.quota}.
+                  Tap <i className="bi bi-heart" aria-label="the heart" /> on your favourites{limited ? ` — up to ${data.quota}` : ''}.
                 </>
               ) : (
                 'Your photos from ' + data.studio.name + '.'
@@ -388,7 +390,7 @@ export default function PublicSelection() {
             </button>
             <h1>Review your picks</h1>
             <p className="muted">
-              {data.pickedCount} of {data.quota} photos. Tap a photo to remove it or add a note.
+              {limited ? `${data.pickedCount} of ${data.quota}` : data.pickedCount} photos. Tap a photo to remove it or add a note.
             </p>
           </div>
         )}
@@ -515,7 +517,7 @@ export default function PublicSelection() {
         <footer className="cg-bar">
           <div className="cg-wrap cg-bar-inner">
             <span>
-              <strong>{data.pickedCount}</strong> / {data.quota}
+              <strong>{data.pickedCount}</strong>{limited ? ` / ${data.quota}` : ''}
               {member && data.members.length > 1 ? <small> · {member.name}</small> : null}
             </span>
             {view === 'gallery' ? (

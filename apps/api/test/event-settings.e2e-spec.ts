@@ -27,7 +27,7 @@ describe('Photo Selection settings (per event)', () => {
     // Pro: no video downloads, no favourites (both VIP).
     A = await signup(app, { plan: 'PRO' })
     B = await signup(app)
-    s = (await A.agent.post('/api/v1/selections/details').send({ customerName: 'Ravi Kumar', customerPhone: '98400 12345', eventName: 'birthday', quota: 5 }).expect(201)).body
+    s = (await A.agent.post('/api/v1/selections/details').send({ customerName: 'Ravi Kumar', customerPhone: '98400 12345', eventName: 'birthday' }).expect(201)).body
     const folder = (await A.agent.post(`/api/v1/selections/${s.id}/folders`).send({ name: 'Pictures' }).expect(201)).body
     for (let i = 0; i < 2; i++) await A.agent.post(`/api/v1/selections/${s.id}/photos`).field('folderId', folder.id).attach('file', pngBuffer((hue += 40), 400), `P${i}.png`).expect(201)
   })
@@ -48,9 +48,19 @@ describe('Photo Selection settings (per event)', () => {
       galleryExpiry: 30,
       galleryExpiresOn: isoDaysFromToday(30),
       videoDownload: false,
+      // Added from Event Details: no selection limit.
+      limitOn: false,
+      selectionLimit: 0,
       watermark: { logoUrl: null, position: 'bottom-right', sizePct: 20, spacingPct: 2, opacityPct: 80, enabled: false },
       addons: { videoDownload: false, favourites: false, galleryDaysMax: null },
     })
+  })
+
+  it('a limit can be turned on later, but needs a number of photos', async () => {
+    expect((await patch({ limitOn: true }).expect(400)).body.error.fields.selectionLimit).toBeTruthy()
+    expect(await settings()).toMatchObject({ limitOn: false, selectionLimit: 0 })
+    expect((await patch({ limitOn: true, selectionLimit: 7 }).expect(200)).body).toMatchObject({ limitOn: true, selectionLimit: 7 })
+    expect((await patch({ limitOn: false }).expect(200)).body).toMatchObject({ limitOn: false, selectionLimit: 7 })
   })
 
   it('saves toggles; Download All Folder needs Download On and goes off with it', async () => {

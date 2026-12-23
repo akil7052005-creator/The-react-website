@@ -105,7 +105,8 @@ export class SelectionRemindersService implements OnApplicationBootstrap, OnModu
           m.toName,
           studio.name,
           String(m.vars.picked),
-          String(m.vars.quota),
+          // The approved template says "picked N of <this> photos": an event with no limit says "unlimited".
+          m.vars.quota > 0 ? String(m.vars.quota) : 'unlimited',
           String(m.vars.eventTitle),
           String(m.vars.deadline),
           String(m.vars.link),
