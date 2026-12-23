@@ -393,11 +393,16 @@ th[aria-sort='descending'] .pl-sort .bi {
   box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.3);
 }
 
-/* ACTION: three buttons on one line */
+/* ACTION: the four buttons (Upload & Download, the bell, Manage, Delete) are always one straight line on a
+   computer. They never wrap: on a narrower window they get a little smaller (below) and, if that is still not
+   enough, the table scrolls sideways inside its card (.pl-scroll). Phones use cards (SelectionRowCard). */
 .pl-actions {
   display: flex;
   flex-wrap: nowrap;
   gap: 6px;
+}
+.pl-c-action {
+  white-space: nowrap;
 }
 .pl-act {
   display: inline-flex;
@@ -433,10 +438,15 @@ th[aria-sort='descending'] .pl-sort .bi {
   color: #c81e3a;
 }
 
-/* Laptops: the buttons may take two lines, so the Action column is not pushed out of view. */
+/* Laptops: smaller buttons keep the Action column in view; they stay on one line (the table scrolls if even these do not fit). */
 @media (min-width: 1101px) and (max-width: 1440px) {
   .pl-actions {
-    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .pl-actions .pl-act {
+    gap: 4px;
+    padding: 6px 7px;
+    font-size: 12.5px;
   }
 }
 
