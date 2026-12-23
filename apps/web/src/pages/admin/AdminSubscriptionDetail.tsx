@@ -89,7 +89,7 @@ export default function AdminSubscriptionDetail() {
           </Link>
         }
         title={s.studio.name}
-        subtitle={`${planCycle(s)} · deadline ${formatIstDate(s.endDate)}`}
+        subtitle={`${planCycle(s)} · ${formatIstDate(s.startDate)} to ${formatIstDate(s.endDate)}`}
         actions={
           <div className="store-btns" style={{ gap: 8, flexWrap: 'wrap' }}>
             <button className="btn btn-ghost" onClick={() => setDialog('remind')}>
@@ -127,8 +127,10 @@ export default function AdminSubscriptionDetail() {
               <dd>
                 <DaysLeftBadge row={s} />
               </dd>
-              <dt>Started</dt>
+              <dt>Start date</dt>
               <dd>{formatIstDate(s.startDate)}</dd>
+              <dt>End date</dt>
+              <dd>{formatIstDate(s.endDate)}</dd>
               {s.graceEndsAt && (
                 <>
                   <dt>Grace ends</dt>

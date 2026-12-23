@@ -118,7 +118,9 @@ test('the admin is tidy: one nav, four KPIs, filters and row actions tucked away
   await page.getByRole('button', { name: /More filters/ }).click()
   await expect(page.getByLabel('Cycle')).toBeVisible()
   await expect(page.getByLabel('Sort')).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: 'Start' })).toHaveCount(0)
+  // Each plan shows the date it started and the date it ends.
+  await expect(page.getByRole('columnheader', { name: 'Start date' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: 'End date' })).toBeVisible()
 
   // One "⋯" menu per row instead of four buttons.
   await page.getByRole('tab', { name: 'All' }).click()

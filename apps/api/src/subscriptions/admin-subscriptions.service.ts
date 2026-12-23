@@ -172,7 +172,7 @@ export class AdminSubscriptionsService {
     const rows = await this.prisma.subscription.findMany({ where: this.where(q), include: rowInclude, orderBy: this.orderBy(q.sort), take: CSV_LIMIT })
     const now = new Date()
     const dtos = await Promise.all(rows.map((r) => this.rowDto(r, now)))
-    const header = ['Studio', 'Owner', 'Email', 'Phone', 'Plan', 'Cycle', 'Amount (INR, excl. GST)', 'Start', 'Deadline', 'Days left', 'Status', 'Grace ends (IST)', 'Trial', 'Auto-renew', 'Cancels at period end']
+    const header = ['Studio', 'Owner', 'Email', 'Phone', 'Plan', 'Cycle', 'Amount (INR, excl. GST)', 'Start date', 'End date', 'Days left', 'Status', 'Grace ends (IST)', 'Trial', 'Auto-renew', 'Cancels at period end']
     const date = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(iso))
     const dateTime = (iso: string) => {
       const p = istParts(new Date(iso))
