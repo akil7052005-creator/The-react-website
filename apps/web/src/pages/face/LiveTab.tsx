@@ -21,6 +21,7 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
   const on = event.setup.liveGallery === true
   const here = live.status === 'watching' && live.projectId === event.projectId
   const elsewhere = live.status === 'watching' && live.projectId !== event.projectId
+  const resumable = live.status === 'idle' && live.resumable?.projectId === event.projectId ? live.resumable : null
 
   async function toggle() {
     try {
@@ -117,6 +118,15 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
             </div>
           )}
 
+          {resumable && (
+            <div className="fr-live-status" role="status">
+              <p>Watching “{resumable.folderName}” stopped when the page was reloaded. The browser needs you to allow the folder once more.</p>
+              <button type="button" className="btn btn-primary" onClick={() => void liveRunner.resume(qc)}>
+                <i className="bi bi-play-circle" aria-hidden="true" /> Continue watching “{resumable.folderName}”
+              </button>
+            </div>
+          )}
+
           {live.notice && live.projectId === event.projectId && <p className={live.notice.kind === 'error' ? 'fr-live-error' : 'fr-live-warn'}>{live.notice.text}</p>}
 
           {!here && !elsewhere && canWatchFolder() && (
@@ -134,7 +144,7 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
           )}
 
           <p className="muted fr-note">
-            Keep this page open and the computer awake while you watch a folder; closing the tab or letting the computer sleep stops it. A photo goes up once its file has stopped growing, so a photo still arriving over FTP is never sent half done. Wedmanage only reads the folder; it never moves or changes your photos.
+            Keep this page open and the computer awake while you watch a folder; closing the tab or letting the computer sleep stops it. If you reload the page, watching carries on by itself (the browser may ask you to allow the folder again: press “Continue watching”). A photo goes up once its file has stopped growing, so a photo still arriving over FTP is never sent half done. Wedmanage only reads the folder; it never moves or changes your photos.
           </p>
         </div>
       </Card>

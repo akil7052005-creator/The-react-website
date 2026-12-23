@@ -1,5 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useFaceEvent, useFaceSummary } from '../../components/face/faceApi'
+import { liveRunner } from '../../components/face/live/liveRunner'
 import { ErrorState, PageHeader, PageSkeleton } from '../../components/ui'
 import { useUrlState } from '../../hooks/useUrlState'
 import { formatIstDate } from '../../lib/admin'
@@ -23,6 +26,11 @@ export default function FaceEventPage() {
   const summary = useFaceSummary()
   const q = useFaceEvent(projectId)
   const [url, setUrl] = useUrlState({ tab: '', guest: '', person: '' })
+  const qc = useQueryClient()
+  // After a reload, the Live tab's folder is watched again, whichever tab this page opens on.
+  useEffect(() => {
+    if (projectId) void liveRunner.checkResume(projectId, qc)
+  }, [projectId, qc])
 
   if (summary.data && !summary.data.available) return <FaceUpgrade disabled={summary.data.unavailableReason === 'DISABLED_BY_ADMIN'} />
   if (q.isPending) return <PageSkeleton />

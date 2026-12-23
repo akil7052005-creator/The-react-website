@@ -18,6 +18,7 @@ import { createAccurateUploadReader } from '../accurate/uploadReader'
 import { getEngine } from '../accurate/pref'
 import { createUploadReader, peopleBase, type UploadReading } from '../reading'
 import { faceFinderNotice, isUploaded, LIVE_SCAN_MS, LiveCatchUp, LiveWatch, walkImages, type Candidate } from './liveFolder'
+import { loadLive, markLiveStopped, saveLive, type StoredLive } from './liveHandleStore'
 
 /** The event folder the photos go into. */
 export const LIVE_EVENT_FOLDER = 'Live photos'
@@ -47,6 +48,8 @@ export interface LiveState {
   readTotal: number
   addedTotal: number
   notice: { kind: 'warn' | 'error'; text: string } | null
+  /** Watching stopped when the page was reloaded and the browser wants the folder allowed again: one click carries on. */
+  resumable: { projectId: string; folderName: string } | null
 }
 
 const IDLE: LiveState = {
@@ -65,6 +68,7 @@ const IDLE: LiveState = {
   readTotal: 0,
   addedTotal: 0,
   notice: null,
+  resumable: null,
 }
 
 /** PUT to a signed link (storage, or the API itself without a bucket). Rejects with { status }. */
@@ -117,6 +121,12 @@ class LiveRunner {
   private queue: UploadQueue | null = null
   private reader: ReturnType<typeof createUploadReader> | null = null
   private lock: { release(): Promise<void> } | null = null
+  /** The remembered folder waiting for the studio's click (after a reload, when the browser asks again). */
+  private resumeRec: StoredLive | null = null
+  /** What is remembered about the folder is written one thing at a time, in order. */
+  private remembered: Promise<unknown> = Promise.resolve()
+  /** Ending now is not the studio's Stop: the folder stays remembered. */
+  private keepOnReload = false
 
   getState = () => this.state
   subscribe = (l: () => void) => {
@@ -131,10 +141,47 @@ class LiveRunner {
     return !this.stopped
   }
 
+  private remember(job: () => Promise<unknown>) {
+    this.remembered = this.remembered.then(job, job)
+  }
+
+  /**
+   * After the page was reloaded: carries on watching the folder that was being watched, by itself when the browser still
+   * allows it, or offers one click when it wants the folder allowed again. Nothing happens if the studio pressed Stop.
+   */
+  async checkResume(projectId: string, qc: QueryClient) {
+    if (!this.stopped) return
+    await this.remembered
+    const rec = await loadLive(projectId)
+    if (!this.stopped || !rec) return
+    const permission = await rec.handle.queryPermission?.({ mode: 'read' }).catch(() => 'denied' as PermissionState)
+    if (!this.stopped) return
+    if (permission === 'granted') return void (await this.start(projectId, rec.handle, qc, true))
+    if (permission === 'prompt') {
+      this.resumeRec = rec
+      this.set({ resumable: { projectId, folderName: rec.name } })
+    }
+  }
+
+  /** The studio's click on "Continue watching": the browser's own question about the folder comes first. */
+  async resume(qc: QueryClient) {
+    const rec = this.resumeRec
+    if (!rec || !this.stopped) return
+    try {
+      const allowed = (await rec.handle.requestPermission?.({ mode: 'read' })) === 'granted'
+      if (!allowed) return
+      this.resumeRec = null
+      await this.start(rec.projectId, rec.handle, qc, true)
+    } catch {
+      this.set({ resumable: null })
+    }
+  }
+
   /** Starts watching `dir` for the event `projectId`. `existing`: also send the photos already in the folder. */
   async start(projectId: string, dir: DirEntryHandle, qc: QueryClient, existing: boolean) {
     if (!this.stopped) return
     this.stopped = false
+    this.resumeRec = null
     const token = ++this.token
     this.dir = dir
     this.qc = qc
@@ -144,6 +191,8 @@ class LiveRunner {
     this.skipExisting = !existing
     this.folderProblem = false
     this.set({ ...IDLE, status: 'watching', projectId, folderName: dir.name })
+    // Remembered at once, so that reloading the page (even a moment later) carries on by itself.
+    this.remember(() => saveLive(projectId, dir))
     window.addEventListener('beforeunload', this.onUnload)
     try {
       const folders = await api.get<SelectionFolderDto[]>(`/selections/${projectId}/folders`)
@@ -153,6 +202,8 @@ class LiveRunner {
       await api.post(`${peopleBase(projectId)}/folders`, { folderIds: [this.folderId] })
       this.photos = (await api.get<StudioSelectionPhotoDto[]>(`/selections/${projectId}/photos`).catch(() => [])).filter((p) => p.folderId === this.folderId)
     } catch (e) {
+      // It could not start (no internet, signed out): the folder stays remembered, so a reload tries again by itself.
+      this.keepOnReload = true
       this.end(isApiError(e) ? e.message : 'Could not start. Please try again.', 'error')
       return
     }
@@ -166,6 +217,10 @@ class LiveRunner {
     if (this.stopped) return
     this.stopped = true
     this.token++
+    // Stopped on purpose (or ended with a message): it is not started again by itself after a reload.
+    const projectId = this.state.projectId
+    if (projectId && !this.keepOnReload) this.remember(() => markLiveStopped(projectId))
+    this.keepOnReload = false
     this.queue?.cancel()
     this.reader?.stop()
     this.wakeUp?.()
