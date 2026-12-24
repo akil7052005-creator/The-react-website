@@ -8,7 +8,7 @@
 // one that looks a little less like them, 2 and 3; with a good one, next to nothing. The limits below are those of
 // plain readings plus 0.02, as for every comparison with a registration photo (see faceAccurate.ts).
 
-import { FACE_AURA_CHECK, FACE_AURA_SURE, FACE_AURA_TIE, ownSimilarity, type AuraAllocation, type AuraFace, type AuraGuest } from './faceAccurate'
+import { FACE_AURA_CHECK, FACE_AURA_SURE, FACE_AURA_TIE, ownSimilarity, refusedFor, type AuraAllocation, type AuraFace, type AuraGuest } from './faceAccurate'
 
 /** Two groups of faces are one person when their faces are at least this alike on average. */
 export const FACE_AURA_GROUP = 0.45
@@ -81,21 +81,27 @@ export function allocateGroups(faces: AuraFace[], groups: number[][], guests: Au
   for (const members of groups) {
     const naming = members.map((i) => !faces[i].small)
     if (!naming.includes(true)) continue
-    let first = { score: -Infinity, guest: -1, own: [] as number[] }
+    let first = { score: -Infinity, guest: -1, own: [] as number[], refused: [] as boolean[] }
     let second = -Infinity
     const count = Math.max(FACE_AURA_GROUP_TOP, Math.ceil(naming.filter(Boolean).length * FACE_AURA_GROUP_TOP_SHARE))
     for (let g = 0; g < guests.length; g++) {
+      // A face the studio's "not this person" rules out for this guest neither names the group nor counts for it.
+      const refused = members.map((i) => refusedFor(faces[i], guests[g]))
+      // A group with more than a quarter of its faces ruled out for this guest is the person the studio rejected.
+      if (refused.filter(Boolean).length * 4 > members.length) continue
       const own = members.map((i) => ownSimilarity(faces[i], guests[g]))
-      const top = own.filter((_, i) => naming[i]).sort((a, b) => b - a).slice(0, count)
+      const top = own.filter((_, i) => naming[i] && !refused[i]).sort((a, b) => b - a).slice(0, count)
+      if (!top.length) continue
       const score = top.reduce((a, b) => a + b, 0) / top.length
       if (score > first.score) {
         second = first.score
-        first = { score, guest: g, own }
+        first = { score, guest: g, own, refused }
       } else if (score > second) second = score
     }
     if (first.score < FACE_AURA_GROUP_CHECK || first.score - second < FACE_AURA_TIE) continue
     // The likeness sent is at least the limit of what the face is called: the server judges by it.
     members.forEach((face, i) => {
+      if (first.refused[i]) return
       const doubtful = first.score < FACE_AURA_GROUP_SURE || Boolean(faces[face].low)
       out.push({ face, guest: guests[first.guest].id, doubtful, own: first.own[i], sim: Math.max(first.own[i], doubtful ? FACE_AURA_CHECK : FACE_AURA_SURE) })
     })

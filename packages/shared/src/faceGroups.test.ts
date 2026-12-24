@@ -32,6 +32,26 @@ describe('grouping the faces that are one person', () => {
   })
 })
 
+describe('naming a group, when the studio has said "Not this person"', () => {
+  const faces = (degrees: number[]) => degrees.map((d) => ({ numbers: turn(d) }))
+  const priya = { id: 'priya', selfies: [turn(0)] }
+
+  it('does not give a guest the group of the person the studio rejected for them, but still gives their own', () => {
+    const relatives = faces([48, 50, 52])
+    expect(allocateGroups(relatives, [[0, 1, 2]], [priya]).map((a) => a.guest)).toEqual(['priya', 'priya', 'priya'])
+    expect(allocateGroups(relatives, [[0, 1, 2]], [{ ...priya, not: [turn(50)] }])).toEqual([])
+    const hers = faces([0, 10, 20])
+    expect(allocateGroups(hers, [[0, 1, 2]], [{ ...priya, not: [turn(50)] }]).map((a) => a.guest)).toEqual(['priya', 'priya', 'priya'])
+  })
+
+  it('leaves out only the one face ruled out when the rest of the group is the guest', () => {
+    // Three faces of Priya and one that looks like the rejected relative.
+    const mixed = faces([0, 8, 16, 52])
+    const out = allocateGroups(mixed, [[0, 1, 2, 3]], [{ ...priya, not: [turn(50)] }])
+    expect(out.map((a) => a.face).sort()).toEqual([0, 1, 2])
+  })
+})
+
 describe('naming a group', () => {
   const priya = { id: 'priya', selfies: [turn(0)] }
   const faces = (degrees: number[]) => degrees.map((d) => ({ numbers: turn(d) }))

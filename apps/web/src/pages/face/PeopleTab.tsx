@@ -552,7 +552,7 @@ export function PeopleTab({ event, personId, onPick, onReview }: { event: FaceEv
         {!progress && data!.scanned > 0 && (
           <p className="muted">
             {engine === 'accurate'
-              ? 'Look again goes over every photo once more. It learns what each guest looks like from their sure photos and the ones you said “Yes” to, to find the ones that were missed.'
+              ? 'Look again goes over every photo once more. It learns what each guest looks like from their sure photos and the ones you said “Yes” to, to find the ones that were missed, and it remembers the faces you said “Not this person” to, so look-alikes of them stay out.'
               : 'Look again reads every photo once more. It uses all of each guest’s found photos, by their faces and by the colours of their clothes and hair, to find the ones that were missed, and checks the less certain matches again.'}
           </p>
         )}

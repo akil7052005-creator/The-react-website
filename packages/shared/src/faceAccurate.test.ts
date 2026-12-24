@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allocateAura, FACE_AURA_CHECK, FACE_AURA_LEARN, FACE_AURA_SURE, faceAccurateSchema, faceMoreTax, faceReference, faceSimilarity, pickExamples } from './faceAccurate'
+import { allocateAura, FACE_AURA_CHECK, FACE_AURA_LEARN, FACE_AURA_NOT, FACE_AURA_NOT_MARGIN, FACE_AURA_SURE, faceAccurateSchema, faceMoreTax, faceReference, faceSimilarity, pickExamples, refusedFor } from './faceAccurate'
 
 /** A unit-length vector pointing `degrees` away from the first axis: its similarity to [1, 0] is cos(degrees). */
 const turn = (degrees: number) => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)]
@@ -118,6 +118,53 @@ describe('the Accurate engine: which guest a face is', () => {
 
   it('a face far from the registration photo is not matched without a found face', () => {
     expect(who([{ numbers: turn(80) }], [{ id: 'priya', selfies: [[1, 0]] }])).toEqual([])
+  })
+})
+
+describe('"Not this person" teaches the engine whom a guest is not', () => {
+  const priya = { id: 'priya', selfies: [turn(0)] }
+  /** A relative: 50 degrees from Priya (0.64 alike to her) and the face the studio took from her. */
+  const sheIsNot = [turn(50)]
+
+  it('refuses a face that looks like the rejected one more than like the guest, and nobody else', () => {
+    const withNot = { ...priya, not: sheIsNot }
+    // The relative's other photos: nearly the rejected face (0.99) and only 0.62 like Priya.
+    expect(refusedFor({ numbers: turn(52) }, withNot)).toBe(true)
+    // Priya herself, turned a little: 0.77 like the rejected face but 0.98 like her own photo, so not refused.
+    expect(refusedFor({ numbers: turn(10) }, withNot)).toBe(false)
+    // A face unlike the rejected one.
+    expect(refusedFor({ numbers: turn(-50) }, withNot)).toBe(false)
+    // Nothing rejected, nothing refused.
+    expect(refusedFor({ numbers: turn(52) }, priya)).toBe(false)
+    expect(refusedFor({ numbers: turn(52) }, { ...priya, not: [] })).toBe(false)
+  })
+
+  it('needs the face to be alike to the rejected one by the limit, and to prefer it by the margin', () => {
+    // A face with these two likenesses (the rejected and the registration vectors are perpendicular).
+    const like = (toRejected: number, toGuest: number) => ({ numbers: [toRejected, toGuest, Math.sqrt(Math.max(0, 1 - toRejected ** 2 - toGuest ** 2))] })
+    const g = { id: 'priya', selfies: [[0, 1, 0]], not: [[1, 0, 0]] }
+    expect(refusedFor(like(FACE_AURA_NOT + 0.01, 0.3), g)).toBe(true)
+    expect(refusedFor(like(FACE_AURA_NOT - 0.01, 0.3), g)).toBe(false)
+    // Alike to the rejected face by 0.7: refused when the guest's photo is at least the margin less alike, not when it is nearly as alike.
+    expect(refusedFor(like(0.7, 0.7 - FACE_AURA_NOT_MARGIN - 0.01), g)).toBe(true)
+    expect(refusedFor(like(0.7, 0.7 - FACE_AURA_NOT_MARGIN + 0.05), g)).toBe(false)
+  })
+
+  it('a refused face is not given to the guest, sure or "please check"; others get the same answers as before', () => {
+    const face = { numbers: turn(52) } // 0.62 like Priya: sure without the rejection
+    expect(who([face], [priya])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+    expect(who([face], [{ ...priya, not: sheIsNot }])).toEqual([])
+    // It can still be another guest's.
+    const cousin = { id: 'cousin', selfies: [turn(55)] }
+    expect(who([face], [{ ...priya, not: sheIsNot }, cousin])).toEqual([{ face: 0, guest: 'cousin', doubtful: false }])
+    // Priya's own face is still hers.
+    expect(who([{ numbers: turn(5) }], [{ ...priya, not: sheIsNot }])).toEqual([{ face: 0, guest: 'priya', doubtful: false }])
+  })
+
+  it('keeps out a face the found faces would have let in', () => {
+    const learned = { ...priya, more: [turn(40)], not: [turn(48)] }
+    expect(who([{ numbers: turn(49) }], [{ ...priya, more: [turn(40)] }]).length).toBe(1)
+    expect(who([{ numbers: turn(49) }], [learned])).toEqual([])
   })
 })
 

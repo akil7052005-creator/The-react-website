@@ -190,6 +190,18 @@ describe('Face Recognition: the Accurate engine records what the browser found',
     await prisma.faceMatch.deleteMany({ where: { faceGuestId: ids.Sara, photoId: photos[2] } })
   })
 
+  it('lists the faces the studio said "not this person" to, for the Accurate engine to refuse look-alikes of', async () => {
+    const list = async (path: string) => (await A.agent.get(fr(path)).expect(200)).body
+    // Photo 1 was taken from Ravi by the studio (box 0), earlier in this file.
+    expect((await list('/people?engine=accurate')).rejected).toEqual([{ guestId: ids.Ravi, photoId: photos[1], box: [...boxOf(0), 1.33] }])
+    // A photo added by hand and then removed has no face to learn from; the engine's own drops delete the row, so they never appear.
+    await prisma.faceMatch.create({ data: { faceGuestId: ids.Ravi, photoId: photos[3], source: 'manual', removed: true } })
+    expect((await list('/people?engine=accurate')).rejected).toHaveLength(1)
+    // Only the Accurate engine is told.
+    expect(await list('/people')).not.toHaveProperty('rejected')
+    await prisma.faceMatch.deleteMany({ where: { faceGuestId: ids.Ravi, photoId: photos[3] } })
+  })
+
   it('goes with the guest and the event', async () => {
     await A.agent.delete(fr(`/guests/${ids.Ravi}`)).expect(204)
     expect(await prisma.faceMatch.count({ where: { faceGuestId: ids.Ravi } })).toBe(0)

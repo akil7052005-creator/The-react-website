@@ -66,6 +66,22 @@ export const FACE_AURA_LEARN = 0.48
 /** At most this many of a guest's found faces are compared with. */
 export const FACE_AURA_MORE_MAX = 16
 /**
+ * "Not this person" teaches the engine too: a face the studio took from a guest is kept as a face that is NOT them, and a
+ * later look refuses a face for that guest when it is at least FACE_AURA_NOT alike to one of those AND at least
+ * FACE_AURA_NOT_MARGIN more alike to it than to the guest's registration photo. That is what a look-alike relative does:
+ * one of them removed by hand, the rest of their photos stay out. Simulated events (public photos of 158 people with 10
+ * or more pictures each, 60 guests, about 6,700 faces, plus Indian strangers, the Williams sisters among them; the studio
+ * says "not this person" to a fifth to a half of the wrong photos it sees; one model, not the two joined): wrong photos
+ * in the guests' circles per event 9.8 -> 1.5 (a fifth rejected) and 9.4 -> 0.1 (half rejected), "please check" junk
+ * 5.1 -> 1.5 and 4.4 -> 0.5, for 0.0 to 0.5 fewer of a guest's own photos in 100 matched (up to 0.9 when the studio had
+ * already rejected every wrong photo, where it can only cost). A looser limit (0.55) kept wrong ones out slightly better
+ * and lost twice as many of the guest's own photos; a stricter one (0.70) let the look-alikes back in.
+ */
+export const FACE_AURA_NOT = 0.6
+export const FACE_AURA_NOT_MARGIN = 0.1
+/** At most this many of a guest's rejected faces are compared with. */
+export const FACE_AURA_NOT_MAX = 24
+/**
  * A face narrower than this (pixels, in the photo) is never "sure". Measured with a clear registration photo against
  * faces shrunk to 32, 40 and 56 px: strangers score no higher on a smaller face (0.48 or more among Indian women:
  * 0.016 %, 0.023 % and 0.045 %), but the same person less often too (36 %, 57 % and 75 % reach 0.48; 64 %, 81 % and
@@ -141,6 +157,8 @@ export interface AuraGuest {
   selfies: ArrayLike<number>[]
   /** Faces of this guest already found at this event (see pickExamples). Count a little less than a registration photo. */
   more?: ArrayLike<number>[]
+  /** Faces the studio said are NOT this guest (see FACE_AURA_NOT). */
+  not?: ArrayLike<number>[]
 }
 export interface AuraAllocation {
   /** Index into the photo's faces. */
@@ -192,12 +210,19 @@ function found(face: ArrayLike<number>, g: AuraGuest) {
 /** How alike a face is to a guest's registration photo(s). */
 export const ownSimilarity = (f: AuraFace, g: AuraGuest) => faceSimilarity(f.numbers, faceReference(g.selfies))
 
+/** True when the studio has said a face like this one is not this guest (see FACE_AURA_NOT): the face is never given to them. */
+export function refusedFor(f: AuraFace, g: AuraGuest) {
+  if (!g.not?.length) return false
+  const bad = best(f.numbers, g.not)
+  return bad >= FACE_AURA_NOT && bad >= ownSimilarity(f, g) + FACE_AURA_NOT_MARGIN
+}
+
 /**
  * Which guest each face of ONE photo is. The most alike pairs are taken first, a face goes to one guest only, and a
  * guest is in a photo once. Faces that are nobody registered are not returned.
  */
 export function allocateAura(faces: AuraFace[], guests: AuraGuest[]): AuraAllocation[] {
-  const sims = faces.map((f) => guests.map((g) => Math.max(ownSimilarity(f, g), found(f.numbers, g))))
+  const sims = faces.map((f) => guests.map((g) => (refusedFor(f, g) ? -Infinity : Math.max(ownSimilarity(f, g), found(f.numbers, g)))))
   const pairs: { face: number; guest: number; s: number }[] = []
   sims.forEach((row, face) => row.forEach((s, guest) => s >= FACE_AURA_CHECK && pairs.push({ face, guest, s })))
   const faceDone = new Set<number>()

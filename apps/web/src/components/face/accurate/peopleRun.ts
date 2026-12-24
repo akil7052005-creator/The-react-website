@@ -66,7 +66,7 @@ export async function scanAccurate(o: AccurateScan): Promise<AccurateScanResult>
       say.success('No new photos to read')
       return nothing(true)
     }
-    const run = createAccurateRun(guests, data.taught)
+    const run = createAccurateRun(guests, data.taught, data.rejected)
     let found = new Map<string, FileEntryHandle>()
     if (o.originals) {
       o.progress('Finding the originals…', 0, 0)

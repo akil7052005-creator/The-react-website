@@ -26,6 +26,8 @@ export interface RunGuest {
   selfies: Float32Array[]
   /** The guest's faces found at this event that teach what they look like here. */
   more: Float32Array[]
+  /** Faces the studio said are NOT this guest (filled in by the run; see FACE_AURA_NOT). */
+  not?: Float32Array[]
 }
 interface HeldFace extends AuraFace {
   numbers: Float32Array
@@ -46,14 +48,16 @@ interface Held {
 
 /** A face of a guest the studio said "Yes, this is them" to: where it is in the photo, as the server lists it. */
 export type TaughtFace = NonNullable<FacePeopleDto['taught']>[number]
+/** A face of a guest the studio said "Not this person" to: where it is in the photo, as the server lists it. */
+export type RejectedFace = NonNullable<FacePeopleDto['rejected']>[number]
 /** The studio's faces as read: what each guest certainly looks like at this event. */
 interface Confirmed {
   own: number
   numbers: Float32Array
 }
 
-export function createAccurateRun(guests: RunGuest[], taught: TaughtFace[] = []) {
-  return { guests, taught, confirmed: new Map<string, Confirmed[]>(), confirmedLooked: false, held: new Map<string, Held>(), missed: new Set<string>(), kept: 0, added: 0, maybe: 0, looks: 0 }
+export function createAccurateRun(guests: RunGuest[], taught: TaughtFace[] = [], rejected: RejectedFace[] = []) {
+  return { guests, taught, rejected, confirmed: new Map<string, Confirmed[]>(), confirmedLooked: false, held: new Map<string, Held>(), missed: new Set<string>(), kept: 0, added: 0, maybe: 0, looks: 0 }
 }
 export type AccurateRun = ReturnType<typeof createAccurateRun>
 
@@ -224,22 +228,31 @@ function faceAt<T extends { box: number[] }>(faces: T[], box: number[]): T | nul
 }
 
 /**
- * Finds again, among the faces read, the faces the studio said "Yes" to: a photo read in this run, or read before on this
+ * Finds again, among the faces read, the faces the studio said "Yes" to (they teach what the guest looks like) and the
+ * faces it said "Not this person" to (they teach whom the guest is not): a photo read in this run, or read before on this
  * computer (kept for a week). A photo that is neither is left out (Look again reads every photo, so none is missed there).
  */
 async function readConfirmed(projectId: string, run: AccurateRun) {
   if (run.confirmedLooked) return
   run.confirmedLooked = true
   const byGuest = new Map(run.guests.map((g) => [g.id, g]))
-  const byPhoto = new Map<string, TaughtFace[]>()
-  for (const t of run.taught) if (byGuest.has(t.guestId)) byPhoto.set(t.photoId, [...(byPhoto.get(t.photoId) ?? []), t])
+  const byPhoto = new Map<string, { face: TaughtFace; no: boolean }[]>()
+  const ask = (list: TaughtFace[], no: boolean) => {
+    for (const t of list) if (byGuest.has(t.guestId)) byPhoto.set(t.photoId, [...(byPhoto.get(t.photoId) ?? []), { face: t, no }])
+  }
+  ask(run.taught, false)
+  ask(run.rejected, true)
   await inParallel([...byPhoto], 8, async ([photoId, list]) => {
     const faces: { box: number[]; numbers: Float32Array }[] | undefined = run.held.get(photoId)?.faces ?? (await faceCache.photo(projectId, photoId))?.faces
     if (!faces?.length) return
-    for (const t of list) {
+    for (const { face: t, no } of list) {
       const face = faceAt(faces, t.box)
       const guest = byGuest.get(t.guestId)
       if (!face || !guest) continue
+      if (no) {
+        guest.not = [...(guest.not ?? []), face.numbers]
+        continue
+      }
       const own = faceSimilarity(face.numbers, faceReference(guest.selfies))
       run.confirmed.set(t.guestId, [...(run.confirmed.get(t.guestId) ?? []), { own, numbers: face.numbers }])
     }

@@ -71,8 +71,17 @@ const sameFace = (a: number[], b: number[]) => b.length === 5 && Math.abs(a[0] +
 
 /** The Accurate engine learns from at most this many of the faces the studio confirmed for each guest. */
 const TAUGHT_PER_GUEST = 24
+/** ...and from at most this many of the faces the studio said "Not this person" to (FACE_AURA_NOT_MAX in the shared code). */
+const REJECTED_PER_GUEST = 24
 /** At most `n` of the list, spread evenly from the first to the last. */
 const spreadOut = <T>(list: T[], n: number): T[] => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.round((i * (list.length - 1)) / (n - 1))]))
+
+/** The faces the studio said "Not this person" to, a few for each guest, spread across their removed photos. */
+function rejectedFaces(removed: { faceGuestId: string; photoId: string; box: number[] }[]) {
+  const byGuest = new Map<string, { guestId: string; photoId: string; box: number[] }[]>()
+  for (const m of removed) if (m.box.length === 5) byGuest.set(m.faceGuestId, [...(byGuest.get(m.faceGuestId) ?? []), { guestId: m.faceGuestId, photoId: m.photoId, box: m.box }])
+  return [...byGuest.values()].flatMap((list) => spreadOut(list, REJECTED_PER_GUEST))
+}
 
 const thumbOf = (p: Photo) => fileUrls.studio(p.thumbFileId ?? p.fileId)
 const original = (p: Photo): FaceOriginalDto => ({ photoId: p.id, originalName: p.originalName, folder: p.folder, size: p.originalSize, relativePath: p.relativePath, sha256: p.sha256 })
@@ -190,10 +199,12 @@ export class FacePeopleService {
 
   async list(studioId: string, projectId: string, all = false, accurate = false): Promise<FacePeopleDto> {
     const e = await this.event(studioId, projectId)
-    const [rows, progress, guests] = await Promise.all([
+    const [rows, progress, guests, removed] = await Promise.all([
       this.guestRows(e),
       this.progress(e, all, accurate),
       this.prisma.faceGuest.findMany({ where: { faceEventId: e.id }, select: { id: true, selfieKey: true, selfie2Key: true, face: { select: { selfieKey: true } } }, orderBy: { createdAt: 'asc' } }),
+      // "Not this person": the engine's own drops delete the row, so a removed row is always the studio's word.
+      accurate ? this.prisma.faceMatch.findMany({ where: { removed: true, guest: { faceEventId: e.id } }, select: { faceGuestId: true, photoId: true, box: true }, orderBy: { createdAt: 'asc' } }) : Promise.resolve([]),
     ])
     const base = `/api/v1/face-recognition/${e.projectId}/guests`
     // What the studio confirmed is certain: the Accurate engine learns from those faces (spread across each guest's photos).
@@ -207,6 +218,7 @@ export class FacePeopleService {
       // The Accurate engine reads every guest's registration photos itself, whatever the standard engine has read.
       selfies: guests.filter((g) => accurate || g.face?.selfieKey !== g.selfieKey).map((g) => ({ guestId: g.id, url: `${base}/${g.id}/selfie`, url2: g.selfie2Key ? `${base}/${g.id}/selfie2` : null, key: g.selfieKey, key2: g.selfie2Key })),
       ...(taught ? { taught } : {}),
+      ...(accurate ? { rejected: rejectedFaces(removed) } : {}),
     }
   }
 

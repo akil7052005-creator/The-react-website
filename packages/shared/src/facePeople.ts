@@ -222,6 +222,12 @@ export interface FacePeopleDto {
    * like at this event. `box`: [x, y, width, height, photo width / height].
    */
   taught?: { guestId: string; photoId: string; box: number[] }[]
+  /**
+   * Only for the Accurate engine: faces the studio said "Not this person" to (a few for each guest, spread across their
+   * removed photos). The engine finds each again and, for that guest, refuses faces that look like it more than like the
+   * guest (see FACE_AURA_NOT). Same shape as `taught`.
+   */
+  rejected?: { guestId: string; photoId: string; box: number[] }[]
 }
 
 export interface FaceGuestPhotosDto {
