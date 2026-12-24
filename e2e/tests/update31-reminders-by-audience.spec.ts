@@ -203,6 +203,8 @@ const headersOf = async (page: Page, testId: string) => (await page.getByTestId(
 test('Customer tab: only who, the event and when, with Reminders; Add reminder picks a booking and opens its form; the Booking tab keeps its own columns without Reminders', async ({ page, context }) => {
   await login(page)
   const f = await features(page)
+  // The booking it looks for is made by the "Assign team" test above, which only runs with both switches on.
+  test.skip(!f.defaultTemplates || !f.assignTeam, 'DEFAULT_TEMPLATES_ENABLED or ASSIGN_TEAM_ENABLED is off')
   const customer = `Kavya ${tag}`
   await page.goto('/reminders/customers')
   await expect(page.getByRole('button', { name: 'Add booking' })).toHaveCount(0)

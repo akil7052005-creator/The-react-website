@@ -47,6 +47,21 @@ export default defineConfig({
         NODE_ENV: 'development',
         // No hourly job during the run: its emails would land in the outbox the tests read.
         JOBS_ENABLED: 'false',
+        // Never reach a real outside service, whatever apps/api/.env holds on this computer (the server reads it): payments
+        // are simulated, files stay in UPLOAD_DIR, mail goes to MAIL_OUTBOX_DIR, WhatsApp is not called.
+        RAZORPAY_KEY_ID: '',
+        RAZORPAY_KEY_SECRET: '',
+        RAZORPAY_WEBHOOK_SECRET: '',
+        S3_BUCKET: '',
+        S3_ENDPOINT: '',
+        S3_ACCESS_KEY_ID: '',
+        S3_SECRET_ACCESS_KEY: '',
+        SMTP_HOST: '',
+        SMTP_USER: '',
+        SMTP_PASS: '',
+        RESEND_API_KEY: '',
+        WHATSAPP_CLOUD_TOKEN: '',
+        WHATSAPP_PHONE_NUMBER_ID: '',
       },
     },
     {

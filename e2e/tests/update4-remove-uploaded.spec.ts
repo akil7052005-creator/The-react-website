@@ -29,7 +29,8 @@ test('X removes a photo (with the picks warning) and a whole folder; counts upda
   expect((await page.request.patch(`/api/v1/public/selection/${sel.id}/items/${pickedPhoto.id}`, { data: { selected: true }, headers: { 'X-Client-Token': token } })).ok()).toBe(true)
 
   // Listen from here: the login page's own signed-in check answers 401 before logging in.
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  // The computer's own network dropping (the page also loads Google's analytics from outside) is not an app error.
+  page.on('console', (m) => m.type() === 'error' && !/net::ERR_(NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|NETWORK_CHANGED)/.test(m.text()) && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(`/photo-selection/${sel.id}`)
   const info$ = page.getByTestId('event-info')

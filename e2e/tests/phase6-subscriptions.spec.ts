@@ -12,7 +12,7 @@ test('a purchase shows up for the admin at once, who can extend its deadline', a
   await expect(studio.getByText(/free Trial/i).first()).toBeVisible()
   await studio.goto('/subscriptions?months=12')
   await studio.getByRole('button', { name: 'Choose Pro' }).click()
-  await expect(studio.getByText(/₹5,900/).last()).toBeVisible()
+  await expect(studio.getByText(/₹5,000/).last()).toBeVisible()
   await studio.getByTestId('confirm-ok').click()
   await expect(studio.getByText("You're now on the Pro plan")).toBeVisible()
   await studio.goto('/')
@@ -139,7 +139,7 @@ test('the admin is tidy: one nav, four KPIs, filters and row actions tucked away
   await page.goto('/admin/plans')
   const studio = page.locator('.card').filter({ has: page.getByRole('heading', { name: /^Studio/ }) })
   await expect(studio.getByText('Team seats: 5')).toBeVisible()
-  await expect(studio.getByText('Storage: 2 TB')).toBeVisible()
+  await expect(studio.getByText('Storage: Unlimited')).toBeVisible() // the retired Studio plan has no storage limit now
   await expect(studio.getByText('5 team seats')).toHaveCount(0)
   await expect(studio.getByText('2 TB storage')).toHaveCount(0)
   await expect(studio.getByText('Unlimited events')).toHaveCount(0)
