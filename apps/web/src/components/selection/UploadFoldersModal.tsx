@@ -749,6 +749,8 @@ function Thumb({ file }: { file: File }) {
   useEffect(() => {
     if (typeof URL.createObjectURL !== 'function') return
     const u = URL.createObjectURL(file)
+    // An object URL is an outside resource made for this file and let go on cleanup, so the state is set here (safe under StrictMode's double run).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setUrl(u)
     return () => URL.revokeObjectURL(u)
   }, [file])

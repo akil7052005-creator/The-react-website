@@ -212,7 +212,8 @@ describe('Previews-only uploads', () => {
     expect(del).toMatchObject({ deleted: 1, bytesFreed: original.length })
     expect(await storage.size(key)).toBeNull()
     expect(await storage.size(logoKey)).not.toBeNull()
-  })
+    // It walks every stored file: after the whole suite has run that is thousands, so it needs more than the usual 30 s.
+  }, 120_000)
 })
 
 const binary: Parameters<request.Test['parse']>[0] = (res, cb) => {

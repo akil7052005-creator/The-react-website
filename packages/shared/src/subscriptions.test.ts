@@ -114,8 +114,8 @@ describe('status', () => {
     expect(at('2026-09-25 10:00')).toBe('EXPIRING_SOON') // T-7
     expect(at('2026-10-02 09:59')).toBe('EXPIRING_SOON')
     expect(at('2026-10-02 10:00')).toBe('GRACE') // deadline reached
-    expect(at('2026-10-05 09:59')).toBe('GRACE')
-    expect(at('2026-10-05 10:00')).toBe('EXPIRED') // 3 grace days later
+    expect(at('2026-10-09 09:59')).toBe('GRACE')
+    expect(at('2026-10-09 10:00')).toBe('EXPIRED') // 7 grace days later (DEFAULT_ALERT_SETTINGS.graceDays)
   })
 
   it('uses the stored grace end once set (settings changes do not move it)', () => {
@@ -126,7 +126,7 @@ describe('status', () => {
   it('keeps trials as TRIAL until the deadline, then follows the same grace flow', () => {
     expect(at('2026-09-30 10:00', { isTrial: true })).toBe('TRIAL')
     expect(at('2026-10-03 10:00', { isTrial: true })).toBe('GRACE')
-    expect(at('2026-10-06 10:00', { isTrial: true })).toBe('EXPIRED')
+    expect(at('2026-10-09 10:00', { isTrial: true })).toBe('EXPIRED')
   })
 
   it('shows PAYMENT_FAILED for a failure in the current period only', () => {
@@ -173,7 +173,7 @@ describe('reminder stages', () => {
     expect(stage('2026-10-01 00:00')).toBe('T-1')
     expect(stage('2026-10-02 09:00')).toBe('T-1') // deadline day, before the deadline time
     expect(stage('2026-10-02 10:00')).toBe('T')
-    expect(stage('2026-10-05 10:00')).toBe('GRACE_END')
+    expect(stage('2026-10-09 10:00')).toBe('GRACE_END') // 7 grace days after the deadline
   })
 
   it('sends only the most urgent reminder after downtime', () => {
