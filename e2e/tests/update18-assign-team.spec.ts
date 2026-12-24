@@ -70,8 +70,17 @@ test('studio: the Team column; assign a captain and members (with a new category
   await expect(customerRow).toContainText(`Your captain is Karthik ${tag}`)
   await expect(customerRow).not.toContainText('Suresh')
   await expect(customerRow).not.toContainText('Arjun')
-  await expect(sendTable.locator('tbody tr').filter({ has: page.getByText(/^Team member · /) }).filter({ hasText: 'Suresh' })).not.toContainText('98402 55555')
-  await expect(sendTable.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })).toContainText('Customer: +91 98402 55555')
+  const memberRow = sendTable.locator('tbody tr').filter({ has: page.getByText(/^Team member · /) }).filter({ hasText: 'Suresh' })
+  const captainRow = sendTable.locator('tbody tr').filter({ has: page.getByText(/^Captain · /) })
+  if ((await (await page.request.get('/api/v1/auth/me')).json()).features?.defaultTemplates === true) {
+    // With the default templates on, the editable "Team assigned" message goes to everyone and names the customer's contact.
+    await expect(memberRow).toContainText('contact: +91 98402 55555')
+    await expect(captainRow).toContainText('contact: +91 98402 55555')
+  } else {
+    // The older "Duty assigned" messages: only the captain gets the customer's number.
+    await expect(memberRow).not.toContainText('98402 55555')
+    await expect(captainRow).toContainText('Customer: +91 98402 55555')
+  }
 
   const [wa] = await Promise.all([context.waitForEvent('page'), customerRow.getByRole('button', { name: `Send on WhatsApp to ${customer}` }).click()])
   await wa.waitForURL(/wa\.me|whatsapp/, { waitUntil: 'commit' }).catch(() => undefined)
@@ -85,6 +94,8 @@ test('studio: the Team column; assign a captain and members (with a new category
 test('studio: Update messages only who changed; the Reminders popup lists them and can remind a member', async ({ page }) => {
   await login(page)
   test.skip(!(await live(page)), 'ASSIGN_TEAM_ENABLED is off')
+  // With the default templates on, the "Team assigned" messages replace these "Duty assigned" ones (see update31-reminders-by-audience).
+  test.skip((await (await page.request.get('/api/v1/auth/me')).json()).features?.defaultTemplates === true, 'DEFAULT_TEMPLATES_ENABLED is on')
   await page.goto(`/booking-quotation/booking?search=${encodeURIComponent(customer)}`)
   const row = page.getByTestId('bookings-table').getByRole('row', { name: new RegExp(customer) })
   await row.getByRole('button', { name: `View assigned team for ${customer}` }).click()

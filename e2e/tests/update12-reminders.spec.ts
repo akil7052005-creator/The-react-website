@@ -17,8 +17,18 @@ async function stubWhatsApp(page: Page) {
   await page.context().route(/https:\/\/(api\.whatsapp\.com|wa\.me)\/.*/, (r) => r.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' }))
 }
 
+/**
+ * With the default templates on, reminders work the newer way (a booking gets its template reminders by itself, each audience
+ * has its own Templates screen, "Team assigned" replaces duty messages): update17-default-templates and
+ * update31-reminders-by-audience check that. This file checks the way it works with them off.
+ */
+const templatesOn = async (page: Page) => (await (await page.request.get('/api/v1/auth/me')).json()).features?.defaultTemplates === true
+
 test('sidebar group; booking with payments; a template reminder scheduled and one sent now', async ({ page }) => {
   await login(page)
+  // With the default templates on, a new booking gets its template reminders by itself (7 of them) and the form opens on the
+  // booking confirmation: that behaviour is checked by update17-default-templates and update31-reminders-by-audience.
+  test.skip(await templatesOn(page), 'DEFAULT_TEMPLATES_ENABLED is on')
   await stubWhatsApp(page)
 
   if (desktop(page)) {
@@ -73,7 +83,9 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
   await page.getByRole('button', { name: 'Add reminder' }).click()
   const rform = page.getByTestId('reminder-form')
   await expect(rform.getByLabel('Template')).toHaveValue(/[0-9a-f-]{36}/)
-  await expect(rform.getByTestId('message-preview')).toContainText(`Hi ${customer}, your balance of ₹25,000 for your Wedding`)
+  // The first template differs with the default templates on (booking confirmation) and off (balance reminder): both greet the customer and carry the balance.
+  await expect(rform.getByTestId('message-preview')).toContainText(`Hi ${customer}, `)
+  await expect(rform.getByTestId('message-preview')).toContainText('₹25,000')
   // 12-hour time: Hour : Minute and AM / PM. A time already past today is refused.
   await expect(rform.getByLabel('Hour')).toBeVisible()
   await rform.locator('#rmf-date').fill(iso(0))
@@ -118,6 +130,8 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
 
 test('templates: add with placeholder buttons and live preview; a duplicate name is refused', async ({ page }) => {
   await login(page)
+  // The default templates have their own Templates screens (update17-default-templates, update31-reminders-by-audience).
+  test.skip(await templatesOn(page), 'DEFAULT_TEMPLATES_ENABLED is on')
   await page.goto('/reminders/customers?tab=templates')
   const table = page.getByTestId('templates-table')
   await expect(table).toContainText('Payment due')
@@ -147,6 +161,7 @@ test('templates: add with placeholder buttons and live preview; a duplicate name
 
 test('staff: add staff, then a duty reminder for a booked event', async ({ page }) => {
   await login(page)
+  test.skip(await templatesOn(page), 'DEFAULT_TEMPLATES_ENABLED is on')
   await page.goto('/reminders/staff')
   await page.getByRole('button', { name: 'Add staff' }).first().click()
   const form = page.getByTestId('staff-form')
@@ -176,6 +191,7 @@ test('staff: add staff, then a duty reminder for a booked event', async ({ page 
 
 test('Photo Selection: Reminder after Upload & Download, only once the photos are sent', async ({ page }) => {
   await login(page)
+  test.skip(await templatesOn(page), 'DEFAULT_TEMPLATES_ENABLED is on')
   const name = `Divya ${tag}`
   const client = await (await page.request.post('/api/v1/clients', { data: { name, phone: '98401 11122', city: 'Chennai' } })).json()
   const event = await (await page.request.post('/api/v1/events', { data: { clientId: client.id, title: 'Reception', type: 'RECEPTION', date: iso(5), venue: 'Hall', city: 'Chennai' } })).json()
@@ -209,6 +225,7 @@ test('Photo Selection: Reminder after Upload & Download, only once the photos ar
 
 test('the Photo Selection studio default is off for an existing studio', async ({ page }) => {
   await login(page)
+  test.skip(await templatesOn(page), 'DEFAULT_TEMPLATES_ENABLED is on')
   await page.goto('/photo-selection')
   const card = page.locator('.rm-auto-card')
   await expect(card).toBeVisible()
