@@ -1,15 +1,23 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { join } from 'node:path'
 import { login, signupStudio, uniqueTag } from './helpers'
 
 // Settings → Billing & tax: "Enable tax on invoices" with the GSTIN asked for right at the toggle, and what it does to
 // new invoices (Taxable value + CGST + SGST for a customer in the studio's state, one IGST line for another state,
 // nothing when tax is off). E2E_DEMO_GSTIN=1: the demo studio was given a GSTIN in the database (and never chose), so
-// its toggle must start ON.
+// its toggle must start ON. TAX_SHOTS=<folder> keeps screenshots of the settings page, the form and the invoices.
 
 test.describe.configure({ mode: 'serial' })
 test.beforeEach(() => test.skip(test.info().project.name !== 'desktop', 'Runs on one screen size'))
 
 const tag = uniqueTag()
+const shots = process.env.TAX_SHOTS
+// A moment first, so the toggle has finished sliding.
+const shot = async (target: Page | Locator, name: string) => {
+  if (!shots) return
+  await new Promise((r) => setTimeout(r, 600))
+  await target.screenshot({ path: join(shots, name) })
+}
 const TN = '33AAAAA0000A1Z9' // Tamil Nadu: the studio's own state
 const iso = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() + days * 86_400_000))
 
@@ -47,6 +55,7 @@ test('a studio with no GSTIN: tax starts OFF, and turning it on asks for the GST
   await expect(page.getByRole('heading', { name: 'Billing & tax', level: 2 })).toBeVisible()
   await expect(tax(page)).not.toBeChecked()
   await expect(page.getByText('New invoices show only the total, with no tax lines.')).toBeVisible()
+  await shot(page, '1-tax-off.png')
 
   // Closing the form without a GSTIN leaves tax OFF.
   await flip(page)
@@ -62,6 +71,7 @@ test('a studio with no GSTIN: tax starts OFF, and turning it on asks for the GST
   await form(page).getByRole('button', { name: 'Save and turn tax on' }).click()
   await expect(form(page).getByText(/registered in Karnataka, but your studio's state is Tamil Nadu/)).toBeVisible()
   await expect(form(page).getByRole('link', { name: 'Open Studio details' })).toBeVisible()
+  await shot(page, '2-gstin-form-wrong-state.png')
   await form(page).getByLabel('GSTIN').fill('33AAAAA0000A1Z8')
   await form(page).getByRole('button', { name: 'Save and turn tax on' }).click()
   await expect(form(page).getByText(/check the last character/)).toBeVisible()
@@ -72,6 +82,7 @@ test('a studio with no GSTIN: tax starts OFF, and turning it on asks for the GST
   await expect(form(page)).toHaveCount(0)
   await expect(tax(page)).toBeChecked()
   await expect(page.getByTestId('tax-gstin-on-file')).toHaveText(TN)
+  await shot(page, '3-tax-on.png')
   await page.reload()
   await expect(tax(page)).toBeChecked()
 })
@@ -86,11 +97,13 @@ test('tax on: a customer in the studio’s state gets CGST + SGST, one in anothe
   expect(same.sheet).toContain(`GSTIN: ${TN}`)
   expect(same.sheet).toContain('₹84,745.76')
   expect(same.sheet).not.toMatch(/IGST \(/)
+  await shot(page.locator('.invoice-sheet'), '4-invoice-same-state.png')
 
   const other = await printed(page, otherState)
   expect(other.rows).toEqual(['Taxable value', 'IGST (18%)', 'Invoice total', 'Amount paid', 'Balance due'])
   expect(other.sheet).toContain('₹15,254.24')
   expect(other.sheet).not.toMatch(/CGST \(|SGST \(/)
+  await shot(page.locator('.invoice-sheet'), '5-invoice-other-state.png')
 })
 
 test('tax off: new invoices show only the total; invoices already made are not changed', async ({ page }) => {
@@ -108,6 +121,7 @@ test('tax off: new invoices show only the total; invoices already made are not c
   expect(made.rows).toEqual(['Invoice total', 'Amount paid', 'Balance due'])
   expect(made.sheet).not.toMatch(/GSTIN|Taxable value|CGST \(|SGST \(|IGST \(/)
   expect(made.sheet).toContain('₹1,00,000')
+  await shot(page.locator('.invoice-sheet'), '6-invoice-tax-off.png')
 
   // The invoices made while it was on still show what they showed.
   expect((await printed(page, samePlace)).rows).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])
