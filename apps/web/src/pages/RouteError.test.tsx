@@ -34,8 +34,15 @@ describe('RouteError', () => {
     const router = createMemoryRouter([{ path: '/', element: <Gone />, errorElement: <RouteError /> }])
     render(<RouterProvider router={router} />)
 
-    expect(await screen.findByText('A new version is available')).toBeInTheDocument()
+    // It reloads at once and, until the new page lands, shows the loading skeleton, not an error.
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(await screen.findByLabelText('Loading')).toBeInTheDocument()
+    expect(screen.queryByText('A new version is available')).toBeNull()
     expect(screen.queryByText('Something went wrong')).toBeNull()
+    // If the reload did not help (a real outage) it says so, with a Reload button, and does not reload again.
+    expect(await screen.findByText('A new version is available', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.queryByText('Something went wrong')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(reload).toHaveBeenCalledTimes(1)
     vi.unstubAllGlobals()
   })

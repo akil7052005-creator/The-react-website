@@ -76,8 +76,15 @@ describe('legal pages', () => {
       expect(r?.destination, p.path).toBe(`/legal/${p.file}.html`)
     }
     expect(rewrites.find((x) => x.source === '/privacy-policy')?.destination).toBe('/legal/privacy.html')
-    const catchAll = rewrites.findIndex((x) => x.source === '/(.*)')
+    // The catch-all hands every other address to the app, except a missing /assets file (a page file an old tab asks for
+    // after a deploy): that stays a plain 404 instead of the home page being served as if it were a script.
+    const catchAll = rewrites.findIndex((x) => x.source === '/((?!assets/).*)')
     expect(catchAll).toBe(rewrites.length - 1)
+    expect(rewrites[catchAll].destination).toBe('/index.html')
+    const pattern = new RegExp(`^${rewrites[catchAll].source}$`)
+    expect(pattern.test('/forgot-password')).toBe(true)
+    expect(pattern.test('/')).toBe(true)
+    expect(pattern.test('/assets/Expenses-abc.js')).toBe(false)
     for (const r of rewrites.filter((x) => x.destination.startsWith('/legal/'))) {
       expect(files[`../../public${r.destination}`], r.destination).toBeTruthy()
     }

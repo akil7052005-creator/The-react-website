@@ -1,21 +1,27 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { isRouteErrorResponse, useRouteError } from 'react-router-dom'
-import { EmptyState } from '../components/ui'
+import { EmptyState, PageSkeleton } from '../components/ui'
 import { isStaleVersionError, reloadForNewVersion } from '../lib/staleVersion'
 
 /**
  * Shown when a page crashes. Replaces React Router's default error screen, which prints the
  * error's stack trace to the user even in production builds. Details go to the console only.
- * A page whose code can't be loaded because a new version was deployed reloads itself once to get it.
+ * A page whose code can't be loaded because a new version was deployed reloads itself once to get it; until that
+ * lands (a moment) it shows the loading skeleton, not an error. Only if the reload didn't help does it say so.
  */
 function RouteError() {
   const error = useRouteError()
   const stale = isStaleVersionError(error)
+  const [reloadDidNotHelp, setReloadDidNotHelp] = useState(false)
   useEffect(() => {
     console.error(error)
-    if (stale) reloadForNewVersion()
+    if (!stale) return
+    reloadForNewVersion()
+    const wait = window.setTimeout(() => setReloadDidNotHelp(true), 3000)
+    return () => window.clearTimeout(wait)
   }, [error, stale])
 
+  if (stale && !reloadDidNotHelp) return <PageSkeleton />
   if (stale) {
     return (
       <div className="center-page">
