@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useMe } from '../auth/AuthProvider'
 import { CategoryRow, useCreateCategory } from '../components/expenses/CategoryModal'
 import { useExpenseCategories } from '../components/expenses/expensesApi'
+import { TaxSettingsCard } from '../components/billing/TaxSettings'
 import { useConfirm } from '../components/Modal'
 import { useRefreshReminders, useRemindersStatus } from '../components/reminders/remindersApi'
 import { SelectionAutoReminderCard } from '../components/reminders/SelectionReminder'
@@ -28,6 +29,7 @@ import { CqBrandingCard } from '../components/customerQuotations/CqBrandingCard'
  */
 const SECTIONS = [
   { key: 'studio', label: 'Studio details', icon: 'shop' },
+  { key: 'billing', label: 'Billing & tax', icon: 'receipt' },
   { key: 'photo-selection', label: 'Photo Selection', icon: 'images' },
   { key: 'reminders', label: 'Reminders & WhatsApp', icon: 'bell' },
   { key: 'expenses', label: 'Expenses', icon: 'wallet2' },
@@ -70,6 +72,14 @@ function StudioSection() {
           <CqBrandingCard />
         </>
       )}
+    </Section>
+  )
+}
+
+function BillingSection() {
+  return (
+    <Section title="Billing & tax" subtitle="How your invoices show tax. Invoices you have already made are not changed.">
+      <TaxSettingsCard />
     </Section>
   )
 }
@@ -318,6 +328,7 @@ function SecuritySection() {
 
 const RENDER: Record<SectionKey, () => ReactNode> = {
   studio: () => <StudioSection />,
+  billing: () => <BillingSection />,
   'photo-selection': () => <PhotoSelectionSection />,
   reminders: () => <RemindersSection />,
   expenses: () => <ExpensesSection />,

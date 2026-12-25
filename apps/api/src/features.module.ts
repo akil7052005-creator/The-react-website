@@ -5,6 +5,7 @@ import { CreditsController, InvoicesController, PlansController } from './billin
 import { BookingInvoicesController } from './billing/booking-invoices.controller'
 import { BookingInvoicesService } from './billing/booking-invoices.service'
 import { InvoicesService } from './billing/invoices.service'
+import { TaxSettingsService } from './billing/tax-settings.service'
 import { SubscriptionsService } from './billing/subscriptions.service'
 import { BannersController, HelpController } from './business/banners-help.controller'
 import { PublicSitesController, ReferralsController, WebsiteController } from './business/referrals-website.controller'
@@ -141,6 +142,7 @@ import { WebhooksController } from './subscriptions/webhooks.controller'
     SubscriptionsService,
     InvoicesService,
     BookingInvoicesService,
+    TaxSettingsService,
     ExpensesService,
     ReportsService,
     ReminderContextService,

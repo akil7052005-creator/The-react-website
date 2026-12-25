@@ -231,6 +231,8 @@ model Studio {
   notificationPrefs Json? @map("notification_prefs")
   // Reviews: the studio's Google review link, offered to customers after a 4–5 star review (null = none).
   googleReviewUrl String? @map("google_review_url")
+  // Settings → Billing & tax → "Enable tax on invoices": null = the studio never chose, so it follows the GSTIN (on when one is saved); true/false = its own choice.
+  taxEnabled Boolean? @map("tax_enabled")
   // Removed by a platform admin: closed at once, restorable for 30 days, then purged (row kept for tax records).
   removedAt         DateTime? @map("removed_at")
   removedById       String?   @map("removed_by_id") @db.Uuid
