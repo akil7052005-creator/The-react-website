@@ -33,6 +33,7 @@ export class ReferralsController {
 
   @Get()
   async overview(@StudioId() studioId: string): Promise<ReferralOverviewDto> {
+    if (!config().REFERRALS_ENABLED) throw notFound('Page')
     const [studio, referrals, txns, earned, template] = await Promise.all([
       this.prisma.studio.findUniqueOrThrow({ where: { id: studioId } }),
       this.prisma.referral.findMany({

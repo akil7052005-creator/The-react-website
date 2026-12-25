@@ -83,6 +83,9 @@ const schema = z.object({
   QUOTATIONS_ENABLED: bool,
   // Customer quotations: a quotation for one customer, sent as a branded image (drawn in the browser). Off unless "true".
   CUSTOMER_QUOTATIONS_ENABLED: bool,
+  // Refer & Earn: the page, referral codes applied at signup and the ₹1,500 wallet reward. Off unless "true"
+  // (switched off for everyone on 25 Dec 2026; set REFERRALS_ENABLED=true to bring it back).
+  REFERRALS_ENABLED: bool,
   // With customer quotations on, the Quotations page hides "My quotations" (enquiry forms: their data and
   // links keep working). On unless "false".
   ENQUIRY_FORMS_UI_HIDDEN: z

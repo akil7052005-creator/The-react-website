@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs'
 import request from 'supertest'
 import { createTestApp, expectError, isoDaysFromToday, pngBuffer, resetDb, signup, type SignedUp } from './helpers'
 
-describe('Phase 4 — referrals, website, banners, help, support, admin', () => {
+describe('Phase 4 — website, banners, help, support, admin', () => {
   let app: INestApplication
   let prisma: PrismaClient
   let A: SignedUp
@@ -23,17 +23,6 @@ describe('Phase 4 — referrals, website, banners, help, support, admin', () => 
     slugA = (await prisma.studio.findUniqueOrThrow({ where: { id: A.studioId } })).slug
   })
   afterAll(() => app.close())
-
-  it('shows the referral code, link, share text and referred studios', async () => {
-    const code = (await prisma.studio.findUniqueOrThrow({ where: { id: A.studioId } })).referralCode
-    await signup(app, { referralCode: code })
-    const res = await A.agent.get('/api/v1/referrals').expect(200)
-    expect(res.body).toMatchObject({ code, walletBalancePaise: 0, totalEarnedPaise: 0 })
-    expect(res.body.link).toMatch(new RegExp(`/signup\\?ref=${code}$`))
-    expect(res.body.shareText).toContain(code)
-    expect(res.body.referrals).toHaveLength(1)
-    expect(res.body.referrals[0].status).toBe('PENDING')
-  })
 
   describe('website & leads', () => {
     it('saves settings with validation', async () => {

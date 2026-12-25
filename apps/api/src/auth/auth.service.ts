@@ -95,6 +95,7 @@ export class AuthService {
         ...(config().SHARED_CATEGORIES_ENABLED ? { sharedCategories: true } : {}),
         ...(config().QUOTATIONS_ENABLED ? { quotations: true } : {}),
         ...(config().CUSTOMER_QUOTATIONS_ENABLED ? { customerQuotations: true } : {}),
+        ...(config().REFERRALS_ENABLED ? { referrals: true } : {}),
         ...(config().QUOTATIONS_ENABLED && config().CUSTOMER_QUOTATIONS_ENABLED && config().ENQUIRY_FORMS_UI_HIDDEN ? { enquiryFormsUiHidden: true } : {}),
       },
     }
@@ -105,7 +106,8 @@ export class AuthService {
     if (existing) throw conflict('An account with this email already exists', { email: 'This email is already registered — try logging in' })
 
     let referrerId: string | null = null
-    if (input.referralCode) {
+    // With Refer & Earn off a code (from an old shared link) is ignored: no check, no referral, no reward.
+    if (input.referralCode && config().REFERRALS_ENABLED) {
       const referrer = await this.prisma.studio.findUnique({ where: { referralCode: input.referralCode } })
       if (!referrer) throw badRequest('Referral code not found', { referralCode: 'This referral code does not exist' })
       referrerId = referrer.id

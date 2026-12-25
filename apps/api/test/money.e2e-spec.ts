@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { splitInclusiveGstPaise } from '@weddyzone/shared'
-import { SubscriptionsService } from '../src/billing/subscriptions.service'
 import { createTestApp, resetDb, setStudioState, signup, type SignedUp } from './helpers'
 
 describe('Phase 3 — plans, credits, invoices', () => {
@@ -269,36 +268,6 @@ describe('Phase 3 — plans, credits, invoices', () => {
       expect(keys).toEqual(['events', 'storage', 'albums', 'credits'])
       expect(res.body.usage[0]).toMatchObject({ used: 0, limit: 5 })
       expect(res.body.usage[1]).toMatchObject({ used: 0, limit: 500, unit: 'GB' })
-    })
-  })
-
-  describe('referral reward', () => {
-    it('pays ₹1,500 to both studios on the first upgrade, exactly once', async () => {
-      const referrer = await signup(app, { plan: 'trial' })
-      const code = (await prisma.studio.findUniqueOrThrow({ where: { id: referrer.studioId } })).referralCode
-      const friend = await signup(app, { referralCode: code, plan: 'trial' })
-
-      await friend.agent.post('/api/v1/subscription/change').send({ planCode: 'PRO', cycle: 'MONTHLY' }).expect(200)
-      await friend.agent.post('/api/v1/subscription/change').send({ planCode: 'ALL_ACCESS', cycle: 'MONTHLY' }).expect(200)
-      // Calling the reward again directly is a no-op too.
-      const subs = app.get(SubscriptionsService)
-      await prisma.$transaction((tx) => subs.rewardReferral(tx, friend.studioId))
-
-      const [r, f] = await Promise.all([
-        prisma.studio.findUniqueOrThrow({ where: { id: referrer.studioId } }),
-        prisma.studio.findUniqueOrThrow({ where: { id: friend.studioId } }),
-      ])
-      expect(r.walletBalance).toBe(150_000)
-      expect(f.walletBalance).toBe(150_000)
-      expect(await prisma.walletTxn.count({ where: { studioId: referrer.studioId } })).toBe(1)
-      const referral = await prisma.referral.findUniqueOrThrow({ where: { referredStudioId: friend.studioId } })
-      expect(referral.status).toBe('REWARDED')
-    })
-
-    it('does not reward studios that were not referred', async () => {
-      const C = await signup(app, { plan: 'trial' })
-      await C.agent.post('/api/v1/subscription/change').send({ planCode: 'PRO', cycle: 'MONTHLY' }).expect(200)
-      expect((await prisma.studio.findUniqueOrThrow({ where: { id: C.studioId } })).walletBalance).toBe(0)
     })
   })
 })

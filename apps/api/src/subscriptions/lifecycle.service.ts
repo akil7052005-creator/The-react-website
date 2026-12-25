@@ -647,6 +647,8 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
    * transaction keys make this safe to call any number of times.
    */
   async rewardReferral(tx: Tx, studioId: string, queued: QueuedAlert[] = []) {
+    // Refer & Earn off: nothing is paid. A referral already recorded stays pending, and is paid on a later payment if it is switched back on.
+    if (!config().REFERRALS_ENABLED) return false
     const referral = await tx.referral.findUnique({ where: { referredStudioId: studioId } })
     if (!referral || referral.status !== 'PENDING') return false
     const claimed = await tx.referral.updateMany({

@@ -53,20 +53,6 @@ describe('Auth & profile', () => {
         .expect(409)
       expect(res.body.error.fields.email).toMatch(/already registered/)
     })
-
-    it('rejects an unknown referral code and records a known one', async () => {
-      const bad = await request(app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .send({ studioName: 'Ref Studio', ownerName: 'Ref Owner', email: 'ref1@example.com', phone: '9876543210', password: 'Secret123', referralCode: 'NOPE1234' })
-        .expect(400)
-      expect(bad.body.error.fields.referralCode).toBeDefined()
-
-      const referrer = await signup(app)
-      const code = (await prisma.studio.findUniqueOrThrow({ where: { id: referrer.studioId } })).referralCode
-      const referred = await signup(app, { referralCode: code.toLowerCase() })
-      const referral = await prisma.referral.findUniqueOrThrow({ where: { referredStudioId: referred.studioId } })
-      expect(referral).toMatchObject({ referrerStudioId: referrer.studioId, status: 'PENDING', rewardAmount: 150000 })
-    })
   })
 
   describe('login, session and logout', () => {

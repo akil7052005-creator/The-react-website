@@ -45,6 +45,8 @@ export default defineConfig({
         RATE_LIMIT_PUBLIC_PER_MIN: '5000',
         RATE_LIMIT_CODE_PER_MIN: '1000',
         NODE_ENV: 'development',
+        // Refer & Earn is off for everyone in production; the browser tests cover the feature, so it is on here.
+        REFERRALS_ENABLED: 'true',
         // No hourly job during the run: its emails would land in the outbox the tests read.
         JOBS_ENABLED: 'false',
         // Never reach a real outside service, whatever apps/api/.env holds on this computer (the server reads it): payments

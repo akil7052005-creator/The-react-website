@@ -14,6 +14,7 @@ import './styles/reminders.css'
 import './styles/settings.css'
 import './styles/face.css'
 import { FaceRoute } from './pages/face/FaceRoute'
+import { ReferralsRoute } from './pages/ReferralsRoute'
 import './styles/reviews.css'
 import './styles/quotations.css'
 import './styles/customerQuotations.css'
@@ -158,7 +159,7 @@ const studioRoutes: RouteObject[] = [
   { path: 'subscriptions', element: <AllSubscription /> },
   { path: 'my-subscription', element: <MySubscription /> },
   { path: 'all-access', element: <AllAccess /> },
-  { path: 'refer-and-earn', element: <ReferAndEarn /> },
+  { path: 'refer-and-earn', element: <ReferralsRoute><ReferAndEarn /></ReferralsRoute> },
   { path: 'whatsapp-credit', element: <WhatsAppCredit /> },
   { path: 'billing', element: <Billing /> },
   { path: 'expenses', element: <Expenses /> },

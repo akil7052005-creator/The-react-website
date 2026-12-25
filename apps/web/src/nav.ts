@@ -18,7 +18,7 @@ export interface NavItem {
   /** Only shown when this feature flag is on. */
   flag?: keyof typeof features
   /** Only shown when the server turns this feature on (/auth/me → features). */
-  serverFlag?: 'faceRecognitionLive' | 'reviews' | 'quotations'
+  serverFlag?: 'faceRecognitionLive' | 'reviews' | 'quotations' | 'referrals'
   /** Hidden when the server turns this feature on (the item it replaces). */
   hiddenByServerFlag?: 'faceRecognitionLive'
   /** Shows a "VIP" badge to studios not on VIP. */
@@ -60,7 +60,7 @@ const allSections: { label: string; items: NavItem[] }[] = [
       { to: '/subscriptions', label: 'All Subscriptions', icon: 'box-seam', featureKey: 'subscriptions' },
       { to: '/my-subscription', label: 'My Subscription', icon: 'patch-check', featureKey: 'mySubscription' },
       { to: '/all-access', label: 'VIP', icon: 'stars', badge: 'New', featureKey: 'allAccess' },
-      { to: '/refer-and-earn', label: 'Refer & Earn', icon: 'wallet2', featureKey: 'referAndEarn' },
+      { to: '/refer-and-earn', label: 'Refer & Earn', icon: 'wallet2', featureKey: 'referAndEarn', serverFlag: 'referrals' },
       { to: '/whatsapp-credit', label: 'WhatsApp Credit', icon: 'whatsapp', featureKey: 'whatsappCredit' },
     ],
   },
