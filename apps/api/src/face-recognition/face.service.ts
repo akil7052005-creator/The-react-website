@@ -172,6 +172,9 @@ export class FaceService {
         threshold: FACE_DEFAULT_THRESHOLD,
         retentionDays: FACE_DEFAULT_RETENTION,
         scanFolderIds: folders.map((f) => f.id),
+        // On for a new event: a guest's photos appear on their own link as they are found, during or after the event, without
+        // the studio sending anything. The switch on the Live tab turns it off for the event.
+        liveGallery: true,
       },
     })
     this.log.log(`enabled for project ${s.id}`)

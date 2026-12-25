@@ -279,7 +279,7 @@ export interface FacePageDto {
   consentText: string
   /** People page: check the photo on the phone before sending it. */
   photoCheck?: boolean
-  /** The live gallery is on: the guest gets a private page right after registering. */
+  /** The event's live gallery is on: photos that clearly show the guest appear on their private page before the studio has reviewed them. */
   live?: boolean
 }
 
@@ -287,7 +287,7 @@ export interface FaceRegisterResultDto {
   /** Lets this phone delete its data later ("Delete my data"). */
   deleteToken: string
   updated: boolean
-  /** The guest's private page (/p/<token>), only when the event's live gallery is on. */
+  /** The guest's private page (/p/<token>): every guest gets it when they register, whatever the event's live gallery setting. */
   galleryUrl?: string
 }
 
@@ -313,6 +313,8 @@ export interface FaceGalleryDto {
   zipUrl: string | null
   /** The studio has not reviewed this guest yet: only the surest photos are shown, and more can arrive. */
   live?: boolean
+  /** The studio has not shared this guest's photos yet and the event's live gallery is off: nothing to show yet, the link keeps working and the photos appear once the studio shares them. */
+  waiting?: boolean
 }
 
 export interface FaceAdminRowDto {

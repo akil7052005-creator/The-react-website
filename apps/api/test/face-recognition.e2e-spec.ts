@@ -199,9 +199,12 @@ describe('Face Recognition', () => {
     // The People page finds Arun in the blue photo.
     await prisma.faceMatch.create({ data: { faceGuestId: arun.id, photoId: photos.blue, similarity: 96, source: 'ai' } })
     await prisma.faceGuest.update({ where: { id: arun.id }, data: { status: 'MATCHED' } })
-    // An unreviewed guest has no gallery.
+    // An unreviewed guest still has their link (the event's live gallery is on by default): a "live" page, not the finished gallery.
+    // What it shows before a review is covered in face-live.e2e-spec.ts.
     const g = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Arun' } })
-    await pub().get(`/api/v1/public/face-gallery/${g.galleryToken}`).expect(404)
+    const page = (await pub().get(`/api/v1/public/face-gallery/${g.galleryToken}`).expect(200)).body
+    expect(page).toMatchObject({ guestName: 'Arun', live: true })
+    expect(page.waiting).toBeUndefined()
   })
 
   it('a photo deleted from Upload & Download loses its faces and matches', async () => {

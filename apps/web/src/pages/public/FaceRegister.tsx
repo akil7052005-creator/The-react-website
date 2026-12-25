@@ -578,7 +578,7 @@ export default function FaceRegister() {
               <p>
                 Your selfie is used only to find you in this event’s photos, and your number only to send them to you. Nothing is shared with anyone else or used for any other event. Your selfie, phone number and face data are{' '}
                 {faceRetentionIsNever(page.retentionDays) ? 'kept until the studio deletes them' : `deleted ${page.retentionDays} days after your photos are sent to you`}, or at once if you tap “Delete my data”.
-                {page.live ? ' During the event, photos that clearly show you can appear on your own private page, which only you can open.' : ''}
+                {page.live ? ' Photos that clearly show you can appear on your own private page as soon as they are found, which only you can open.' : ' Your photos appear on your own private page once the studio has shared them, which only you can open.'}
               </p>
             </details>
             {submitError && (
@@ -607,7 +607,7 @@ export default function FaceRegister() {
               <>
                 <i className="bi bi-check-circle-fill" aria-hidden="true" />
                 <h2>You’re registered!</h2>
-                <p>{page.live ? 'Your photos will appear on your private page during the event. Send the link to your WhatsApp so you can open it any time.' : 'We’ll send your photos on WhatsApp once they’re ready.'}</p>
+                <p>{page.live ? 'Your photos will appear on your private page as soon as they are found. Send the link to your WhatsApp so you can open it any time.' : 'Your photos will appear on your private page once the photographer has shared them. Send the link to your WhatsApp so you can open it any time.'}</p>
                 {mine.map((m) => {
                   if (!m.gallery) return null
                   const who = mine.length > 1 ? `${m.name || 'the earlier person'}’s` : 'my'

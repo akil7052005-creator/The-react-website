@@ -167,8 +167,9 @@ export class FacePublicService {
       ).id
     }
     this.log.log(`guest ${guestId} ${existing ? 're-registered' : 'registered'} for event ${e.id}`)
-    // With the live gallery on, the guest gets their private page at once (what it shows is decided by galleryPhotos).
-    return { deleteToken, updated: Boolean(existing), ...(e.liveGallery ? { galleryUrl: `${config().APP_URL}/p/${galleryToken}` } : {}) }
+    // Every guest gets their private page at once, live gallery or not (what it shows is decided by galleryPhotos): they keep
+    // the link in their own WhatsApp and the photos appear on it, without the studio having to send anything.
+    return { deleteToken, updated: Boolean(existing), galleryUrl: `${config().APP_URL}/p/${galleryToken}` }
   }
 
   /** "Delete my data" from the done page (the phone's delete token). */
@@ -196,18 +197,17 @@ export class FacePublicService {
     if (!g || g.event.purgedAt || g.event.studio.removedAt || g.event.project.deletedAt) throw gone()
     const end = faceGuestDeleteOn(g.sentAt, g.event.project.event.date, g.event.retentionDays)
     if (end && end <= new Date()) throw gone()
-    // Before the studio has reviewed a guest there is a gallery only when the event's live gallery is on.
-    if (!reviewed(g.status) && !g.event.liveGallery) throw gone()
     return g
   }
 
   /**
    * The guest's photos (not removed, still in the project): once the studio has reviewed them, every sure one; before
-   * that (the live gallery) only the ones that pass the stricter limit in faceLiveShows, nobody having looked at them.
+   * that, with the live gallery on, only the ones that pass the stricter limit in faceLiveShows, nobody having looked at
+   * them; with it off, none (the page says the photos are not ready yet).
    */
   private async galleryPhotos(g: Awaited<ReturnType<FacePublicService['galleryGuest']>>) {
     const found = await this.prisma.faceMatch.findMany({ where: { faceGuestId: g.id, removed: false, doubtful: false }, orderBy: [{ similarity: 'desc' }, { createdAt: 'asc' }], omit: { descriptor: true } })
-    const matches = reviewed(g.status) ? found : found.filter(faceLiveShows)
+    const matches = reviewed(g.status) ? found : g.event.liveGallery ? found.filter(faceLiveShows) : []
     const photos = await this.prisma.photo.findMany({ where: { id: { in: matches.map((m) => m.photoId) }, selectionId: g.event.projectId, deletedAt: null, file: { mimeType: { startsWith: 'image/' } } }, include: { file: true, thumb: true, originalFile: true } })
     const byId = new Map(photos.map((p) => [p.id, p]))
     return matches.filter((m) => byId.has(m.photoId)).map((m) => ({ matchId: m.id, photo: byId.get(m.photoId)! }))
@@ -230,7 +230,7 @@ export class FacePublicService {
         downloadUrl: signedPath(`${base}/photos/${matchId}/download`),
       })),
       zipUrl: list.length ? signedPath(`${base}/zip`) : null,
-      ...(reviewed(g.status) ? {} : { live: true }),
+      ...(reviewed(g.status) ? {} : g.event.liveGallery ? { live: true } : { waiting: true }),
     }
   }
 

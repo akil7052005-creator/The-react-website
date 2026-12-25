@@ -83,3 +83,51 @@ test('guest: the done screen offers the photos link in their own WhatsApp', asyn
   expect(errors).toEqual([])
   await context.close()
 })
+
+// The same link for an event whose live gallery is switched OFF: the guest still gets it, and its page says the photos are
+// not ready until the studio shares them.
+test('guest: an event with the live gallery off still gives the link, and the page says the photos are not ready yet', async ({ page, browser }) => {
+  await login(page)
+  const me = await (await page.request.get('/api/v1/auth/me')).json()
+  test.skip(!(me.features?.facePeople === true && me.studio?.plan?.code === 'ALL_ACCESS'), 'Needs FACE_RECOGNITION_ENABLED and the demo studio on VIP')
+
+  const project = await (await page.request.post('/api/v1/selections/details', { data: { customerName: `Off ${tag}`, customerPhone: '98450 22335', eventName: `Off ${tag} Wedding` } })).json()
+  const event = await (await page.request.post(`${fr}/events`, { data: { projectId: project.id } })).json()
+  expect(event.setup.liveGallery).toBe(true) // the default for a new event
+  expect((await page.request.put(`${fr}/${project.id}`, { data: { ...event.setup, enabled: true, liveGallery: false } })).ok()).toBe(true)
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const guest = await context.newPage()
+  await guest.route(/\/api\/v1\/public\/face\/[^/]+$/, async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), photoCheck: false } })
+  })
+  await guest.goto(new URL(`/f/${event.code}`, page.url()).href)
+  const picture = Buffer.from(
+    await guest.evaluate(() => {
+      const c = Object.assign(document.createElement('canvas'), { width: 480, height: 480 })
+      const ctx = c.getContext('2d')!
+      for (let y = 0; y < 480; y += 24) for (let x = 0; x < 480; x += 24) (ctx.fillStyle = (x + y) % 48 ? '#d8d8d8' : '#606060'), ctx.fillRect(x, y, 24, 24)
+      return c.toDataURL('image/jpeg').split(',')[1]
+    }),
+    'base64',
+  )
+  await guest.getByRole('button', { name: 'Get started' }).click()
+  await guest.getByLabel('Your name').fill('Meera')
+  await guest.getByLabel('WhatsApp number').fill('98400 44444')
+  await guest.getByRole('button', { name: 'Next' }).click()
+  await guest.locator('input[type=file]:not([capture])').setInputFiles({ name: 'me.jpg', mimeType: 'image/jpeg', buffer: picture })
+  await guest.getByRole('button', { name: 'Use this selfie' }).click()
+  await guest.getByRole('button', { name: 'Register' }).click()
+  await expect(guest.getByRole('heading', { name: 'You’re registered!' })).toBeVisible()
+
+  // The old "we'll send them on WhatsApp" is gone: the link is here, and says when the photos appear.
+  await expect(guest.getByText(/once the photographer has shared them/)).toBeVisible()
+  await expect(guest.getByRole('link', { name: 'Send my photos link to WhatsApp' })).toBeVisible()
+  await shot(guest, 'guest-link-live-off')
+  await guest.getByRole('link', { name: 'Open my photos' }).click()
+  await expect(guest.getByText(/Hi Meera, your photos are not ready yet/)).toBeVisible()
+  await expect(guest.locator('.fg-gallery img')).toHaveCount(0)
+  await shot(guest, 'guest-page-not-ready')
+  await context.close()
+})

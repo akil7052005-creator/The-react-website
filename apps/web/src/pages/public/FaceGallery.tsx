@@ -10,7 +10,11 @@ import NotFound from '../NotFound'
 /** How often a live page asks for new photos (ms). */
 const LIVE_REFRESH_MS = 45_000
 
-/** A guest's private gallery (/p/<token>): their reviewed photos, or (during the event, when the studio turned it on) the ones that clearly show them so far; view, download one, download all. */
+/**
+ * A guest's private gallery (/p/<token>), the link every guest gets when they register: their reviewed photos, or, until the
+ * studio has reviewed them, the ones that clearly show them so far (live gallery on, the default) or a "not ready yet" note
+ * (live gallery off). It keeps asking for new photos by itself until the studio has shared them. View, download one, download all.
+ */
 export default function FaceGallery() {
   const { token = '' } = useParams()
   const q = useQuery({
@@ -18,8 +22,8 @@ export default function FaceGallery() {
     queryFn: () => api.get<FaceGalleryDto>(`/public/face-gallery/${encodeURIComponent(token)}`),
     retry: false,
     staleTime: 30 * 60_000,
-    // A live page (during the event) looks for new photos by itself; a finished one stays as it is.
-    refetchInterval: (query) => (query.state.data?.live ? LIVE_REFRESH_MS : false),
+    // A page the studio has not finished with (live, or waiting to be shared) looks for new photos by itself; a finished one stays as it is.
+    refetchInterval: (query) => (query.state.data?.live || query.state.data?.waiting ? LIVE_REFRESH_MS : false),
   })
   const [open, setOpen] = useState<number | null>(null)
   const [deleted, setDeleted] = useState(false)
@@ -83,7 +87,9 @@ export default function FaceGallery() {
       <header className="fg-gallery-head">
         <p>{g.studioName}</p>
         <h1>{g.eventName}</h1>
-        {g.live && photos.length === 0 ? (
+        {g.waiting ? (
+          <p>Hi {g.guestName}, your photos are not ready yet. The photographer will share them here, so keep this link: this page updates by itself.</p>
+        ) : g.live && photos.length === 0 ? (
           <p>Hi {g.guestName}, your photos will appear here as soon as the photographer adds them.</p>
         ) : (
           <p>
@@ -93,7 +99,7 @@ export default function FaceGallery() {
         )}
         {g.live && (
           <p className="fg-live-note" role="status">
-            <i className="bi bi-broadcast" aria-hidden="true" /> Live: more photos appear here during the event. This page updates by itself.
+            <i className="bi bi-broadcast" aria-hidden="true" /> Live: more photos appear here as they are found. This page updates by itself.
           </p>
         )}
         {g.zipUrl && (

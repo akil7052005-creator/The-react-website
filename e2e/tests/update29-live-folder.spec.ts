@@ -38,7 +38,7 @@ async function selfie(page: Page) {
   return Buffer.from(b64, 'base64')
 }
 
-test('studio: the Live tab, and turning the live gallery on', async ({ page }) => {
+test('studio: the Live tab, the live gallery is on for a new event and can be turned off and on', async ({ page }) => {
   await login(page)
   test.skip(!(await liveAndVip(page)), 'Needs FACE_RECOGNITION_ENABLED=true and the demo studio on VIP')
   project = await (await page.request.post('/api/v1/selections/details', { data: { customerName: customer, customerPhone: '98450 33445', eventName: `${customer} Wedding`, quota: 5 } })).json()
@@ -52,8 +52,13 @@ test('studio: the Live tab, and turning the live gallery on', async ({ page }) =
   await page.getByRole('tab', { name: 'Live' }).click()
   await expect(page.getByRole('heading', { name: 'Live gallery for guests' })).toBeVisible()
   const toggle = page.getByLabel('Guests see their photos during the event')
-  await expect(toggle).not.toBeChecked()
+  // A new event starts with it ON: every guest's link fills up by itself.
+  await expect(toggle).toBeChecked()
+  expect((await (await page.request.get(`/api/v1/face-recognition/${project.id}`)).json()).setup.liveGallery).toBe(true)
   // The switch changes once the server has saved it, so click its label and wait for that.
+  await page.getByText('Guests see their photos during the event').click()
+  await expect(page.getByText('Live gallery is off')).toBeVisible()
+  await expect(toggle).not.toBeChecked()
   await page.getByText('Guests see their photos during the event').click()
   await expect(page.getByText('Live gallery is on')).toBeVisible()
   await expect(toggle).toBeChecked()
@@ -143,7 +148,7 @@ test('guest: registers and gets a live page that says more photos are coming', a
 
   await phone.goto(new URL(galleryUrl).pathname)
   await expect(phone.getByText(/Hi Kavin, your photos will appear here/)).toBeVisible()
-  await expect(phone.getByText(/Live: more photos appear here during the event/)).toBeVisible()
+  await expect(phone.getByText(/Live: more photos appear here as they are found/)).toBeVisible()
   await expect(phone.locator('.fg-gallery img')).toHaveCount(0)
   await shot(phone, 'live-guest-page')
   await phone.close()

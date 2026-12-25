@@ -7,9 +7,9 @@ import { signedPath } from '../src/face-recognition/face-access'
 import { restoreFaceFlag } from './face-flag'
 import { createTestApp, resetDb, signup, type SignedUp } from './helpers'
 
-// Face Recognition's live gallery: with the event's switch on, a guest gets their private page when they register, and
-// it shows only the surest photos until the studio has reviewed them. Matches are seeded directly (the matching itself
-// is in face-people*.e2e-spec.ts).
+// Face Recognition's guest link: every guest gets their private page when they register. With the event's live gallery
+// switch on (the default for a new event) it shows only the surest photos until the studio has reviewed them; with it
+// off it says the photos are not ready yet. Matches are seeded directly (the matching itself is in face-people*.e2e-spec.ts).
 
 const DEVICE = 'device-aaaaaaaaaaaaaaaa'
 const solid = (r: number, g: number, b: number) => sharp({ create: { width: 320, height: 240, channels: 3, background: { r, g, b } } }).png().toBuffer()
@@ -62,20 +62,27 @@ describe('Face Recognition: live gallery', () => {
     await app?.close()
   })
 
-  it('is off for a new event: no private page at registration, and nothing to open before the studio reviews', async () => {
-    expect((await setup()).liveGallery).toBe(false)
-    expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.live).toBeUndefined()
+  it('is on for a new event: the registration page says so, and the guest gets their private link at once', async () => {
+    expect((await setup()).liveGallery).toBe(true)
+    expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.live).toBe(true)
     const first = (await register({ name: 'Priya', phone: '98400 11111' }).expect(201)).body
-    expect(first.galleryUrl).toBeUndefined()
     const g = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Priya' } })
+    expect(first.galleryUrl).toMatch(/\/p\/[A-Za-z0-9_-]{22,}$/)
+    expect(first.galleryUrl.endsWith(`/p/${g.galleryToken}`)).toBe(true)
+    // The link works before any photo is found, and shows a photo as soon as one clearly shows the guest: no review needed.
+    expect((await pub().get(gallery(g.galleryToken)).expect(200)).body).toMatchObject({ live: true, photos: [] })
     await prisma.faceMatch.create({ data: { faceGuestId: g.id, photoId: photo.strong, basis: 'aura', similarity: 0.9, source: 'ai' } })
     await prisma.faceGuest.update({ where: { id: g.id }, data: { status: 'MATCHED' } })
-    await pub().get(gallery(g.galleryToken)).expect(404)
+    const found = (await pub().get(gallery(g.galleryToken)).expect(200)).body
+    expect(found.live).toBe(true)
+    expect(found.photos).toHaveLength(1)
   })
 
-  it('only the studio of the event can turn it on, and a save from a page that does not know it leaves it as it is', async () => {
+  it('only the studio of the event can turn it off, and a save from a page that does not know it leaves it as it is', async () => {
     const before = await setup()
-    await B.agent.put(fr()).send({ ...before, liveGallery: true }).expect(404)
+    await B.agent.put(fr()).send({ ...before, liveGallery: false }).expect(404)
+    expect((await setup()).liveGallery).toBe(true)
+    await save({ liveGallery: false })
     expect((await setup()).liveGallery).toBe(false)
     await save({ liveGallery: true })
     expect((await setup()).liveGallery).toBe(true)
@@ -84,8 +91,7 @@ describe('Face Recognition: live gallery', () => {
     expect((await setup()).liveGallery).toBe(true)
   })
 
-  it('on: the registration page says so, and the guest gets their private link at once (the same one again on a second registration)', async () => {
-    expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.live).toBe(true)
+  it('a guest registering again gets the same link', async () => {
     const made = (await register({ name: 'Arun', phone: '98400 22222' }).expect(201)).body
     const g = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Arun' } })
     expect(made.galleryUrl).toMatch(/\/p\/[A-Za-z0-9_-]{22,}$/)
@@ -152,23 +158,40 @@ describe('Face Recognition: live gallery', () => {
     expect(done.photos).toHaveLength(5)
   })
 
-  it('switched off again: an unreviewed guest has no page, a reviewed one keeps theirs', async () => {
+  it('switched off: every guest still has their link, an unreviewed one says the photos are not ready yet, a reviewed one keeps theirs', async () => {
     const reviewed = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Arun' } })
     const waiting = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Priya' } })
-    expect((await register({ name: 'Ravi', phone: '98400 33333' }).expect(201)).body.galleryUrl).toBeDefined()
-    const ravi = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Ravi' } })
-    await prisma.faceGuest.update({ where: { id: ravi.id }, data: { status: 'MATCHED' } })
     await save({ liveGallery: false })
     expect((await pub().get(`/api/v1/public/face/${code}`).expect(200)).body.live).toBeUndefined()
-    await pub().get(gallery(ravi.galleryToken)).expect(404)
-    await pub().get(gallery(waiting.galleryToken)).expect(404)
-    expect((await pub().get(gallery(reviewed.galleryToken)).expect(200)).body.photos).toHaveLength(5)
+    // A guest registering now still gets their link.
+    expect((await register({ name: 'Ravi', phone: '98400 33333' }).expect(201)).body.galleryUrl).toMatch(/\/p\/[A-Za-z0-9_-]{22,}$/)
+    const ravi = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Ravi' } })
+    await prisma.faceMatch.create({ data: { faceGuestId: ravi.id, photoId: photo.strong, basis: 'aura', similarity: 0.9, source: 'ai' } })
+    await prisma.faceGuest.update({ where: { id: ravi.id }, data: { status: 'MATCHED' } })
+    // Priya has a sure photo too, but nobody has reviewed it: the page opens and shows none of it.
+    for (const g of [ravi, waiting]) {
+      const page = (await pub().get(gallery(g.galleryToken)).expect(200)).body
+      expect(page).toMatchObject({ waiting: true, photos: [], zipUrl: null })
+      expect(page.live).toBeUndefined()
+    }
+    // Nor can its pictures be fetched with a link signed for the match.
+    const hidden = await prisma.faceMatch.findFirstOrThrow({ where: { faceGuestId: ravi.id } })
+    await pub().get(signedPath(`${gallery(ravi.galleryToken)}/photos/${hidden.id}/view`)).expect(404)
+    // The reviewed guest keeps everything, with neither flag.
+    const kept = (await pub().get(gallery(reviewed.galleryToken)).expect(200)).body
+    expect(kept.photos).toHaveLength(5)
+    expect(kept.waiting).toBeUndefined()
+    // Once the studio reviews Ravi, the same link shows his photo (and the page stops saying "not ready").
+    await A.agent.post(fr(`/guests/${ravi.id}/reviewed`)).expect(200)
+    const now = (await pub().get(gallery(ravi.galleryToken)).expect(200)).body
+    expect(now.photos).toHaveLength(1)
+    expect(now.waiting).toBeUndefined()
   })
 
-  it('a guest can delete their data from the live page', async () => {
+  it('a guest can delete their data from their page', async () => {
     await save({ liveGallery: true })
     const ravi = await prisma.faceGuest.findFirstOrThrow({ where: { name: 'Ravi' } })
-    expect((await pub().get(gallery(ravi.galleryToken)).expect(200)).body.live).toBe(true)
+    expect((await pub().get(gallery(ravi.galleryToken)).expect(200)).body.guestName).toBe('Ravi')
     await pub().post(`${gallery(ravi.galleryToken)}/delete`).expect(204)
     expect(await prisma.faceGuest.findUnique({ where: { id: ravi.id } })).toBeNull()
     await pub().get(gallery(ravi.galleryToken)).expect(404)

@@ -50,10 +50,10 @@ export function LiveTab({ event }: { event: FaceEventDto }) {
         <div className="stack-sm">
           <Toggle checked={on} onChange={() => void toggle()} disabled={save.isPending} label="Guests see their photos during the event" />
           <p className="muted fr-note">
-            When this is on, a guest gets a private photo page the moment they register. Photos that clearly show them appear there as soon as you add the photos, and more appear as the event goes on. They stay private to that guest.
+            Every guest gets a private photo page (their own link) the moment they register. When this is on, which it is for every new event, photos that clearly show them appear there as soon as you add the photos, during the event or after it, and more appear as you add more. They stay private to that guest.
           </p>
           <p className="muted fr-note">
-            Only very sure matches show up by themselves. Photos that are close but not certain stay in “please check” until you look at them. You still review each guest and send the photos as before.
+            Only very sure matches show up by themselves. Photos that are close but not certain stay in “please check” until you look at them. You still review each guest and send the photos as before. When this is off, the page opens but says the photos are not ready yet, and shows them only after you have reviewed the guest.
           </p>
           {on && event.windowState !== 'open' && <p className="fr-live-warn">Guests can only register while the QR is open. Check “QR &amp; Setup”.</p>}
         </div>
