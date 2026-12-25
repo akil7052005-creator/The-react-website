@@ -3,7 +3,7 @@
 // order as pages/InvoicePrint.tsx) on A4 pages and wraps them in a PDF. No libraries. When InvoicePrint
 // changes what it shows, change invoiceSheet() too.
 
-import { amountInWords, INVOICE_STATUS_LABELS, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
+import { amountInWords, INVOICE_STATUS_LABELS, invoiceTaxRows, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
 import { fileUrl } from '../../lib/env'
 import { formatDate, formatMoney } from '../../utils/format'
 import { QUOTE_FACES } from '../customerQuotations/quoteFonts'
@@ -26,7 +26,8 @@ export function invoiceSheet(inv: InvoiceDetailDto) {
   return {
     watermark: inv.status === 'CANCELLED' ? 'CANCELLED' : inv.status === 'PAID' ? 'PAID' : null,
     studioName: s.name,
-    studioLines: [text([s.addressLine1, s.addressLine2]), text([s.city, stateName(s.stateCode), s.pincode]), `${s.phone ?? ''}${s.email ? ` · ${s.email}` : ''}`].filter(Boolean),
+    // The GSTIN, only on an invoice that was made with tax on (the one saved on the invoice, not the studio's current one).
+    studioLines: [text([s.addressLine1, s.addressLine2]), text([s.city, stateName(s.stateCode), s.pincode]), `${s.phone ?? ''}${s.email ? ` · ${s.email}` : ''}`, inv.supplierGstin ? `GSTIN: ${inv.supplierGstin}` : ''].filter(Boolean),
     meta: [
       ['Invoice no.', inv.number],
       ['Invoice date', formatDate(inv.issueDate)],
@@ -43,8 +44,9 @@ export function invoiceSheet(inv: InvoiceDetailDto) {
     schedule: inv.milestones.map((m) => `${m.label} — ${formatMoney(m.amountPaise)} by ${formatDate(m.dueDate)}${m.paidAt ? ' (paid)' : ''}`),
     payments: inv.payments.map((p) => `${formatDate(p.paidOn)} · ${PAYMENT_METHOD_LABELS[p.method]}${p.reference ? ` (${p.reference})` : ''} — ${formatMoney(p.amountPaise)}`),
     notes: inv.notes ?? '',
-    // Balance due only while something is still owed.
+    // Tax lines only on an invoice made with tax on: Taxable value, then CGST + SGST or IGST. Balance due only while something is still owed.
     totals: [
+      ...invoiceTaxRows(inv).map((r) => [r.label, formatMoney(r.amountPaise)]),
       ['Invoice total', formatMoney(inv.totalPaise), 'grand'],
       ['Amount paid', formatMoney(inv.amountPaidPaise)],
       ...(inv.balancePaise > 0 ? [['Balance due', formatMoney(inv.balancePaise), 'grand']] : []),

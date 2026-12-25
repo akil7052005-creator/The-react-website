@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { amountInWords, INVOICE_STATUS_LABELS, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
-import { useEffect } from 'react'
+import { amountInWords, INVOICE_STATUS_LABELS, invoiceTaxRows, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
+import { Fragment, useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { eventDetails } from '../components/billing/invoicePdf'
 import { CardSkeleton, EmptyState, ErrorState } from '../components/ui'
@@ -71,6 +71,7 @@ export default function InvoicePrint() {
                 {s.phone}
                 {s.email ? ` · ${s.email}` : ''}
               </p>
+              {inv.supplierGstin && <p>GSTIN: {inv.supplierGstin}</p>}
             </div>
           </div>
           <div className="inv-title">
@@ -150,6 +151,12 @@ export default function InvoicePrint() {
             )}
           </div>
           <dl className="inv-totals">
+            {invoiceTaxRows(inv).map((r) => (
+              <Fragment key={r.label}>
+                <dt>{r.label}</dt>
+                <dd>{formatMoney(r.amountPaise)}</dd>
+              </Fragment>
+            ))}
             <dt className="grand">Invoice total</dt>
             <dd className="grand">{formatMoney(inv.totalPaise)}</dd>
             <dt>Amount paid</dt>

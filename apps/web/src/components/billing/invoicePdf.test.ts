@@ -87,6 +87,43 @@ describe('the invoice PDF says what the printed invoice says', () => {
     expect(invoiceImageName(inv.number)).toBe('INV-26-27-0001.png')
   })
 
+  describe('tax on the invoice (Settings → Billing & tax)', () => {
+    const on = { ...inv, supplierGstin: '33AAAAA0000A1Z9' } as InvoiceDetailDto
+    const other = { ...on, supplyType: 'INTER', cgstPaise: 0, sgstPaise: 0, igstPaise: 1525424 } as InvoiceDetailDto
+
+    it('tax off (no GSTIN on the invoice): the PDF and the image show no tax lines and no GSTIN, as before', () => {
+      const d = invoiceSheet({ ...inv, supplierGstin: null })
+      expect(d.totals.map((t) => t[0])).toEqual(['Invoice total', 'Amount paid', 'Balance due'])
+      expect(d.studioLines).toEqual(['1 Main Road', 'Chennai, Tamil Nadu, 600001', '+919840099999 · hi@moon.test'])
+      const html = invoiceImageHtml(d, '', null)
+      // No tax lines or GSTIN. (The 'Tax type' line under Supply details is as it always was.)
+      expect(html).not.toMatch(/Taxable value|GSTIN|(CGST|SGST|IGST) \(/)
+      expect(d.supply).toContain('Tax type: Intra-state (CGST + SGST)')
+    })
+
+    it('same state: Taxable value, CGST and SGST above the total, and the studio GSTIN under its address; no IGST', () => {
+      const d = invoiceSheet(on)
+      expect(d.totals.map((t) => t[0])).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])
+      expect(d.totals[0][1]).toContain('84,745.76')
+      expect(d.totals[1][1]).toContain('7,627.12')
+      expect(d.totals[2][1]).toContain('7,627.12')
+      expect(d.totals[3]).toEqual(['Invoice total', expect.stringContaining('1,00,000'), 'grand'])
+      expect(d.studioLines.at(-1)).toBe('GSTIN: 33AAAAA0000A1Z9')
+      const html = invoiceImageHtml(d, '', null)
+      for (const part of ['Taxable value', 'CGST (9%)', 'SGST (9%)', 'GSTIN: 33AAAAA0000A1Z9']) expect(html).toContain(part)
+      expect(html).not.toContain('IGST')
+    })
+
+    it('another state: Taxable value and one IGST line; no CGST or SGST', () => {
+      const d = invoiceSheet(other)
+      expect(d.totals.map((t) => t[0])).toEqual(['Taxable value', 'IGST (18%)', 'Invoice total', 'Amount paid', 'Balance due'])
+      expect(d.totals[1][1]).toContain('15,254.24')
+      const html = invoiceImageHtml(d, '', null)
+      expect(html).toContain('IGST (18%)')
+      expect(html).not.toMatch(/CGST|SGST/)
+    })
+  })
+
   it('tells a phone or tablet from a computer', () => {
     expect(isPhoneOrTablet('Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari', 5)).toBe(true)
     expect(isPhoneOrTablet('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5)).toBe(true)
