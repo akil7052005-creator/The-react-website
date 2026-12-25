@@ -3,6 +3,7 @@
 // today's invoice (no tax lines).
 
 import { z } from 'zod'
+import { gstinSchema } from './gstin'
 
 /**
  * Whether the toggle shows ON. `taxEnabled` is null until the studio chooses: then it follows the GSTIN (a studio
@@ -19,8 +20,15 @@ export interface TaxSettingsDto {
   gstin: string | null
 }
 
-export const taxSettingsSchema = z.object({
-  enabled: z.boolean({ error: 'Choose on or off' }),
-})
+/**
+ * What the page sends. `enabled`: the toggle. `gstin`: a GSTIN to save (the inline form that opens when a studio with
+ * none turns tax on sends both, so the GSTIN is saved and the toggle turns on in one step).
+ */
+export const taxSettingsSchema = z
+  .object({
+    enabled: z.boolean({ error: 'Choose on or off' }).optional(),
+    gstin: gstinSchema.optional(),
+  })
+  .refine((v) => v.enabled !== undefined || v.gstin !== undefined, { message: 'Nothing to save' })
 export type TaxSettingsInput = z.input<typeof taxSettingsSchema>
 export type TaxSettingsOutput = z.output<typeof taxSettingsSchema>

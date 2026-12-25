@@ -121,6 +121,10 @@
   margin: 0;
   font-size: 12.5px;
 }
+.st-toggle .st-gstin,
+.st-toggle .st-note {
+  margin-top: 6px;
+}
 .st-toggles .st-actions {
   padding-top: 8px;
 }

@@ -1,15 +1,20 @@
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { createTestApp, resetDb, signup, type SignedUp } from './helpers'
+import request from 'supertest'
+import { createTestApp, resetDb, setStudioState, signup, type SignedUp } from './helpers'
 
-// Settings → Billing & tax → "Enable tax on invoices".
+// Settings → Billing & tax → "Enable tax on invoices", its GSTIN, and what it does to new invoices.
+
+const TN_GSTIN = '33AAAAA0000A1Z9' // Tamil Nadu
+const KA_GSTIN = '29AAAAA0000A1ZY' // Karnataka
 
 describe('Billing & tax settings', () => {
   let app: INestApplication
   let prisma: PrismaClient
-  let A: SignedUp // no GSTIN saved
-  let B: SignedUp // GSTIN already saved
-  let C: SignedUp // no GSTIN; used to check other studios are not touched
+  let A: SignedUp // Tamil Nadu, no GSTIN saved
+  let B: SignedUp // Tamil Nadu, GSTIN already saved
+  let C: SignedUp // Tamil Nadu, no GSTIN; used to check other studios are not touched
+  let D: SignedUp // Tamil Nadu, no GSTIN; the inline GSTIN form
 
   beforeAll(async () => {
     ;({ app, prisma } = await createTestApp())
@@ -17,40 +22,92 @@ describe('Billing & tax settings', () => {
     A = await signup(app)
     B = await signup(app)
     C = await signup(app)
-    await prisma.studio.update({ where: { id: B.studioId }, data: { gstin: '33AAACP0165G1ZT' } })
+    D = await signup(app)
+    for (const s of [A, B, C, D]) await setStudioState(prisma, s.studioId, '33')
+    await prisma.studio.update({ where: { id: B.studioId }, data: { gstin: TN_GSTIN } })
   })
   afterAll(() => app.close())
 
   const tax = async (who: SignedUp) => (await who.agent.get('/api/v1/settings/tax').expect(200)).body
+  const put = (who: SignedUp, body: unknown) => who.agent.put('/api/v1/settings/tax').send(body as object)
+  const saved = (who: SignedUp) => prisma.studio.findUniqueOrThrow({ where: { id: who.studioId }, select: { gstin: true, taxEnabled: true } })
+
+  // ---------------------------------------------------------------- step 1: the toggle and its default
 
   it('step 1: a studio with no GSTIN starts OFF; one with a GSTIN on file starts ON', async () => {
     expect(await tax(A)).toEqual({ enabled: false, gstin: null })
-    expect(await tax(B)).toEqual({ enabled: true, gstin: '33AAACP0165G1ZT' })
+    expect(await tax(B)).toEqual({ enabled: true, gstin: TN_GSTIN })
   })
 
   it('step 1: a studio with a GSTIN can switch it off and on again, freely', async () => {
-    expect((await B.agent.put('/api/v1/settings/tax').send({ enabled: false }).expect(200)).body).toEqual({ enabled: false, gstin: '33AAACP0165G1ZT' })
-    expect(await tax(B)).toEqual({ enabled: false, gstin: '33AAACP0165G1ZT' })
-    expect((await B.agent.put('/api/v1/settings/tax').send({ enabled: true }).expect(200)).body.enabled).toBe(true)
+    expect((await put(B, { enabled: false }).expect(200)).body).toEqual({ enabled: false, gstin: TN_GSTIN })
+    expect(await tax(B)).toEqual({ enabled: false, gstin: TN_GSTIN })
+    expect((await put(B, { enabled: true }).expect(200)).body.enabled).toBe(true)
     expect(await tax(B)).toMatchObject({ enabled: true })
   })
 
   it('step 1: it cannot be turned on without a GSTIN, and nothing changes', async () => {
-    const res = await A.agent.put('/api/v1/settings/tax').send({ enabled: true }).expect(400)
+    const res = await put(A, { enabled: true }).expect(400)
     expect(res.body.error.fields.gstin).toMatch(/GSTIN/)
     expect(await tax(A)).toEqual({ enabled: false, gstin: null })
-    expect((await prisma.studio.findUniqueOrThrow({ where: { id: A.studioId } })).taxEnabled).toBeNull()
+    expect(await saved(A)).toEqual({ gstin: null, taxEnabled: null })
   })
 
   it('step 1: turning it off is allowed without a GSTIN, and a bad body is refused', async () => {
-    await A.agent.put('/api/v1/settings/tax').send({ enabled: false }).expect(200)
-    await A.agent.put('/api/v1/settings/tax').send({ enabled: 'yes' }).expect(400)
-    await A.agent.put('/api/v1/settings/tax').send({}).expect(400)
+    await put(A, { enabled: false }).expect(200)
+    await put(A, { enabled: 'yes' }).expect(400)
+    await put(A, {}).expect(400)
   })
 
   it("step 1: one studio's choice never reaches another, and the page needs a login", async () => {
     expect(await tax(C)).toEqual({ enabled: false, gstin: null })
     expect(await tax(B)).toMatchObject({ enabled: true })
-    await (await import('supertest')).default(app.getHttpServer()).get('/api/v1/settings/tax').expect(401)
+    await request(app.getHttpServer()).get('/api/v1/settings/tax').expect(401)
+    await request(app.getHttpServer()).put('/api/v1/settings/tax').send({ enabled: false }).expect(401)
+  })
+
+  // ---------------------------------------------------------------- step 2: the GSTIN entered right at the toggle
+
+  it('step 2: a studio with no GSTIN enters it at the toggle: saved and turned ON in one step', async () => {
+    const res = await put(D, { enabled: true, gstin: TN_GSTIN }).expect(200)
+    expect(res.body).toEqual({ enabled: true, gstin: TN_GSTIN })
+    expect(await saved(D)).toEqual({ gstin: TN_GSTIN, taxEnabled: true })
+    expect(await tax(D)).toEqual({ enabled: true, gstin: TN_GSTIN })
+  })
+
+  it('step 2: the GSTIN is tidied (capitals, no spaces) and checked; a wrong one saves nothing and leaves tax OFF', async () => {
+    expect((await put(C, { enabled: true, gstin: '33 aaaaa 0000 a1z9' }).expect(200)).body.gstin).toBe(TN_GSTIN)
+    await prisma.studio.update({ where: { id: C.studioId }, data: { gstin: null, taxEnabled: null } })
+
+    for (const bad of ['', 'ABC', '33AAAAA0000A1Z8', '00AAAAA0000A1Z9', 123]) {
+      const res = await put(C, { enabled: true, gstin: bad }).expect(400)
+      expect(res.body.error.fields.gstin).toBeTruthy()
+    }
+    expect(await saved(C)).toEqual({ gstin: null, taxEnabled: null })
+    expect(await tax(C)).toEqual({ enabled: false, gstin: null })
+  })
+
+  it("step 2: a GSTIN from another state than the studio's is refused, with the reason, and saves nothing", async () => {
+    const before = await saved(A)
+    const res = await put(A, { enabled: true, gstin: KA_GSTIN }).expect(400)
+    expect(res.body.error.fields.gstin).toBe(
+      "This GSTIN is registered in Karnataka, but your studio's state is Tamil Nadu. Change your state in Studio details first, or check the GSTIN.",
+    )
+    expect(await saved(A)).toEqual(before)
+    // Once the studio's state is Karnataka, the same GSTIN is accepted.
+    await setStudioState(prisma, A.studioId, '29')
+    await put(A, { enabled: true, gstin: KA_GSTIN }).expect(200)
+    expect(await saved(A)).toEqual({ gstin: KA_GSTIN, taxEnabled: true })
+    await setStudioState(prisma, A.studioId, '33')
+    await prisma.studio.update({ where: { id: A.studioId }, data: { gstin: null, taxEnabled: null } })
+  })
+
+  it('step 2: a studio that already has a GSTIN never sees the form again; Change only changes the GSTIN, not the toggle', async () => {
+    expect((await put(B, { enabled: false }).expect(200)).body.enabled).toBe(false)
+    const changed = await put(B, { gstin: '33ABCDE1234F1Z7' }).expect(200)
+    expect(changed.body).toEqual({ enabled: false, gstin: '33ABCDE1234F1Z7' }) // still OFF
+    await put(B, { enabled: true }).expect(200)
+    expect(await tax(B)).toEqual({ enabled: true, gstin: '33ABCDE1234F1Z7' })
+    await put(B, { gstin: TN_GSTIN }).expect(200)
   })
 })

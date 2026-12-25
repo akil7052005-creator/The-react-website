@@ -3,13 +3,13 @@ import { taxIsOn, taxSettingsSchema } from './taxSettings'
 
 describe('Enable tax on invoices: the default follows the GSTIN, the studio can change it', () => {
   it('a studio that never chose: ON with a GSTIN, OFF without one', () => {
-    expect(taxIsOn({ gstin: '33AAACP0165G1ZT', taxEnabled: null })).toBe(true)
+    expect(taxIsOn({ gstin: '33AAAAA0000A1Z9', taxEnabled: null })).toBe(true)
     expect(taxIsOn({ gstin: null, taxEnabled: null })).toBe(false)
   })
 
   it('a studio that chose: its choice wins when it has a GSTIN', () => {
-    expect(taxIsOn({ gstin: '33AAACP0165G1ZT', taxEnabled: false })).toBe(false)
-    expect(taxIsOn({ gstin: '33AAACP0165G1ZT', taxEnabled: true })).toBe(true)
+    expect(taxIsOn({ gstin: '33AAAAA0000A1Z9', taxEnabled: false })).toBe(false)
+    expect(taxIsOn({ gstin: '33AAAAA0000A1Z9', taxEnabled: true })).toBe(true)
   })
 
   it('without a GSTIN it is never ON, whatever was chosen before', () => {
