@@ -26,6 +26,7 @@ import { formatMoney } from '../../utils/format'
 import { applyApiErrors, SelectField, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
 import { refreshInvoices } from './InvoiceDialogs'
+import { useShowTaxLines } from './useTaxLines'
 
 const stateOptions = INDIAN_STATES.map((s) => ({ value: s.code, label: s.name, sub: `GST code ${s.code}` }))
 const gstOptions = GST_RATES.map((r) => ({ value: r, label: r === 0 ? 'No GST' : `${r}%` }))
@@ -44,6 +45,8 @@ function addDays(iso: string, n: number) {
 export function BookingInvoiceModal({ booking, onClose, onCreated }: { booking: BookingDto; onClose: () => void; onCreated: (invoiceId: string) => void }) {
   const { studio } = useMe()
   const qc = useQueryClient()
+  // Settings → Billing & tax. Tax off: the form shows only the total, like the invoice the customer gets.
+  const showTax = useShowTaxLines()
   const today = todayIST()
   const received = booking.paidPaise > 0
   const form = useZodForm(bookingInvoiceSchema, {
@@ -139,29 +142,33 @@ export function BookingInvoiceModal({ booking, onClose, onCreated }: { booking: 
         </div>
 
         <dl className="invoice-totals" aria-live="polite" data-testid="booking-invoice-totals">
-          <div>
-            <dt>Taxable value</dt>
-            <dd>{formatMoney(line.taxablePaise)}</dd>
-          </div>
-          {supply === 'INTRA' ? (
+          {showTax && (
             <>
               <div>
-                <dt>CGST</dt>
-                <dd>{formatMoney(line.cgstPaise)}</dd>
+                <dt>Taxable value</dt>
+                <dd>{formatMoney(line.taxablePaise)}</dd>
               </div>
-              <div>
-                <dt>SGST</dt>
-                <dd>{formatMoney(line.sgstPaise)}</dd>
-              </div>
+              {supply === 'INTRA' ? (
+                <>
+                  <div>
+                    <dt>CGST</dt>
+                    <dd>{formatMoney(line.cgstPaise)}</dd>
+                  </div>
+                  <div>
+                    <dt>SGST</dt>
+                    <dd>{formatMoney(line.sgstPaise)}</dd>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <dt>IGST{pos ? ` (${stateName(String(pos))})` : ''}</dt>
+                  <dd>{formatMoney(line.igstPaise)}</dd>
+                </div>
+              )}
             </>
-          ) : (
-            <div>
-              <dt>IGST{pos ? ` (${stateName(String(pos))})` : ''}</dt>
-              <dd>{formatMoney(line.igstPaise)}</dd>
-            </div>
           )}
           <div className="grand">
-            <dt>Total (incl. GST)</dt>
+            <dt>{showTax ? 'Total (incl. GST)' : 'Total'}</dt>
             <dd data-testid="booking-invoice-total">{formatMoney(line.totalPaise)}</dd>
           </div>
           {gotPaise > 0 && (

@@ -99,6 +99,11 @@
   color: var(--wine-700);
   font-weight: 700;
 }
+/* Tax off: the total is the only row, so no divider above it. */
+.invoice-totals .grand:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
 .invoice-foot-total {
   margin-right: auto;
   font-size: 14px;

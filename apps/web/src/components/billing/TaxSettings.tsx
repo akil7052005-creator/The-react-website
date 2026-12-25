@@ -10,8 +10,9 @@ import { toastError } from '../../lib/query'
 import { applyApiErrors, SubmitButton, TextField, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
 import { Card, CardSkeleton, ErrorState, Toggle } from '../ui'
+import { TAX_SETTINGS_KEY } from './useTaxLines'
 
-const KEY = ['settings', 'tax'] as const
+const KEY = TAX_SETTINGS_KEY
 
 /**
  * The small form that opens when a studio with no GSTIN tries to turn tax on (or taps Change on the one it has):

@@ -42,6 +42,17 @@ async function printed(page: Page, id: string) {
   return { rows: await page.locator('.inv-totals dt').allInnerTexts(), sheet: await page.locator('.invoice-sheet').innerText() }
 }
 
+/** Opens the Create invoice form (Billing → Create Invoice) once it has heard the tax setting, with a ₹1,00,000 line filled in. */
+async function createForm(page: Page) {
+  const settled = page.waitForResponse((r) => r.url().includes('/api/v1/settings/tax'))
+  await page.goto('/billing?create=1')
+  await settled
+  const dialog = page.getByRole('dialog', { name: 'Create GST Invoice' })
+  await dialog.getByLabel(/^Rate/).fill('100000')
+  await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,18,000') // the amount is the same with tax on or off
+  return dialog
+}
+
 let samePlace: string
 let otherState: string
 
@@ -104,6 +115,14 @@ test('tax on: a customer in the studio’s state gets CGST + SGST, one in anothe
   expect(other.sheet).toContain('₹15,254.24')
   expect(other.sheet).not.toMatch(/CGST \(|SGST \(/)
   await shot(page.locator('.invoice-sheet'), '5-invoice-other-state.png')
+
+  // The Create invoice form shows the same tax box (same state here: CGST + SGST, no IGST).
+  const dialog = await createForm(page)
+  await expect(dialog.getByText('Taxable value')).toBeVisible()
+  await expect(dialog.getByTestId('cgst')).toHaveText('₹9,000')
+  await expect(dialog.getByTestId('sgst')).toHaveText('₹9,000')
+  await expect(dialog.getByTestId('igst')).toHaveCount(0)
+  await shot(dialog, '7-create-form-tax-on.png')
 })
 
 test('tax off: new invoices show only the total; invoices already made are not changed', async ({ page }) => {
@@ -123,6 +142,13 @@ test('tax off: new invoices show only the total; invoices already made are not c
   expect(made.sheet).toContain('₹1,00,000')
   await shot(page.locator('.invoice-sheet'), '6-invoice-tax-off.png')
 
+  // The Create invoice form follows the toggle: only the total, no Taxable value / CGST / SGST / IGST.
+  const dialog = await createForm(page)
+  await expect(dialog.getByText('Taxable value')).toHaveCount(0)
+  for (const id of ['cgst', 'sgst', 'igst']) await expect(dialog.getByTestId(id)).toHaveCount(0)
+  await expect(dialog.getByText('Where the service is provided')).toBeVisible()
+  await shot(dialog, '8-create-form-tax-off.png')
+
   // The invoices made while it was on still show what they showed.
   expect((await printed(page, samePlace)).rows).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])
   expect((await printed(page, otherState)).rows).toEqual(['Taxable value', 'IGST (18%)', 'Invoice total', 'Amount paid', 'Balance due'])
@@ -133,6 +159,7 @@ test('tax off: new invoices show only the total; invoices already made are not c
   await expect(tax(page)).toBeChecked()
   const back = await invoiceFor(page, `Tax Back ${tag}`, '98400 44444', '33')
   expect((await printed(page, back)).rows).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])
+  await expect((await createForm(page)).getByTestId('cgst')).toHaveText('₹9,000')
 })
 
 test('a studio that already has a GSTIN on file starts with tax ON', async ({ page }) => {

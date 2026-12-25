@@ -23,7 +23,8 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   await dialog.getByLabel(/^Rate/).fill('100000')
   // Karnataka client, Tamil Nadu studio → IGST.
   await pickOption(page, 'f-placeOfSupply', 'Karnataka', 'Karnataka')
-  await expect(dialog.getByTestId('igst')).toHaveText('₹18,000')
+  // This studio has no GSTIN, so "Enable tax on invoices" is off: the form shows only the total (update36 covers tax on).
+  await expect(dialog.getByTestId('igst')).toHaveCount(0)
   await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,18,000')
   await dialog.getByRole('button', { name: 'Split 30/30/40' }).click()
   await dialog.getByRole('button', { name: 'Create invoice' }).click()

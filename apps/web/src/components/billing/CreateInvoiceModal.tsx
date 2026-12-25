@@ -22,6 +22,7 @@ import { ClientSelectField } from '../ClientSelect'
 import { EventSelectField } from '../EventSelect'
 import { applyApiErrors, SelectField, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
+import { useShowTaxLines } from './useTaxLines'
 
 const stateOptions = INDIAN_STATES.map((s) => ({ value: s.code, label: s.name, sub: `GST code ${s.code}` }))
 const gstOptions = GST_RATES.map((r) => ({ value: r, label: `${r}%` }))
@@ -37,6 +38,8 @@ const emptyItem = { description: '', sac: DEFAULT_SAC, qty: 1, rate: '' as unkno
 export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { studio } = useMe()
   const qc = useQueryClient()
+  // Settings → Billing & tax. Tax off: the form shows only the total, like the invoice the customer gets.
+  const showTax = useShowTaxLines(open)
   const schema = useMemo(() => makeInvoiceSchema(studio.stateCode), [studio.stateCode])
   const today = todayIST()
   const form = useZodForm(schema, {
@@ -150,7 +153,7 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
             required
             options={stateOptions}
             hint={
-              pos
+              pos && showTax
                 ? totals.supplyType === 'INTRA'
                   ? 'Same state as your studio → CGST + SGST'
                   : 'Different state from your studio → IGST'
@@ -235,29 +238,33 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
           </div>
 
           <dl className="invoice-totals" aria-live="polite">
-            <div>
-              <dt>Taxable value</dt>
-              <dd>{formatMoney(totals.subtotalPaise)}</dd>
-            </div>
-            {totals.supplyType === 'INTRA' ? (
+            {showTax && (
               <>
                 <div>
-                  <dt>CGST</dt>
-                  <dd data-testid="cgst">{formatMoney(totals.cgstPaise)}</dd>
+                  <dt>Taxable value</dt>
+                  <dd>{formatMoney(totals.subtotalPaise)}</dd>
                 </div>
-                <div>
-                  <dt>SGST</dt>
-                  <dd data-testid="sgst">{formatMoney(totals.sgstPaise)}</dd>
-                </div>
+                {totals.supplyType === 'INTRA' ? (
+                  <>
+                    <div>
+                      <dt>CGST</dt>
+                      <dd data-testid="cgst">{formatMoney(totals.cgstPaise)}</dd>
+                    </div>
+                    <div>
+                      <dt>SGST</dt>
+                      <dd data-testid="sgst">{formatMoney(totals.sgstPaise)}</dd>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <dt>IGST</dt>
+                    <dd data-testid="igst">{formatMoney(totals.igstPaise)}</dd>
+                  </div>
+                )}
               </>
-            ) : (
-              <div>
-                <dt>IGST</dt>
-                <dd data-testid="igst">{formatMoney(totals.igstPaise)}</dd>
-              </div>
             )}
             <div className="grand">
-              <dt>Total (incl. GST)</dt>
+              <dt>{showTax ? 'Total (incl. GST)' : 'Total'}</dt>
               <dd data-testid="grand-total">{formatMoney(totals.totalPaise)}</dd>
             </div>
           </dl>
