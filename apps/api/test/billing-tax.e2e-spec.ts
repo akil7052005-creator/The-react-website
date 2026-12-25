@@ -42,7 +42,7 @@ describe('Billing & tax settings', () => {
         .send({ bookingId: booking.id, description: 'Wedding photography', issueDate: isoDaysFromToday(0), dueDate: isoDaysFromToday(15), amount: 100000, gstRate: 18, priceIncludesGst: true, placeOfSupply: place })
         .expect(201)
     ).body
-    return (await who.agent.get(`/api/v1/invoices/${made.id}`).expect(200)).body
+    return { ...(await who.agent.get(`/api/v1/invoices/${made.id}`).expect(200)).body, bookingId: booking.id as string }
   }
 
   // ---------------------------------------------------------------- step 1: the toggle and its default
@@ -175,6 +175,88 @@ describe('Billing & tax settings', () => {
         expect(inv.totalPaise).toBe(10_000_000)
         expect(inv.supplyType).toBe(place === '33' ? 'INTRA' : 'INTER') // computed as always, just not shown
       }
+    })
+  })
+
+  // ---------------------------------------------------------------- step 5: invoices already made stay as they were
+
+  describe('step 5: invoices already made are never recalculated or changed', () => {
+    let G: SignedUp // Tamil Nadu, GSTIN saved
+    const detail = async (id: string) => (await G.agent.get(`/api/v1/invoices/${id}`).expect(200)).body
+    const row = (id: string) => prisma.invoice.findUniqueOrThrow({ where: { id }, include: { items: true, milestones: true, payments: true } })
+    const OTHER_TN_GSTIN = '33ABCDE1234F1Z7'
+
+    beforeAll(async () => {
+      G = await signup(app)
+      await setStudioState(prisma, G.studioId, '33')
+      await prisma.studio.update({ where: { id: G.studioId }, data: { gstin: TN_GSTIN } })
+    })
+
+    it('an invoice made with tax OFF stays without tax lines when tax is turned ON later; the next one has them', async () => {
+      await put(G, { enabled: false }).expect(200)
+      const x = await invoiceFor(G, '33', 'Old customer')
+      expect(x.supplierGstin).toBeNull()
+      const before = { body: await detail(x.id), row: await row(x.id) }
+
+      await put(G, { enabled: true }).expect(200)
+      const y = await invoiceFor(G, '29', 'New customer')
+      expect(y.supplierGstin).toBe(TN_GSTIN)
+      expect(y.supplyType).toBe('INTER')
+
+      expect(await detail(x.id)).toEqual(before.body)
+      expect(await row(x.id)).toEqual(before.row)
+    })
+
+    it('changing the GSTIN, or turning tax OFF, changes none of the invoices already made', async () => {
+      const list = async () => (await G.agent.get('/api/v1/invoices?limit=50').expect(200)).body.data as { id: string }[]
+      const ids = (await list()).map((i) => i.id)
+      expect(ids).toHaveLength(2)
+      const before = await Promise.all(ids.map(async (id) => ({ id, body: await detail(id), row: await row(id) })))
+
+      // A new GSTIN: invoices made from now on carry it; the earlier ones keep the old one.
+      await put(G, { gstin: OTHER_TN_GSTIN }).expect(200)
+      const z = await invoiceFor(G, '33', 'Third customer')
+      expect(z.supplierGstin).toBe(OTHER_TN_GSTIN)
+      expect(z.supplyType).toBe('INTRA')
+
+      // Tax OFF: the next invoice has none; every earlier one still shows what it showed.
+      await put(G, { enabled: false }).expect(200)
+      const w = await invoiceFor(G, '33', 'Fourth customer')
+      expect(w.supplierGstin).toBeNull()
+
+      for (const b of before) {
+        expect(await detail(b.id)).toEqual(b.body)
+        expect(await row(b.id)).toEqual(b.row)
+      }
+      expect((await detail(z.id)).supplierGstin).toBe(OTHER_TN_GSTIN)
+      expect(await detail(z.id)).toMatchObject({ supplyType: 'INTRA', totalPaise: 10_000_000 })
+    })
+
+    it('recording a payment or cancelling does not touch the tax lines of an invoice', async () => {
+      const taxed = (await G.agent.get('/api/v1/invoices?limit=50').expect(200)).body.data.find((i: { supplierGstin: string | null }) => i.supplierGstin === TN_GSTIN) as { id: string }
+      const before = await detail(taxed.id)
+      const paid = (await G.agent.post(`/api/v1/invoices/${taxed.id}/payments`).send({ amount: 1000, method: 'UPI', paidOn: isoDaysFromToday(0) }).expect(201)).body
+      expect(paid).toMatchObject({ supplierGstin: TN_GSTIN, subtotalPaise: before.subtotalPaise, cgstPaise: before.cgstPaise, sgstPaise: before.sgstPaise, igstPaise: before.igstPaise, totalPaise: before.totalPaise })
+      const cancelled = await G.agent.post(`/api/v1/invoices/${taxed.id}/cancel`).expect(409) // it has a payment now
+      expect(cancelled.status).toBe(409)
+      expect(await detail(taxed.id)).toMatchObject({ supplierGstin: TN_GSTIN, igstPaise: before.igstPaise })
+    })
+
+    it("an Update (the booking's next invoice) is a new invoice, so it follows the setting now; the earlier version stays as it was", async () => {
+      await put(G, { enabled: true }).expect(200)
+      const first = await invoiceFor(G, '33', 'Fifth customer')
+      expect(first.supplierGstin).toBe(OTHER_TN_GSTIN)
+      const firstBefore = await detail(first.id)
+
+      await put(G, { enabled: false }).expect(200)
+      const second = (await G.agent.post(`/api/v1/booking-invoices/${first.bookingId}/payments`).send({ amount: 1000, method: 'UPI', paidOn: isoDaysFromToday(0) }).expect(201)).body
+      expect(second.id).not.toBe(first.id)
+      expect(second.supplierGstin).toBeNull()
+      expect(second.totalPaise).toBe(firstBefore.totalPaise)
+      // Its content is untouched; the only difference is that its page now lists the newer version.
+      const content = (d: Record<string, unknown>) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'versions' && k !== 'replacedBy'))
+      expect(content(await detail(first.id))).toEqual(content(firstBefore))
+      expect((await detail(first.id)).replacedBy).toMatchObject({ id: second.id })
     })
   })
 })
