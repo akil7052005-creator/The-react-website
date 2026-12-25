@@ -549,6 +549,8 @@ export interface InvoiceDto {
   dueDate: string
   placeOfSupply: string
   supplyType: SupplyType
+  /** The studio's GSTIN when tax was on as the invoice was made: it then shows the tax lines. Null = no tax lines (never changes). */
+  supplierGstin: string | null
   subtotalPaise: number
   cgstPaise: number
   sgstPaise: number

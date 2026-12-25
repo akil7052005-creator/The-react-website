@@ -936,6 +936,8 @@ model Invoice {
   dueDate       DateTime      @map("due_date") @db.Date
   placeOfSupply String        @map("place_of_supply")
   supplierState String?       @map("supplier_state")
+  // The studio's GSTIN when tax was on as this invoice was made (it then shows Taxable value and CGST + SGST or IGST); null = no tax lines. Never changed afterwards.
+  supplierGstin String?       @map("supplier_gstin")
   subtotal      Int
   cgst          Int
   sgst          Int

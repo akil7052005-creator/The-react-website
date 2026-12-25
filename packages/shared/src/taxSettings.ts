@@ -32,3 +32,40 @@ export const taxSettingsSchema = z
   .refine((v) => v.enabled !== undefined || v.gstin !== undefined, { message: 'Nothing to save' })
 export type TaxSettingsInput = z.input<typeof taxSettingsSchema>
 export type TaxSettingsOutput = z.output<typeof taxSettingsSchema>
+
+/**
+ * The GSTIN to print on an invoice made now, or null when tax is off for the studio: the invoice then shows no
+ * tax lines. It is saved on the invoice, so later changes to the toggle or the GSTIN never alter invoices already made.
+ */
+export function supplierGstinFor(studio: { gstin: string | null; taxEnabled: boolean | null }): string | null {
+  return taxIsOn(studio) ? studio.gstin : null
+}
+
+export interface InvoiceTaxRow {
+  label: string
+  amountPaise: number
+}
+
+/**
+ * The tax lines an invoice shows above its total: Taxable value, then CGST and SGST (the customer is in the studio's
+ * state) or IGST alone (another state), never both. Nothing when tax was off as the invoice was made.
+ */
+export function invoiceTaxRows(inv: {
+  supplierGstin?: string | null
+  supplyType: 'INTRA' | 'INTER'
+  subtotalPaise: number
+  cgstPaise: number
+  sgstPaise: number
+  igstPaise: number
+  items?: { gstRate: number }[]
+}): InvoiceTaxRow[] {
+  if (!inv.supplierGstin) return []
+  // One GST rate on the whole invoice is named on the line ("CGST (9%)"); mixed rates are left out.
+  const rates = [...new Set((inv.items ?? []).map((i) => i.gstRate))]
+  const at = (divisor: number) => (rates.length === 1 ? ` (${rates[0] / divisor}%)` : '')
+  const taxable = { label: 'Taxable value', amountPaise: inv.subtotalPaise }
+  if (inv.supplyType === 'INTRA') {
+    return [taxable, { label: `CGST${at(2)}`, amountPaise: inv.cgstPaise }, { label: `SGST${at(2)}`, amountPaise: inv.sgstPaise }]
+  }
+  return [taxable, { label: `IGST${at(1)}`, amountPaise: inv.igstPaise }]
+}

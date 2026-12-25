@@ -11,6 +11,7 @@ import {
   invoiceIncludedGst,
   type PaymentMethod,
   revisedPaidPaise,
+  supplierGstinFor,
   supplyTypeFor,
   todayIST,
 } from '@weddyzone/shared'
@@ -63,6 +64,8 @@ export async function addPaymentVersion(
   prev: LatestBookingInvoice,
   payment: { amountPaise: number; method: PaymentMethod; paidOn: Date },
 ): Promise<{ id: string; number: string }> {
+  // A new version is a new invoice: whether it shows tax lines follows the studio's setting now, as for any new invoice.
+  const studio = await tx.studio.findUniqueOrThrow({ where: { id: studioId }, select: { gstin: true, taxEnabled: true } })
   const today = todayIST()
   const issueDate = toDate(today)
   const dueDate = toIso(prev.dueDate) >= today ? prev.dueDate : new Date(issueDate.getTime() + days(prev.issueDate, prev.dueDate) * 86_400_000)
@@ -81,6 +84,7 @@ export async function addPaymentVersion(
       dueDate,
       placeOfSupply: prev.placeOfSupply,
       supplierState: prev.supplierState,
+      supplierGstin: supplierGstinFor(studio),
       subtotal: prev.subtotal,
       cgst: prev.cgst,
       sgst: prev.sgst,
@@ -135,7 +139,7 @@ export async function reviseBookingInvoice(
   const item = prev?.items[0]
   if (!prev || !item) return null
 
-  const studio = await tx.studio.findUniqueOrThrow({ where: { id: studioId }, select: { stateCode: true } })
+  const studio = await tx.studio.findUniqueOrThrow({ where: { id: studioId }, select: { stateCode: true, gstin: true, taxEnabled: true } })
   const stateCode = studio.stateCode ?? prev.supplierState
   if (!stateCode) return null
   const supply = supplyTypeFor(stateCode, prev.placeOfSupply)
@@ -168,6 +172,7 @@ export async function reviseBookingInvoice(
       dueDate,
       placeOfSupply: prev.placeOfSupply,
       supplierState: stateCode,
+      supplierGstin: supplierGstinFor(studio),
       subtotal: totals.subtotalPaise,
       cgst: totals.cgstPaise,
       sgst: totals.sgstPaise,

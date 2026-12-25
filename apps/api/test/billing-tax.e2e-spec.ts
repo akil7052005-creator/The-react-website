@@ -1,7 +1,8 @@
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import request from 'supertest'
-import { createTestApp, resetDb, setStudioState, signup, type SignedUp } from './helpers'
+import { invoiceTaxRows } from '@weddyzone/shared'
+import { createTestApp, isoDaysFromToday, resetDb, setStudioState, signup, type SignedUp } from './helpers'
 
 // Settings → Billing & tax → "Enable tax on invoices", its GSTIN, and what it does to new invoices.
 
@@ -31,6 +32,18 @@ describe('Billing & tax settings', () => {
   const tax = async (who: SignedUp) => (await who.agent.get('/api/v1/settings/tax').expect(200)).body
   const put = (who: SignedUp, body: unknown) => who.agent.put('/api/v1/settings/tax').send(body as object)
   const saved = (who: SignedUp) => prisma.studio.findUniqueOrThrow({ where: { id: who.studioId }, select: { gstin: true, taxEnabled: true } })
+
+  /** A booking for ₹1,00,000 (GST included at 18%) and its invoice, with the customer in `place`; returns the invoice as the studio sees it. */
+  const invoiceFor = async (who: SignedUp, place: string, customer = 'Divya') => {
+    const booking = (await who.agent.post('/api/v1/bookings').send({ customerName: customer, phone: '98400 12345', eventName: 'Wedding', eventDate: isoDaysFromToday(30), location: 'Madurai', orderPrice: 100000, advance: 0 }).expect(201)).body
+    const made = (
+      await who.agent
+        .post('/api/v1/booking-invoices')
+        .send({ bookingId: booking.id, description: 'Wedding photography', issueDate: isoDaysFromToday(0), dueDate: isoDaysFromToday(15), amount: 100000, gstRate: 18, priceIncludesGst: true, placeOfSupply: place })
+        .expect(201)
+    ).body
+    return (await who.agent.get(`/api/v1/invoices/${made.id}`).expect(200)).body
+  }
 
   // ---------------------------------------------------------------- step 1: the toggle and its default
 
@@ -109,5 +122,59 @@ describe('Billing & tax settings', () => {
     await put(B, { enabled: true }).expect(200)
     expect(await tax(B)).toEqual({ enabled: true, gstin: '33ABCDE1234F1Z7' })
     await put(B, { gstin: TN_GSTIN }).expect(200)
+  })
+
+  // ---------------------------------------------------------------- step 3: CGST + SGST or IGST, per invoice
+
+  describe("step 3: tax type from the studio's state and the customer's state", () => {
+    let E: SignedUp // Tamil Nadu, GSTIN on file, tax on
+    let F: SignedUp // Tamil Nadu, no GSTIN: tax off, as today
+
+    beforeAll(async () => {
+      E = await signup(app)
+      F = await signup(app)
+      for (const s of [E, F]) await setStudioState(prisma, s.studioId, '33')
+      await prisma.studio.update({ where: { id: E.studioId }, data: { gstin: TN_GSTIN } })
+    })
+
+    it('customer in the same state: Taxable value + CGST + SGST, no IGST', async () => {
+      const inv = await invoiceFor(E, '33')
+      expect(inv.supplierGstin).toBe(TN_GSTIN)
+      expect(inv.supplyType).toBe('INTRA')
+      expect(inv.cgstPaise).toBeGreaterThan(0)
+      expect(inv.sgstPaise).toBe(inv.cgstPaise)
+      expect(inv.igstPaise).toBe(0)
+      expect(invoiceTaxRows(inv).map((r) => r.label)).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)'])
+      expect(inv.subtotalPaise + inv.cgstPaise + inv.sgstPaise).toBe(inv.totalPaise)
+      expect(inv.totalPaise).toBe(10_000_000)
+    })
+
+    it('customer in another state: Taxable value + one IGST line, no CGST or SGST', async () => {
+      const inv = await invoiceFor(E, '29', 'Karan')
+      expect(inv.supplierGstin).toBe(TN_GSTIN)
+      expect(inv.supplyType).toBe('INTER')
+      expect(inv.igstPaise).toBeGreaterThan(0)
+      expect(inv.cgstPaise).toBe(0)
+      expect(inv.sgstPaise).toBe(0)
+      expect(invoiceTaxRows(inv).map((r) => r.label)).toEqual(['Taxable value', 'IGST (18%)'])
+      expect(inv.subtotalPaise + inv.igstPaise).toBe(inv.totalPaise)
+      expect(inv.totalPaise).toBe(10_000_000)
+    })
+
+    it('the invoice list says the same for each invoice', async () => {
+      const list = (await E.agent.get('/api/v1/invoices').expect(200)).body.data as { supplierGstin: string | null; supplyType: string }[]
+      expect(list.map((i) => i.supplyType).sort()).toEqual(['INTER', 'INTRA'])
+      expect(list.every((i) => i.supplierGstin === TN_GSTIN)).toBe(true)
+    })
+
+    it('a studio with no GSTIN, tax off: no GSTIN on the invoice and no tax lines; the amounts are as before', async () => {
+      for (const place of ['33', '29']) {
+        const inv = await invoiceFor(F, place, 'Meena ' + place)
+        expect(inv.supplierGstin).toBeNull()
+        expect(invoiceTaxRows(inv)).toEqual([])
+        expect(inv.totalPaise).toBe(10_000_000)
+        expect(inv.supplyType).toBe(place === '33' ? 'INTRA' : 'INTER') // computed as always, just not shown
+      }
+    })
   })
 })

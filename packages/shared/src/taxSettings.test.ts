@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { taxIsOn, taxSettingsSchema } from './taxSettings'
+import { invoiceTaxRows, supplierGstinFor, taxIsOn, taxSettingsSchema } from './taxSettings'
 
 describe('Enable tax on invoices: the default follows the GSTIN, the studio can change it', () => {
   it('a studio that never chose: ON with a GSTIN, OFF without one', () => {
@@ -21,5 +21,47 @@ describe('Enable tax on invoices: the default follows the GSTIN, the studio can 
     expect(taxSettingsSchema.parse({ enabled: false })).toEqual({ enabled: false })
     expect(taxSettingsSchema.safeParse({ enabled: 'on' }).success).toBe(false)
     expect(taxSettingsSchema.safeParse({}).success).toBe(false)
+  })
+})
+
+const base = { supplierGstin: '33AAAAA0000A1Z9', subtotalPaise: 8474576, cgstPaise: 762712, sgstPaise: 762712, igstPaise: 0, items: [{ gstRate: 18 }] }
+
+describe('the tax lines on an invoice', () => {
+  it('same state: Taxable value, CGST and SGST; never IGST', () => {
+    const rows = invoiceTaxRows({ ...base, supplyType: 'INTRA' })
+    expect(rows).toEqual([
+      { label: 'Taxable value', amountPaise: 8474576 },
+      { label: 'CGST (9%)', amountPaise: 762712 },
+      { label: 'SGST (9%)', amountPaise: 762712 },
+    ])
+    expect(rows.some((r) => r.label.startsWith('IGST'))).toBe(false)
+  })
+
+  it('another state: Taxable value and one IGST line; never CGST or SGST', () => {
+    const rows = invoiceTaxRows({ ...base, supplyType: 'INTER', cgstPaise: 0, sgstPaise: 0, igstPaise: 1525424 })
+    expect(rows).toEqual([
+      { label: 'Taxable value', amountPaise: 8474576 },
+      { label: 'IGST (18%)', amountPaise: 1525424 },
+    ])
+    expect(rows.some((r) => /CGST|SGST/.test(r.label))).toBe(false)
+  })
+
+  it('tax off when the invoice was made (no GSTIN on it): no tax lines at all', () => {
+    expect(invoiceTaxRows({ ...base, supplierGstin: null, supplyType: 'INTRA' })).toEqual([])
+    expect(invoiceTaxRows({ ...base, supplierGstin: undefined, supplyType: 'INTER' })).toEqual([])
+  })
+
+  it('the rate is named only when the whole invoice has one rate', () => {
+    const mixed = invoiceTaxRows({ ...base, supplyType: 'INTRA', items: [{ gstRate: 18 }, { gstRate: 5 }] })
+    expect(mixed.map((r) => r.label)).toEqual(['Taxable value', 'CGST', 'SGST'])
+    expect(invoiceTaxRows({ ...base, supplyType: 'INTRA', items: [{ gstRate: 5 }] }).map((r) => r.label)).toEqual(['Taxable value', 'CGST (2.5%)', 'SGST (2.5%)'])
+    expect(invoiceTaxRows({ ...base, supplyType: 'INTRA', items: undefined }).map((r) => r.label)).toEqual(['Taxable value', 'CGST', 'SGST'])
+  })
+
+  it('an invoice made now carries the GSTIN only while tax is on for the studio', () => {
+    expect(supplierGstinFor({ gstin: '33AAAAA0000A1Z9', taxEnabled: null })).toBe('33AAAAA0000A1Z9')
+    expect(supplierGstinFor({ gstin: '33AAAAA0000A1Z9', taxEnabled: false })).toBeNull()
+    expect(supplierGstinFor({ gstin: null, taxEnabled: null })).toBeNull()
+    expect(supplierGstinFor({ gstin: null, taxEnabled: true })).toBeNull()
   })
 })
