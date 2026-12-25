@@ -171,8 +171,9 @@ describe('Customer quotations', () => {
     expect(pdfBytes.includes('/DCTDecode')).toBe(true)
     expect(pdfBytes.includes('/MediaBox [0 0 595.28 841.89]')).toBe(true)
     expect(pdfBytes.subarray(-6).toString()).toBe('%%EOF\n')
-    // Tampered link: nothing.
-    await pub().get(v.imageUrl.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'))).expect(404)
+    // Tampered link: nothing. A character in the middle of the signature is changed: the very last one of a base64url signature
+    // only partly counts (its last two bits are ignored), so changing that one is sometimes not a change at all.
+    await pub().get(v.imageUrl.replace(/.(.)$/, (m) => (m[0] === 'A' ? 'B' : 'A') + m[1])).expect(404)
     // The snapshot of what was shown is kept.
     const ver = await prisma.customerQuotationVersion.findFirstOrThrow({ where: { quotationId: q.id } })
     expect(ver.dataSnapshot).toMatchObject({ customerName: 'Divya Raman', totalLabel: '₹54,000/-', design: 2, offer: { headline: 'Original amount: ₹60,000', applied: '10% off applied' }, tagline: 'Capturing your special moments…', brandColour: '#7A1F3D', logo: null })
