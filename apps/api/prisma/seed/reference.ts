@@ -2,13 +2,13 @@ import type { PrismaClient } from '@prisma/client'
 
 // Reference data every environment needs. Upserts, so it is safe to re-run in production.
 
-// Free Subscription (the trial) / Pro / VIP. The codes stay STARTER / PRO / ALL_ACCESS in the database; STUDIO is
+// Free Subscription (the trial: a flat 5 days, 1 event, 200 photos) / Pro / VIP. The codes stay STARTER / PRO / ALL_ACCESS in the database; STUDIO is
 // kept hidden for history. Prices are in paise and include 18% GST (what the studio pays).
 export const PLANS = [
   {
     code: 'STARTER' as const,
     name: 'Free Subscription',
-    tagline: 'Free Subscription Up to December 31',
+    tagline: 'Free · 5-day trial',
     monthlyPrice: null,
     yearlyPrice: 0,
     prices: {},
@@ -16,11 +16,11 @@ export const PLANS = [
     sortOrder: 1,
     limits: {
       eventsPerMonth: null,
-      eventsTotal: 5,
-      photosPerEvent: 3500,
+      eventsTotal: 1,
+      photosPerEvent: 200,
       uploadGbPerMonth: null,
-      uploadGbTotal: 500,
-      trialDays: 14,
+      uploadGbTotal: null,
+      trialDays: 5,
       galleryDays: 7,
       favourites: false,
       albums: 2,
@@ -31,15 +31,16 @@ export const PLANS = [
       maxFilesPerUpload: 3500,
       uploadConcurrency: 4,
     },
-    // eventsTotal and uploadGbTotal are per trial period: November and December during the launch
-    // offer (dates in packages/shared/src/subscriptions.ts), the whole 14-day trial after it.
+    // eventsTotal is for the whole 5-day trial; Photo Selection and Face Recognition share the 1 event and its 200 photos.
+    // The "free until 31 Dec 2026" offer is closed; studios that signed up under it keep its terms (Subscription.keptTerms).
     features: [
-      '5 customer events in November + 5 in December',
-      'Up to 3,500 photos per event',
-      '500 GB of uploads each month',
+      '1 customer event',
+      'Up to 200 photos per event',
       'Customer gallery open 7 days',
       'No card needed',
       'Customers pick with a heart',
+      'Face Recognition (1 event, up to 200 photos)',
+      'QR & Setup',
     ],
     comingSoon: [],
   },

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { addDays, TRIAL_OFFER_END } from '@weddyzone/shared'
+import { addDays } from '@weddyzone/shared'
 import request from 'supertest'
 import { createTestApp, isoDaysFromToday, pngBuffer, putOnPlan, resetDb, signup, type SignedUp } from './helpers'
+import { LAUNCH_OFFER_END, putOnLaunchOffer } from './launch-offer'
 
 // Update 2: Trial / Pro / VIP. Limits are enforced on the server (event creation, upload sign and
 // complete), shown in the meter, and whichever is reached first applies. Favourites are VIP only.
@@ -62,16 +63,19 @@ describe('Plans: Trial, Pro, VIP', () => {
     expect(over.body.error.message).toBe(`This event has ${limit.toLocaleString('en-IN')} photos: ${plan} allows ${limit.toLocaleString('en-IN')} per event. Upgrade for more photos per event.`)
   }
 
-  describe('Trial', () => {
+  // The Free plan is now a flat 5-day trial of 1 event and 200 photos (free-trial.e2e-spec.ts). A studio that signed up under
+  // the closed "free until 31 Dec 2026" offer keeps its terms: 5 events, 500 GB and 3,500 photos, ending 31 Dec 2026.
+  describe('Trial (a studio on the closed 31 Dec offer keeps its terms)', () => {
     let T: SignedUp
     beforeAll(async () => {
       T = await signup(app, { plan: 'trial' })
+      await putOnLaunchOffer(prisma, T.studioId)
     })
 
-    it('is free until 31 Dec 2026 (23:59:59 IST) for studios signing up before then', async () => {
+    it('is free until 31 Dec 2026 (23:59:59 IST) as promised', async () => {
       const sub = await prisma.subscription.findUniqueOrThrow({ where: { studioId: T.studioId } })
       expect(sub.currentPeriodEnd.toISOString()).toBe('2026-12-31T18:29:59.000Z')
-      expect(sub.currentPeriodEnd.getTime()).toBe(TRIAL_OFFER_END.getTime())
+      expect(sub.currentPeriodEnd.getTime()).toBe(LAUNCH_OFFER_END.getTime())
       // The dashboard banner's deadline.
       expect((await T.agent.get('/api/v1/me/subscription').expect(200)).body.endDate).toBe('2026-12-31T18:29:59.000Z')
     })

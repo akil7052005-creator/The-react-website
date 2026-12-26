@@ -1,10 +1,11 @@
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { addCycle, addDays, daysLeft, fromIst, istDate, istParts, splitInclusiveGstPaise, TRIAL_OFFER_END } from '@weddyzone/shared'
+import { addCycle, addDays, daysLeft, fromIst, istDate, istParts, splitInclusiveGstPaise } from '@weddyzone/shared'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import request from 'supertest'
 import { createAdmin } from '../prisma/create-admin'
+import { LAUNCH_OFFER_END as TRIAL_OFFER_END } from './launch-offer'
 import { totpAt } from '../src/auth/totp'
 import { MailService, type MailMessage } from '../src/infra/mail.service'
 import { PlatformWhatsAppService } from '../src/infra/platform-whatsapp.service'
@@ -124,8 +125,8 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
 
     it('starts every new studio on a trial with a CREATED event', async () => {
       const res = await A.agent.get('/api/v1/me/subscription').expect(200)
-      // Free until 31 Dec 2026 (sign-ups before then).
-      expect(res.body).toMatchObject({ planCode: 'STARTER', planName: 'Free Subscription', status: 'TRIAL', readOnly: false, daysLeft: daysLeft(TRIAL_OFFER_END, new Date()) })
+      // A flat 5-day trial from the sign-up day.
+      expect(res.body).toMatchObject({ planCode: 'STARTER', planName: 'Free Subscription', status: 'TRIAL', readOnly: false, daysLeft: 5 })
       const sub = await prisma.subscription.findUniqueOrThrow({ where: { studioId: A.studioId }, include: { events: true } })
       expect(sub.events.map((e) => e.type)).toEqual(['CREATED'])
     })
@@ -394,7 +395,7 @@ describe('Subscriptions: webhooks, deadline alerts, admin panel', () => {
     it('moving a studio off the free trial to a paid plan starts a new period today; moved again straight away, the date just set stays', async () => {
       const T = await signup(app, { plan: 'trial', studioName: 'Trial To Pro Studio' })
       const before = await prisma.subscription.findUniqueOrThrow({ where: { studioId: T.studioId } })
-      expect(before.currentPeriodEnd).toEqual(TRIAL_OFFER_END)
+      expect(before.currentPeriodEnd).toEqual(addDays(before.currentPeriodStart, 5))
       const pro = await prisma.plan.findUniqueOrThrow({ where: { code: 'PRO' } })
       const vip = await prisma.plan.findUniqueOrThrow({ where: { code: 'STUDIO' } })
       const url = `/api/v1/admin/subscriptions/${before.id}/change-plan`

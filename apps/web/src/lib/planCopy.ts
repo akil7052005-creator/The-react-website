@@ -8,18 +8,18 @@ const n = (v: number) => v.toLocaleString('en-IN')
 const gb = (v: number) => (v >= 1024 ? `${v % 1024 === 0 ? v / 1024 : (v / 1024).toFixed(1)} TB` : `${n(v)} GB`)
 
 /**
- * "10 new customer events a month", "Up to 3,500 photos per event", … The Trial's events and uploads
- * are per trial period: "5 customer events in November + 5 in December" while the launch offer has
- * both months ahead, "… in December" during December, and for the whole trial after the offer.
+ * "10 new customer events a month", "Up to 200 photos per event", … The Free trial's events are for the
+ * whole 5-day trial: "1 customer event". (A studio that signed up under the closed 31 Dec offer sees its
+ * own terms, marked `launchOffer`: "5 customer events in December", counted per calendar month.)
  */
 export function planLimitLines(plan: PlanDto, now = new Date()): string[] {
   const q = quotaOf(plan.limits)
-  const ahead = trialPeriodsAhead(now)
+  const ahead = q.launchOffer ? trialPeriodsAhead(now) : []
   const lines: string[] = []
   // "(fair use)" only when the plan really has a fair-use cap on events. An empty photos limit is
   // "Unlimited". A plan with no monthly upload limit shows no uploads line.
   const pro = plan.code === 'PRO'
-  if (q.eventsTotal !== null) lines.push(ahead.length ? `${n(q.eventsTotal)} customer events in ${ahead.join(` + ${n(q.eventsTotal)} in `)}` : `${n(q.eventsTotal)} customer events in total`)
+  if (q.eventsTotal !== null) lines.push(ahead.length ? `${n(q.eventsTotal)} customer events in ${ahead.join(` + ${n(q.eventsTotal)} in `)}` : q.eventsTotal === 1 ? '1 customer event' : `${n(q.eventsTotal)} customer events in total`)
   else if (q.eventsPerMonth !== null) lines.push(`${n(q.eventsPerMonth)} new customer events a month`)
   else lines.push(q.fairUseEventsPerMonth === null ? 'Unlimited customer events' : 'Unlimited customer events (fair use)')
   if (q.photosPerEvent !== null) lines.push(`Up to ${n(q.photosPerEvent)} photos per event`)

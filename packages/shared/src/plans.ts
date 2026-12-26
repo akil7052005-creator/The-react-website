@@ -65,14 +65,14 @@ export function proratedCredit(paidPaise: number, periodStart: Date, periodEnd: 
 export interface PlanQuota {
   /** New events per 30-day window; null = no monthly cap. */
   eventsPerMonth: number | null
-  /** Trial events per trial period (November, December; the whole trial after the offer); null = none. */
+  /** Trial events for the whole trial (the launch offer's terms count them per month instead, see `launchOffer`); null = none. */
   eventsTotal: number | null
   /** VIP fair use: the monthly ceiling behind "unlimited". */
   fairUseEventsPerMonth: number | null
   photosPerEvent: number | null
   /** Upload allowance per window, measured in original file size; null = none. */
   uploadGbPerMonth: number | null
-  /** Trial upload allowance per trial period, like `eventsTotal`. */
+  /** Trial upload allowance for the whole trial, like `eventsTotal`; null = none. */
   uploadGbTotal: number | null
   /** How long a trial lasts. */
   trialDays: number | null
@@ -83,6 +83,8 @@ export interface PlanQuota {
   addonEventsPricePaise: number | null
   /** Customers can mark favourites (VIP). */
   favourites: boolean
+  /** The "free until 31 Dec 2026" launch offer's terms: events and uploads count per calendar month (Nov, Dec). */
+  launchOffer: boolean
 }
 
 export const DEFAULT_QUOTA: PlanQuota = {
@@ -97,6 +99,7 @@ export const DEFAULT_QUOTA: PlanQuota = {
   addonEvents: null,
   addonEventsPricePaise: null,
   favourites: false,
+  launchOffer: false,
 }
 
 /** The quota from a plan's `limits` JSON, defaults filled in. */
@@ -115,6 +118,7 @@ export function quotaOf(limits: unknown): PlanQuota {
     addonEvents: num('addonEvents'),
     addonEventsPricePaise: num('addonEventsPricePaise'),
     favourites: l.favourites === true,
+    launchOffer: l.launchOffer === true,
   }
 }
 

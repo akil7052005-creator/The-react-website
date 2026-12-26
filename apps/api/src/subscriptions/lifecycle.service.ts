@@ -360,7 +360,8 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
       gatewaySubscriptionId,
     }
     const status = computeStatus({ ...stateOf({ ...sub, ...next }), status: 'ACTIVE' }, now, settings)
-    await tx.subscription.update({ where: { id: sub.id }, data: { ...next, status } })
+    // A paid plan has the plan's own terms (no Free-plan terms kept from before).
+    await tx.subscription.update({ where: { id: sub.id }, data: { ...next, status, keptTerms: Prisma.DbNull } })
 
     const invoiceNumber = await this.nextInvoiceNumber(tx, now)
     const paid = await tx.payment.update({
@@ -859,7 +860,8 @@ export class SubscriptionLifecycleService implements OnApplicationBootstrap {
       const changed = stateOf({ ...sub, ...next })
       // A trial that had already run out (or was cancelled) is live again from today.
       const status = computeStatus(freshStart ? { ...changed, status: 'ACTIVE' } : changed, now, settings)
-      await tx.subscription.update({ where: { id }, data: { ...next, status } })
+      // A paid plan has the plan's own terms; a studio moved back to Free gets the Free plan as it is now.
+      await tx.subscription.update({ where: { id }, data: { ...next, status, keptTerms: Prisma.DbNull } })
       await this.event(tx, id, 'PLAN_CHANGED_BY_ADMIN', {
         fromPlan: `${sub.plan.name} (${cycleLabel(sub.cycle)})`,
         toPlan: `${plan.name} (${cycleLabel(cycle)})`,

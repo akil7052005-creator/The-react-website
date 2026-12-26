@@ -26,13 +26,19 @@ export async function faceCaps(prisma: PrismaService, studioId: string) {
 
 /**
  * Why this studio can't use Face Recognition, or null. VIP = the ALL_ACCESS plan, checked on the
- * server. `kept`: about an event the studio keeps without VIP (FaceEvent.keptAccess); the admin's
- * off switch still applies.
+ * server; so is a live Free trial (the 5-day trial, capped to 1 customer event and 200 photos by the plan's
+ * limits, the same ones Photo Selection has). It does not reach a Free trial that has ended or been cancelled, a studio
+ * on the closed 31 Dec offer (it never had Face Recognition: its kept terms say so) or Pro. `kept`: about an event
+ * the studio keeps without VIP (FaceEvent.keptAccess); the admin's off switch still applies.
  */
-export async function faceUnavailable(prisma: PrismaService, studioId: string, kept = false): Promise<FaceUnavailable | null> {
-  const [caps, sub] = await Promise.all([faceCaps(prisma, studioId), prisma.subscription.findUnique({ where: { studioId }, select: { plan: { select: { code: true } } } })])
+export async function faceUnavailable(prisma: PrismaService, studioId: string, kept = false, now = new Date()): Promise<FaceUnavailable | null> {
+  const [caps, sub] = await Promise.all([
+    faceCaps(prisma, studioId),
+    prisma.subscription.findUnique({ where: { studioId }, select: { status: true, isTrial: true, currentPeriodEnd: true, keptTerms: true, plan: { select: { code: true } } } }),
+  ])
   if (caps.disabled) return 'DISABLED_BY_ADMIN'
-  if (!kept && sub?.plan.code !== 'ALL_ACCESS') return 'NOT_VIP'
+  const liveFreeTrial = sub?.plan.code === 'STARTER' && sub.isTrial && sub.keptTerms === null && sub.status !== 'CANCELLED' && sub.currentPeriodEnd > now
+  if (!kept && sub?.plan.code !== 'ALL_ACCESS' && !liveFreeTrial) return 'NOT_VIP'
   return null
 }
 

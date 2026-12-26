@@ -16,6 +16,23 @@ import { notFound } from '../common/errors'
 import { PrismaService, type Tx } from '../prisma/prisma.service'
 import { SettingsService } from './settings.service'
 
+/**
+ * The plan as this studio has it. A studio that signed up under the closed "free until 31 Dec 2026" offer keeps the
+ * Free plan's terms as they were then (Subscription.keptTerms: tagline, limits, features); everyone else, and every paid
+ * plan, gets the plan's current terms.
+ */
+export function planOf(subscription: { plan: Plan; keptTerms: Subscription['keptTerms'] }): Plan {
+  const { plan, keptTerms } = subscription
+  if (plan.code !== 'STARTER' || !keptTerms || typeof keptTerms !== 'object' || Array.isArray(keptTerms)) return plan
+  const k = keptTerms as { tagline?: unknown; limits?: unknown; features?: unknown }
+  return {
+    ...plan,
+    ...(typeof k.tagline === 'string' ? { tagline: k.tagline } : {}),
+    ...(k.limits && typeof k.limits === 'object' ? { limits: k.limits as Plan['limits'] } : {}),
+    ...(Array.isArray(k.features) ? { features: k.features as Plan['features'] } : {}),
+  }
+}
+
 export interface EffectiveSubscription {
   subscription: Subscription
   plan: Plan
@@ -114,7 +131,7 @@ export class PlansService {
     const subscription = await db.subscription.findUnique({ where: { studioId }, include: { plan: true } })
     if (!subscription) throw notFound('Subscription')
     const status = statusOf(subscription, await this.settings.alerts())
-    return { subscription, plan: subscription.plan, status, readOnly: isReadOnlyStatus(status) }
+    return { subscription, plan: planOf(subscription), status, readOnly: isReadOnlyStatus(status) }
   }
 
   subscriptionDto(eff: EffectiveSubscription): SubscriptionDto {

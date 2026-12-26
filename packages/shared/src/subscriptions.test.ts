@@ -227,29 +227,33 @@ describe('money and badges', () => {
   })
 })
 
-describe('trial offer: free until 31 Dec 2026, then 14 days', () => {
-  it('a trial started before the offer ends runs until 31 Dec 2026, 23:59:59 IST', async () => {
-    const { trialEndsAt, TRIAL_OFFER_END } = await import('./subscriptions')
-    expect(TRIAL_OFFER_END.toISOString()).toBe('2026-12-31T18:29:59.000Z')
-    for (const start of ['2026-11-02T10:00:00+05:30', '2026-12-30T08:00:00+05:30', '2026-12-31T23:59:58+05:30']) {
-      expect(trialEndsAt(new Date(start), 14).toISOString()).toBe('2026-12-31T18:29:59.000Z')
-    }
-  })
-
-  it('a trial started after it gets the plan\'s trial days', async () => {
+describe('trial: a flat 5 days from the day a studio signs up (the 31 Dec offer is closed)', () => {
+  it('ends 5 days after it starts, on any date: no calendar dates are involved', async () => {
     const { trialEndsAt } = await import('./subscriptions')
-    expect(trialEndsAt(new Date('2027-01-01T00:00:00+05:30'), 14).toISOString()).toBe('2027-01-14T18:30:00.000Z')
-    expect(trialEndsAt(new Date('2027-03-10T12:00:00Z')).toISOString()).toBe('2027-03-24T12:00:00.000Z')
+    const cases: [string, string][] = [
+      ['2026-12-26T10:00:00+05:30', '2026-12-31T04:30:00.000Z'], // today: no longer "until 31 Dec 23:59"
+      ['2026-12-30T08:00:00+05:30', '2027-01-04T02:30:00.000Z'], // crosses new year
+      ['2026-12-31T23:59:58+05:30', '2027-01-05T18:29:58.000Z'],
+      ['2027-03-10T12:00:00Z', '2027-03-15T12:00:00.000Z'],
+    ]
+    for (const [start, end] of cases) expect(trialEndsAt(new Date(start)).toISOString()).toBe(end)
   })
 
-  it('reads "Free until 31 Dec" while it lasts and "14 days" after', async () => {
+  it('uses the Free plan\'s own trial days when it sets them', async () => {
+    const { trialEndsAt } = await import('./subscriptions')
+    expect(trialEndsAt(new Date('2027-01-01T00:00:00Z'), 7).toISOString()).toBe('2027-01-08T00:00:00.000Z')
+  })
+
+  it('reads "Free · 5-day trial" everywhere, with no date', async () => {
     const { trialOffer } = await import('./subscriptions')
-    expect(trialOffer(14, new Date('2026-11-02T10:00:00+05:30'))).toEqual({ on: true, line: 'Free until 31 Dec 2026', lower: 'free until 31 Dec 2026', note: 'Free until 31 Dec', span: 'until 31 Dec' })
-    expect(trialOffer(14, new Date('2027-01-01T00:00:00+05:30'))).toEqual({ on: false, line: 'Free for 14 days', lower: 'free for 14 days', note: '14-day free trial', span: '14 days' })
+    expect(trialOffer()).toEqual({ line: 'Free · 5-day trial', lower: 'free for 5 days', note: '5-day free trial', span: '5-day trial' })
+    expect(trialOffer(14).note).toBe('14-day free trial')
+    expect(trialOffer(1).lower).toBe('free for 1 day')
+    expect(JSON.stringify(trialOffer())).not.toMatch(/Dec|until|2026/)
   })
 })
 
-describe('trial periods: November, then December (IST)', () => {
+describe('launch-offer trial periods (only for studios that signed up under the 31 Dec offer): November, then December (IST)', () => {
   const at = async (iso: string) => (await import('./subscriptions')).trialPeriodAt(new Date(iso))
   const DEC_1 = '2026-11-30T18:30:00.000Z' // 1 Dec 2026, 00:00 IST
 
@@ -269,7 +273,7 @@ describe('trial periods: November, then December (IST)', () => {
     }
   })
 
-  it('after the offer there are no named periods: a 14-day trial is one period', async () => {
+  it('after the offer there are no named periods', async () => {
     const p = await at('2027-01-05T10:00:00+05:30')
     expect(p).toEqual({ name: null, start: new Date('2026-12-31T18:30:00.000Z'), next: null })
   })
@@ -279,12 +283,6 @@ describe('trial periods: November, then December (IST)', () => {
     expect(trialPeriodsAhead(new Date('2026-11-02T10:00:00+05:30'))).toEqual(['November', 'December'])
     expect(trialPeriodsAhead(new Date('2026-12-01T00:00:00+05:30'))).toEqual(['December'])
     expect(trialPeriodsAhead(new Date('2027-01-01T00:00:00+05:30'))).toEqual([])
-  })
-
-  it('the offer\'s end and labels come from the last period\'s date', async () => {
-    const { TRIAL_OFFER_END, TRIAL_OFFER_END_LABEL } = await import('./subscriptions')
-    expect(TRIAL_OFFER_END.toISOString()).toBe('2026-12-31T18:29:59.000Z')
-    expect(TRIAL_OFFER_END_LABEL).toEqual({ short: '31 Dec', long: '31 Dec 2026' })
   })
 })
 

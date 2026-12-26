@@ -128,6 +128,9 @@ export const planLimitsSchema = z.object({
   addonEvents: z.number().int().min(1).nullable().optional(),
   addonEventsPricePaise: z.number().int().min(0).nullable().optional(),
   favourites: z.boolean().optional(),
+  // Only on the terms of the "free until 31 Dec 2026" offer that studios which signed up before it ended keep (see
+  // subscriptions.ts): the trial's events and uploads are counted per calendar month. Never set on a plan row.
+  launchOffer: z.boolean().optional(),
 })
 export type PlanLimits = z.output<typeof planLimitsSchema>
 

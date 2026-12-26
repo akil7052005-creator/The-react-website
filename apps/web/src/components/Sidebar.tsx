@@ -5,6 +5,7 @@ import FeatureTooltip from './FeatureTooltip'
 import { useMe } from '../auth/AuthProvider'
 import { liveFeatureInfo } from '../lib/liveFeatures'
 import { BrandMark } from './BrandMark'
+import { useFaceSummary } from './face/faceApi'
 
 /** The small plan tag under the logo: the plan's name (what an admin sets in Plans); long names keep their first word. */
 const planTag = (plan: { code: string; name: string }) => {
@@ -75,6 +76,8 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   const me = useMe()
   const { studio } = me
   const features = liveFeatureInfo(me)
+  // Face Recognition is VIP-only, except on a live Free trial (the server says so): then the "VIP" tag would mislead.
+  const faceOpen = useFaceSummary(me.features.faceRecognitionLive === true && studio.plan.code !== 'ALL_ACCESS').data?.canEnable === true
 
   return (
     <aside className="sidebar">
@@ -103,7 +106,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
                   <i className={`bi bi-${item.icon}`} />
                   <span>{item.label}</span>
                   {item.badge && <span className="nav-badge">{item.badge}</span>}
-                  {item.vipBadge && studio.plan.code !== 'ALL_ACCESS' && <span className="nav-badge">VIP</span>}
+                  {item.vipBadge && studio.plan.code !== 'ALL_ACCESS' && !faceOpen && <span className="nav-badge">VIP</span>}
                 </NavLink>
               )
 

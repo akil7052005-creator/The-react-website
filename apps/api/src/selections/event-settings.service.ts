@@ -15,6 +15,7 @@ import sharp from 'sharp'
 import { AppError, badRequest, fileInvalid } from '../common/errors'
 import { sha256, toDate, toIso } from '../common/util'
 import { fileUrls, type UploadedFile } from '../core/files.service'
+import { planOf } from '../core/plans.service'
 import { sniff } from '../infra/file-sniff'
 import { StorageService } from '../infra/storage.service'
 import { PrismaService } from '../prisma/prisma.service'
@@ -44,7 +45,7 @@ export class EventSettingsService {
   /** What the studio's plan includes: video downloads and favourites on VIP; Trial galleries stay open 7 days at most. */
   private async addons(studioId: string): Promise<EventSettings['addons']> {
     const sub = await this.prisma.subscription.findUnique({ where: { studioId }, include: { plan: true } })
-    const quota = quotaOf(sub?.plan.limits)
+    const quota = quotaOf(sub ? planOf(sub).limits : undefined)
     return { videoDownload: sub?.plan.code === 'ALL_ACCESS', favourites: quota.favourites, galleryDaysMax: quota.galleryDays }
   }
 

@@ -19,11 +19,13 @@ describe('Auth & profile', () => {
   afterAll(() => app.close())
 
   describe('signup', () => {
-    it('creates a studio on a Trial (free until 31 Dec 2026) with bonus credits and logs in', async () => {
+    it('creates a studio on a 5-day Free trial with bonus credits and logs in', async () => {
       const { agent, studioId } = await signup(app, { plan: 'trial' })
       const sub = await prisma.subscription.findUniqueOrThrow({ where: { studioId } })
       expect(sub).toMatchObject({ isTrial: true, status: 'TRIAL' })
-      expect(sub.currentPeriodEnd.toISOString()).toBe('2026-12-31T18:29:59.000Z')
+      // Five days from the moment of sign-up: no calendar date (the 31 Dec offer is closed).
+      expect(sub.currentPeriodEnd.getTime() - sub.currentPeriodStart.getTime()).toBe(5 * 86_400_000)
+      expect(sub.keptTerms).toBeNull()
       const me = await agent.get('/api/v1/auth/me').expect(200)
       expect(me.body.user.role).toBe('OWNER')
       expect(me.body.studio.plan.code).toBe('STARTER')

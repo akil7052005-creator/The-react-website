@@ -46,13 +46,38 @@ export const CANCEL_REASON_LABELS: Record<CancelReason, string> = {
   OTHER: 'Something else',
 }
 
-// ------------------------------------------------------------------ trial offer
+// ------------------------------------------------------------------ trial
+
+/** Trial length when the Free plan doesn't set `trialDays`: a flat 5 days from the day a studio signs up. */
+export const DEFAULT_TRIAL_DAYS = 5
+
+/** When a trial that starts at `start` ends: `trialDays` later. No calendar dates are involved. */
+export function trialEndsAt(start: Date, trialDays: number = DEFAULT_TRIAL_DAYS): Date {
+  return new Date(start.getTime() + trialDays * DAY_MS)
+}
+
+/** How a new trial reads, for the copy: "Free · 5-day trial", "free for 5 days", "5-day free trial", "5-day trial". */
+export function trialOffer(trialDays: number = DEFAULT_TRIAL_DAYS) {
+  return {
+    /** "Free · 5-day trial" */
+    line: `Free · ${trialDays}-day trial`,
+    /** The same mid-sentence: "free for 5 days" */
+    lower: `free for ${trialDays} ${trialDays === 1 ? 'day' : 'days'}`,
+    /** The note under the sign-up button: "5-day free trial" */
+    note: `${trialDays}-day free trial`,
+    /** After "Free ·" on a price: "5-day trial" */
+    span: `${trialDays}-day trial`,
+  }
+}
+
+// ------------------------------------------------------------------ the closed launch offer
 
 /**
- * Launch offer: the free trial runs until the last period's day (31 Dec 2026, 23:59:59 IST), in
- * allowance periods. Each period gets the Trial plan's events (`eventsTotal`) and uploads
- * (`uploadGbTotal`) afresh; unused ones don't carry over. A studio that signs up in December gets
- * December only. `until` is the period's last day in IST (inclusive): change the dates here.
+ * The "free until 31 Dec 2026" launch offer is closed to new studios (see `trialOffer` above for what they get). A studio
+ * that signed up under it keeps its terms until its trial ends: Subscription.keptTerms holds a copy of the Free plan's
+ * terms as they were, marked `launchOffer` in the limits, and only for those studios the trial's events and uploads are
+ * counted per calendar period below: each period gets the limits afresh, unused ones don't carry over. `until` is the
+ * period's last day in IST (inclusive). Nothing here applies to anyone who signs up from now on.
  */
 export const TRIAL_OFFER_PERIODS: readonly { name: string; until: string }[] = [
   { name: 'November', until: '2026-11-30' },
@@ -67,18 +92,10 @@ const dayLabel = (isoDay: string, withYear = false) => {
 }
 /** 00:00 IST on the day after `isoDay`: when the next period starts. */
 const istDayAfter = (isoDay: string) => new Date(new Date(`${isoDay}T00:00:00.000+05:30`).getTime() + DAY_MS)
-const LAST_OFFER_DAY = TRIAL_OFFER_PERIODS[TRIAL_OFFER_PERIODS.length - 1].until
 
-/** Launch offer: a trial started before this moment (31 Dec 2026, 23:59:59 IST) is free until then. */
-export const TRIAL_OFFER_END = new Date(`${LAST_OFFER_DAY}T23:59:59.000+05:30`)
-/** The offer's end date for the copy: "Free until 31 Dec" / "Free until 31 Dec 2026". */
-export const TRIAL_OFFER_END_LABEL = { short: dayLabel(LAST_OFFER_DAY), long: dayLabel(LAST_OFFER_DAY, true) } as const
-/** Trials started after the offer last this many days, unless the Trial plan says otherwise. */
-export const DEFAULT_TRIAL_DAYS = 14
-
-/** The trial allowance period a moment falls in. */
+/** The trial allowance period a moment falls in (launch-offer studios only). */
 export interface TrialPeriod {
-  /** "November"; null after the offer (a 14-day trial is one period). */
+  /** "November"; null after the offer. */
   name: string | null
   /** Events and uploads from here on count towards this period (the first one also counts everything before it). */
   start: Date
@@ -104,32 +121,8 @@ export function trialPeriodAt(now = new Date()): TrialPeriod {
   return { name: null, start, next: null }
 }
 
-/** The offer periods a studio signing up at `now` gets: [November, December] in November, [December] in December, none after. */
+/** The offer periods still ahead at `now`: [November, December] in November, [December] in December, none after. */
 export const trialPeriodsAhead = (now = new Date()) => TRIAL_OFFER_PERIODS.filter((p) => now < istDayAfter(p.until)).map((p) => p.name)
-
-/** Is the "free until 31 Dec" offer still on? (After it, trials are `trialDays` long again.) */
-export const isTrialOfferOn = (now = new Date()) => now < TRIAL_OFFER_END
-
-/** When a trial that starts at `start` ends: the offer's end while it lasts, otherwise `trialDays` later. */
-export function trialEndsAt(start: Date, trialDays: number = DEFAULT_TRIAL_DAYS): Date {
-  return isTrialOfferOn(start) ? new Date(TRIAL_OFFER_END) : new Date(start.getTime() + trialDays * DAY_MS)
-}
-
-/** How a new trial reads, for the copy: "until 31 Dec" while the offer lasts, otherwise "14 days". */
-export function trialOffer(trialDays: number = DEFAULT_TRIAL_DAYS, now = new Date()) {
-  const on = isTrialOfferOn(now)
-  return {
-    on,
-    /** "Free until 31 Dec 2026" / "Free for 14 days" */
-    line: on ? `Free until ${TRIAL_OFFER_END_LABEL.long}` : `Free for ${trialDays} days`,
-    /** The same mid-sentence: "free until 31 Dec 2026" / "free for 14 days" */
-    lower: on ? `free until ${TRIAL_OFFER_END_LABEL.long}` : `free for ${trialDays} days`,
-    /** The note under the sign-up button: "Free until 31 Dec" / "14-day free trial" */
-    note: on ? `Free until ${TRIAL_OFFER_END_LABEL.short}` : `${trialDays}-day free trial`,
-    /** After "Free ·" on a price: "until 31 Dec" / "14 days" */
-    span: on ? `until ${TRIAL_OFFER_END_LABEL.short}` : `${trialDays} days`,
-  }
-}
 
 /**
  * Every Wedmanage price (plans, upgrades, the "+5 events" add-on, WhatsApp credit packs, renewals)

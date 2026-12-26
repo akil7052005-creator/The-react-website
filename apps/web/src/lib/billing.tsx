@@ -54,7 +54,8 @@ export const resetDay = (m: Pick<UsageMeterDto, 'resetsOn'>) => new Date(m.reset
 
 /**
  * "Events 7/10 · Uploads 320 GB of 500 GB · resets on 8 Nov". Trial: "Events 2/5 (November) ·
- * Uploads 12 GB of 500 GB · resets on 1 Dec", then "… (December) · … · trial ends 31 Dec".
+ * Uploads 12 GB of 500 GB · resets on 1 Dec", then "… (December) · … · trial ends 31 Dec" (studios that signed up under the
+ * closed 31 Dec offer). The 5-day Free trial has no named period: "Events 0/1 · Uploads 0 GB · trial ends 31 Dec".
  */
 export function meterText(m: UsageMeterDto) {
   const period = m.period ? ` (${m.period.name})` : ''
@@ -68,7 +69,7 @@ export function meterText(m: UsageMeterDto) {
 export function limitNote(m: UsageMeterDto, what: 'events' | 'uploads'): string {
   const p = m.period
   if (what === 'events') {
-    if (!p) return `You've used all your events${m.lifetime ? ` on the ${m.planName}` : ' this month'}.`
+    if (!p) return m.lifetime ? `You've used your ${m.events.limit} trial event${m.events.limit === 1 ? '' : 's'}. Upgrade to Pro to keep creating events.` : "You've used all your events this month."
     return `You've used your ${m.events.limit} trial events for ${p.name}. ${p.next ? `${m.events.limit} more unlock on ${resetDay(m)}.` : 'Upgrade to Pro to keep creating events.'}`
   }
   if (!p || m.uploads.limitBytes === null) return `You've used all your uploads${m.lifetime ? ` on the ${m.planName}` : ' this month'}.`

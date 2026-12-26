@@ -17,7 +17,7 @@ export const faceKeys = {
   review: (id: string, guestId: string) => ['face', 'review', id, guestId] as const,
 }
 
-export const useFaceSummary = () => useQuery({ queryKey: faceKeys.summary, queryFn: () => api.get<FaceSummaryDto>('/face-recognition/summary') })
+export const useFaceSummary = (enabled = true) => useQuery({ queryKey: faceKeys.summary, queryFn: () => api.get<FaceSummaryDto>('/face-recognition/summary'), enabled })
 
 export const useFaceEvents = (q: { page: number; limit: number; search?: string }, enabled: boolean) =>
   useQuery({ queryKey: faceKeys.list(q), queryFn: () => api.get<Paginated<FaceEventRowDto>>('/face-recognition/events', q), enabled, placeholderData: (p) => p })

@@ -759,6 +759,9 @@ model Subscription {
   cancelledAt           DateTime?          @map("cancelled_at")
   cancelReason          CancelReason?      @map("cancel_reason")
   cancelDetails         String?            @map("cancel_details")
+  /// Terms this subscription keeps from when it was bought: { tagline, limits, features }. Null = the plan's current terms.
+  /// Set only on the Free plan, for studios that signed up under the "free until 31 Dec 2026" offer; cleared on any paid plan.
+  keptTerms             Json?              @map("kept_terms")
   createdAt             DateTime           @default(now()) @map("created_at")
   updatedAt             DateTime           @updatedAt @map("updated_at")
 

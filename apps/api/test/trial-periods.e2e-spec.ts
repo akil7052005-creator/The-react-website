@@ -2,9 +2,12 @@ import { createHash } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { createTestApp, resetDb, signup, type SignedUp } from './helpers'
+import { putOnLaunchOffer } from './launch-offer'
 
-// The free trial in two allowance periods: November 2026 and December 2026, each with 5 customer
-// events and 500 GB of uploads (unused ones don't carry over), free until 31 Dec 2026 23:59:59 IST.
+// The closed launch offer, for the studios that signed up under it: the free trial in two allowance periods, November
+// 2026 and December 2026, each with 5 customer events and 500 GB of uploads (unused ones don't carry over), free until
+// 31 Dec 2026 23:59:59 IST. Studios that sign up now get a flat 5-day trial instead (free-trial.e2e-spec.ts); a studio
+// here is put on the offer's terms (Subscription.keptTerms) right after signing up, as the migration did for the real ones.
 //
 // The clock is moved with a Date that runs `offset` ahead of the real one and keeps ticking, so the
 // server, the login tokens and the test's cookie jar all see the same time. After each move the
@@ -53,6 +56,12 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     globalThis.Date = RealDate
   })
 
+  /** A studio that signed up under the offer: Free trial, ending 31 Dec 2026, with the offer's terms kept. */
+  const offerSignup = async () => {
+    const S = await signup(app, { plan: 'trial' })
+    await putOnLaunchOffer(prisma, S.studioId)
+    return S
+  }
   const login = (S: SignedUp) => S.agent.post('/api/v1/auth/login').send({ email: S.email, password: S.password }).expect(200)
   const newEvent = (S: SignedUp, n: number) => S.agent.post('/api/v1/selections/details').send({ customerName: `Customer ${n}`, customerPhone: '98400 12345', eventName: `Event ${n}`, quota: 5 })
   const meter = async (S: SignedUp) => (await S.agent.get('/api/v1/me/usage').expect(200)).body
@@ -98,7 +107,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     let N: SignedUp
     beforeAll(async () => {
       travelTo('2026-11-10T12:00:00')
-      N = await signup(app, { plan: 'trial' })
+      N = await offerSignup()
     })
 
     it('is free until 31 Dec 2026, 23:59:59 IST', async () => {
@@ -138,7 +147,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
 
   it('unused November events do not carry over to December', async () => {
     travelTo('2026-11-15T10:00:00')
-    const U = await signup(app, { plan: 'trial' })
+    const U = await offerSignup()
     await createEvents(U, 1, 2)
     expect((await meter(U)).events).toMatchObject({ used: 2, limit: 5 })
     travelTo('2026-12-02T09:00:00')
@@ -151,7 +160,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
 
   it('500 GB of uploads per period: enforced in November, a fresh 500 GB on 1 Dec', async () => {
     travelTo('2026-11-20T10:00:00')
-    const W = await signup(app, { plan: 'trial' })
+    const W = await offerSignup()
     const [nov] = await createEvents(W, 1, 1)
     await fillPhotos(W, nov, 450, GB) // 450 GB uploaded in November
     await sign(W, nov, 1, 50 * GB).expect(200) // 450 + 50 = 500: still within
@@ -172,7 +181,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
 
   it('3,500 photos per event: the 3,500th is fine, the 3,501st is refused', async () => {
     travelTo('2026-12-03T10:00:00')
-    const T = await signup(app, { plan: 'trial' })
+    const T = await offerSignup()
     const [sel] = await createEvents(T, 1, 1)
     await fillPhotos(T, sel, 3499)
     await sign(T, sel, 1).expect(200)
@@ -185,7 +194,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     let D: SignedUp
     beforeAll(async () => {
       travelTo('2026-12-05T10:00:00')
-      D = await signup(app, { plan: 'trial' })
+      D = await offerSignup()
     })
 
     it('gets December only: 5 events, then the December message', async () => {
@@ -237,14 +246,16 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     // No monthly upload quota text on either plan.
     expect(pro.features).toEqual(['Unlimited customer events', 'Unlimited photos per event', 'Pick with a heart'])
     expect(vip.features).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition'])
-    expect(trial.limits).toMatchObject({ eventsTotal: 5, photosPerEvent: 3500, uploadGbTotal: 500, galleryDays: 7 })
+    // The public Free plan is the flat 5-day trial now (the offer's terms live on with the studios that signed up under it).
+    expect(trial.limits).toMatchObject({ eventsTotal: 1, photosPerEvent: 200, uploadGbTotal: null, trialDays: 5, galleryDays: 7 })
     expect(trial.features).toEqual([
-      '5 customer events in November + 5 in December',
-      'Up to 3,500 photos per event',
-      '500 GB of uploads each month',
+      '1 customer event',
+      'Up to 200 photos per event',
       'Customer gallery open 7 days',
       'No card needed',
       'Customers pick with a heart',
+      'Face Recognition (1 event, up to 200 photos)',
+      'QR & Setup',
     ])
   })
 })

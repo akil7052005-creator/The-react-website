@@ -3,16 +3,28 @@ import { describe, expect, it } from 'vitest'
 import { limitNote, meterText } from './billing'
 import { planCardLines, planLimitLines } from './planCopy'
 
-// The plan rows' limits, as seeded (prisma/seed/reference.ts).
+// The plan rows' limits, as seeded (prisma/seed/reference.ts). OFFER = what a studio that signed up under the closed
+// "free until 31 Dec 2026" offer keeps (Subscription.keptTerms); TRIAL = the Free plan everyone else gets now.
 const plan = (limits: Record<string, unknown>, code = 'STARTER', extra: Record<string, unknown> = {}) => ({ code, limits, features: [], comingSoon: [], ...extra }) as unknown as PlanDto
-const TRIAL = plan({ eventsPerMonth: null, eventsTotal: 5, photosPerEvent: 3500, uploadGbPerMonth: null, uploadGbTotal: 500, trialDays: 14, galleryDays: 7, favourites: false })
+const TRIAL = plan({ eventsPerMonth: null, eventsTotal: 1, photosPerEvent: 200, uploadGbPerMonth: null, uploadGbTotal: null, trialDays: 5, galleryDays: 7, favourites: false })
+const OFFER = plan({ eventsPerMonth: null, eventsTotal: 5, photosPerEvent: 3500, uploadGbPerMonth: null, uploadGbTotal: 500, trialDays: 14, galleryDays: 7, favourites: false, launchOffer: true })
 const PRO = plan({ eventsPerMonth: null, eventsTotal: null, photosPerEvent: null, uploadGbPerMonth: null, uploadGbTotal: null, addonEvents: null, addonEventsPricePaise: 49_900, favourites: false }, 'PRO')
 const VIP = plan({ eventsPerMonth: null, eventsTotal: null, fairUseEventsPerMonth: 300, photosPerEvent: null, uploadGbPerMonth: null, uploadGbTotal: null, favourites: true }, 'ALL_ACCESS')
 const ist = (s: string) => new Date(`${s}+05:30`)
 
 describe('plan cards', () => {
-  it('Trial in November: 5 events in November + 5 in December, 500 GB each month', () => {
-    expect(planLimitLines(TRIAL, ist('2026-11-02T10:00:00'))).toEqual([
+  it('Free trial: 1 customer event and up to 200 photos per event, on any date (no calendar month in it)', () => {
+    for (const day of ['2026-11-02T10:00:00', '2026-12-26T10:00:00', '2027-02-01T10:00:00']) {
+      expect(planLimitLines(TRIAL, ist(day))).toEqual(['1 customer event', 'Up to 200 photos per event', 'Customer gallery open 7 days', 'No card needed', 'Customers pick with a heart'])
+    }
+  })
+
+  it('a trial plan with more events says "in total", with no month', () => {
+    expect(planLimitLines(plan({ ...(TRIAL.limits as object), eventsTotal: 3 }), ist('2026-12-26T10:00:00'))[0]).toBe('3 customer events in total')
+  })
+
+  it('Offer studio in November: 5 events in November + 5 in December, 500 GB each month', () => {
+    expect(planLimitLines(OFFER, ist('2026-11-02T10:00:00'))).toEqual([
       '5 customer events in November + 5 in December',
       'Up to 3,500 photos per event',
       '500 GB of uploads each month',
@@ -22,14 +34,14 @@ describe('plan cards', () => {
     ])
   })
 
-  it('Trial in December: December only', () => {
-    const lines = planLimitLines(TRIAL, ist('2026-12-05T10:00:00'))
+  it('Offer studio in December: December only', () => {
+    const lines = planLimitLines(OFFER, ist('2026-12-05T10:00:00'))
     expect(lines[0]).toBe('5 customer events in December')
     expect(lines[2]).toBe('500 GB of uploads in December')
   })
 
-  it('Trial after the offer: one allowance for the 14-day trial', () => {
-    const lines = planLimitLines(TRIAL, ist('2027-02-01T10:00:00'))
+  it('Offer studio after the offer: one allowance', () => {
+    const lines = planLimitLines(OFFER, ist('2027-02-01T10:00:00'))
     expect(lines[0]).toBe('5 customer events in total')
     expect(lines[2]).toBe('500 GB of uploads')
   })
@@ -116,6 +128,12 @@ describe('usage meter', () => {
   it('Trial: "Events X/5 (November)", the uploads and the reset date', () => {
     expect(meterText(meter({}))).toBe('Events 2/5 (November) · Uploads 12 GB of 500 GB · resets on 1 Dec')
     expect(meterText(meter({ period: { name: 'December', next: null }, resetsOn: '2026-12-31T18:29:59.000Z' }))).toBe('Events 2/5 (December) · Uploads 12 GB of 500 GB · trial ends 31 Dec')
+  })
+
+  it('Free trial (5 days): "Events 0/1", no month, and the day the trial ends', () => {
+    const free = meter({ period: null, events: { used: 0, limit: 1, addon: 0 }, uploads: { usedBytes: 0, limitBytes: null }, photosPerEvent: 200, resetsOn: '2026-12-31T04:30:00.000Z' })
+    expect(meterText(free)).toBe('Events 0/1 · Uploads 0 GB · trial ends 31 Dec')
+    expect(limitNote({ ...free, events: { used: 1, limit: 1, addon: 0 } }, 'events')).toBe("You've used your 1 trial event. Upgrade to Pro to keep creating events.")
   })
 
   it('Trial: what a full period says', () => {

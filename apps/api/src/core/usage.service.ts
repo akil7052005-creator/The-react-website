@@ -30,11 +30,11 @@ const endedTrial = (eff: EffectiveSubscription) => (eff.subscription.isTrial && 
 export interface UsageWindow {
   eff: EffectiveSubscription
   quota: PlanQuota
-  /** Trial: limits are per trial period (see `period`), not per 30 days. */
+  /** Trial: limits are for the whole trial (launch-offer studios: per calendar month, see `period`), not per 30 days. */
   lifetime: boolean
   start: Date
   resetsOn: Date
-  /** Trial launch offer: "November" and, when a fresh allowance follows before the trial ends, the next period. */
+  /** Only studios that signed up under the closed 31 Dec offer: "November" and, when a fresh allowance follows before the trial ends, the next period. */
   period: { name: string; next: TrialPeriod['next'] } | null
 }
 
@@ -57,21 +57,23 @@ export class UsageService {
   ) {}
 
   /**
-   * The current window: 30 days from the plan's start date. On Trial it is the trial period
-   * (November, then December, during the launch offer: each with a fresh allowance, nothing carried
-   * over; after the offer, the whole trial).
+   * The current window: 30 days from the plan's start date. On the free trial it is the whole trial, from the day
+   * it started to the day it ends. (A studio that signed up under the closed 31 Dec offer still has its November and
+   * December periods, each with a fresh allowance and nothing carried over.)
    */
   async window(studioId: string, db: Tx | PrismaService = this.prisma, now = new Date()): Promise<UsageWindow> {
     const eff = await this.plans.effective(studioId, db)
     const quota = quotaOf(eff.plan.limits)
     const s = eff.subscription
     const lifetime = s.isTrial || quota.eventsTotal !== null || quota.uploadGbTotal !== null
-    if (lifetime) {
+    if (lifetime && quota.launchOffer) {
       const p = trialPeriodAt(now)
       // A fresh allowance only if the next period starts before the trial ends.
       const next = p.next && p.next.start < s.currentPeriodEnd ? p.next : null
       return { eff, quota, lifetime, start: p.start, resetsOn: next ? next.start : s.currentPeriodEnd, period: p.name ? { name: p.name, next } : null }
     }
+    // The whole trial is one period, counted from the day it started (no calendar dates).
+    if (lifetime) return { eff, quota, lifetime, start: s.currentPeriodStart, resetsOn: s.currentPeriodEnd, period: null }
     const w = usageWindow(s.usageAnchor ?? s.currentPeriodStart, now)
     return { eff, quota, lifetime, ...w, period: null }
   }
@@ -186,7 +188,7 @@ export class UsageService {
         ? p
           ? // "You've used your 5 trial events for November. 5 more unlock on 1 Dec."
             `You've used your ${limit} trial events for ${p.name}. ${p.next ? `${w.quota.eventsTotal ?? limit} more unlock on ${p.next.label}.` : 'Upgrade to Pro to keep creating events.'}`
-          : `Your ${plan.name} includes ${limit} customer events. Upgrade to add more.`
+          : `Your ${plan.name} includes ${limit} customer event${limit === 1 ? '' : 's'}. Upgrade to add more.`
         : w.quota.eventsPerMonth === null
           ? `You've reached the fair-use limit of ${limit} events this month on ${plan.name}. It resets on ${istDay(w.resetsOn)}.`
           : `You've used all ${limit} events this month on ${plan.name}. Upgrade${canAddon ? ` or buy +${w.quota.addonEvents} events` : ''} to add more. Resets on ${istDay(w.resetsOn)}.`

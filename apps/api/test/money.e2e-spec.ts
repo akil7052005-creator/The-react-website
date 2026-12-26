@@ -187,7 +187,7 @@ describe('Phase 3 — plans, credits, invoices', () => {
       expect(vip.prices).toEqual({ MONTHLY: 120_000, QUARTERLY: null, HALF_YEARLY: 600_000, YEARLY: 1_000_000 })
       expect(pro.limits).toMatchObject({ eventsPerMonth: null, photosPerEvent: null, maxFilesPerUpload: null, uploadGbPerMonth: null, addonEvents: null })
       expect(vip.limits).toMatchObject({ eventsPerMonth: null, photosPerEvent: null, maxFilesPerUpload: null, uploadGbPerMonth: null, favourites: true })
-      expect(res.body[0].limits).toMatchObject({ eventsTotal: 5, photosPerEvent: 3500, uploadGbTotal: 500, trialDays: 14, galleryDays: 7 })
+      expect(res.body[0].limits).toMatchObject({ eventsTotal: 1, photosPerEvent: 200, uploadGbTotal: null, trialDays: 5, galleryDays: 7 })
     })
 
     it('buys Pro for 6 months for exactly its price (18% GST included); 3 months and the Trial itself are not for sale', async () => {
@@ -266,8 +266,9 @@ describe('Phase 3 — plans, credits, invoices', () => {
       const res = await B.agent.get('/api/v1/subscription').expect(200)
       const keys = res.body.usage.map((u: { key: string }) => u.key)
       expect(keys).toEqual(['events', 'storage', 'albums', 'credits'])
-      expect(res.body.usage[0]).toMatchObject({ used: 0, limit: 5 })
-      expect(res.body.usage[1]).toMatchObject({ used: 0, limit: 500, unit: 'GB' })
+      // The 5-day Free trial: 1 event, and no cap on the bytes (the 200 photos per event are the cap).
+      expect(res.body.usage[0]).toMatchObject({ used: 0, limit: 1 })
+      expect(res.body.usage[1]).toMatchObject({ used: 0, limit: null, unit: 'GB' })
     })
   })
 })

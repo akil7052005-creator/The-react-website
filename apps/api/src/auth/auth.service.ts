@@ -29,7 +29,7 @@ import { PrismaService, type Tx } from '../prisma/prisma.service'
 import { decryptSecret, verifyTotp } from './totp'
 
 export const SIGNUP_BONUS_CREDITS = 50
-/** Trial length (after the "free until 31 Dec" offer) when the Trial plan doesn't set trialDays. */
+/** Trial length when the Free plan doesn't set trialDays: a flat 5 days from the sign-up day. */
 export const TRIAL_DAYS = DEFAULT_TRIAL_DAYS
 const BCRYPT_ROUNDS = 10
 // Compared against when the email is unknown, so response time does not reveal which emails exist.
@@ -145,12 +145,12 @@ export class AuthService {
           status: 'TRIAL',
           isTrial: true,
           currentPeriodStart: now,
-          // Free until 31 Dec 2026 (23:59:59 IST) for sign-ups before then; trialDays after that.
+          // trialDays (5) from the moment of sign-up: no calendar date is involved.
           currentPeriodEnd: trialEndsAt(now, trialDays),
           usageAnchor: now,
         },
       })
-      await tx.subscriptionEvent.create({ data: { subscriptionId: sub.id, type: 'CREATED', toPlan: starter.name, note: trialOffer(trialDays, now).line } })
+      await tx.subscriptionEvent.create({ data: { subscriptionId: sub.id, type: 'CREATED', toPlan: starter.name, note: trialOffer(trialDays).line } })
       await tx.websiteSettings.create({
         data: {
           studioId: studio.id,
