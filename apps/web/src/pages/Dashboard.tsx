@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { UsageMeter } from '../components/UsageMeter'
 import type { DashboardDto, EventDto, Paginated, SelectionDto, SelectionEffectiveStatus } from '@weddyzone/shared'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -7,9 +8,11 @@ import { HeroCarousel } from '../components/dashboard/HeroCarousel'
 import { AppReviewPrompt } from '../components/reviews/ReviewPrompts'
 import { RatingCard } from '../components/reviews/ReviewWidgets'
 import { EventModal } from '../components/EventModal'
+import { DemoVideo } from '../components/public/DemoVideo'
 import { LIVE_POLL_MS, selectionPath, selectionPill, type StatusPill } from '../components/selection/selectionUi'
 import { ErrorState, Skeleton, TableSkeleton } from '../components/ui'
 import { api } from '../lib/api'
+import { DEMO_VIDEO_ID } from '../lib/env'
 import { formatNumber, timeAgo } from '../utils/format'
 
 function greeting() {
@@ -46,6 +49,30 @@ function StatCard({ tone, icon, label, value, added, to }: { tone: 'red' | 'roya
       </span>
       <i className="bi bi-arrow-right db-stat-go" aria-hidden="true" />
     </Link>
+  )
+}
+
+/**
+ * The "Watch demo" tile beside the two key numbers: opens the same demo popup as the home page's Watch demo button
+ * (same YouTube video and guide list, see components/public/DemoVideo.tsx). Nothing is shown when no demo video is set.
+ */
+function DemoCard() {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  if (!DEMO_VIDEO_ID) return null
+  return (
+    <>
+      <button ref={button} type="button" className="db-stat db-demo" onClick={() => setOpen(true)} aria-haspopup="dialog" data-testid="demo-card">
+        <span className="db-demo-play" aria-hidden="true">
+          <i className="bi bi-play-fill" />
+        </span>
+        <span className="db-stat-body">
+          <span className="db-stat-label">Watch demo</span>
+          <span className="db-demo-sub">2 min · how it works</span>
+        </span>
+      </button>
+      <DemoVideo open={open} onClose={() => setOpen(false)} id={DEMO_VIDEO_ID} returnFocus={button} />
+    </>
   )
 }
 
@@ -109,6 +136,7 @@ function Dashboard() {
           {/* Every event belongs to a photo selection, so the events list is the Photo Selection list. */}
           <StatCard to="/photo-selection" tone="red" icon="calendar-event" label="Total Events" value={d?.stats.totalEvents.value} added={d?.workflow?.createdThisMonth?.events} />
           <StatCard to="/photo-selection" tone="royal" icon="image" label="Photo Selection" value={d?.stats.photoSelections.value} added={d?.workflow?.createdThisMonth?.selections} />
+          <DemoCard />
         </div>
       )}
 
