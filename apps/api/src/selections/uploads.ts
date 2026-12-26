@@ -58,7 +58,8 @@ export class UploadsService {
   private async writable(studioId: string, selectionId: string) {
     const s = await this.selections.find(studioId, selectionId)
     if (isSelectionLocked(s.status)) throw readOnly('This selection was submitted — photos can no longer be added.')
-    const limits = await this.limits.forStudio(studioId)
+    // Only "may this studio upload" is needed here: no storage total (see forStudio), this runs twice for every photo.
+    const limits = await this.limits.forStudio(studioId, false)
     if (limits.readOnly) throw renewToUpload(limits)
     return s
   }
@@ -78,13 +79,13 @@ export class UploadsService {
   async sign(studioId: string, b: UploadSign): Promise<UploadSignDto> {
     const s = await this.writable(studioId, b.selectionId)
     folderOfPath(b.relativePath)
-    await this.checkFolder(s.id, b.folderId)
-    const dup = await this.duplicateOf(s.id, b)
+    // The folder and the duplicate checks don't depend on each other: asked together.
+    const [, dup] = await Promise.all([this.checkFolder(s.id, b.folderId), this.duplicateOf(s.id, b)])
     if (dup) return { duplicate: true, photoId: dup.id }
     await this.usage.assertCanUpload(studioId, s.id, b.originalSize)
     const photoId = b.photoId ?? randomUUID()
-    // A resumed upload may ask again for a photo that was completed meanwhile.
-    const done = await this.prisma.photo.findFirst({ where: { id: photoId }, select: { id: true, selectionId: true } })
+    // A resumed upload may ask again for a photo that was completed meanwhile (a new photo's id can't exist yet).
+    const done = b.photoId ? await this.prisma.photo.findFirst({ where: { id: photoId }, select: { id: true, selectionId: true } }) : null
     if (done) {
       if (done.selectionId !== s.id) throw badRequest('This upload belongs to another selection')
       return { duplicate: true, photoId }
@@ -112,8 +113,11 @@ export class UploadsService {
     await this.checkFolder(s.id, b.folderId)
     const keys = { preview: previewKey(s.eventId, b.photoId, EXT[b.format]), thumb: thumbKey(s.eventId, b.photoId, EXT[b.format]) }
     const declared = { preview: b.previewSize, thumb: b.thumbSize }
+    // Both copies are looked up together (each is a round trip to the bucket); then judged in the same order as before.
+    const sizes = { preview: 0 as number | null, thumb: 0 as number | null }
+    ;[sizes.preview, sizes.thumb] = await Promise.all([this.storage.size(keys.preview), this.storage.size(keys.thumb)])
     for (const which of ['preview', 'thumb'] as const) {
-      const size = await this.storage.size(keys[which])
+      const size = sizes[which]
       if (size === null) throw new AppError(HttpStatus.CONFLICT, ERROR_CODES.CONFLICT, `The ${which === 'preview' ? 'preview' : 'thumbnail'} hasn't finished uploading`, { file: 'Upload incomplete' }, { missing: which })
       if (size > MAX_PREVIEW_BYTES || size !== declared[which]) {
         await Promise.all([this.storage.remove(keys.preview), this.storage.remove(keys.thumb)])

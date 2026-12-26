@@ -23,8 +23,12 @@ export function workerCount(mobile = isMobileDevice(), cores = typeof navigator 
   return mobile ? (cores >= 6 ? 2 : 1) : Math.min(4, Math.max(2, Math.floor(cores / 2)))
 }
 
-/** Photos uploaded at the same time: 4 on a computer, 2 on a phone. */
-export const uploadConcurrency = (mobile = isMobileDevice()) => (mobile ? 2 : 4)
+/**
+ * Photos uploaded at the same time: 6 on a computer, 3 on a phone. Most of a photo's time is spent waiting for
+ * the internet (two calls to the server and the two uploads), so more at once keeps the line full; the copy workers
+ * above are separate and still limited, so this does not use more of the computer.
+ */
+export const uploadConcurrency = (mobile = isMobileDevice()) => (mobile ? 3 : 6)
 
 const workersAvailable = () => typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'
 

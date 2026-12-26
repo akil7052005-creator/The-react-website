@@ -1,11 +1,19 @@
 // The upload engine (no React): for each photo, make its preview + thumbnail, ask the API for two
-// signed links, PUT both straight to storage, then confirm with /uploads/complete. A few photos at
-// a time; each PUT retried up to 3 times (after 1 s, 3 s, 9 s) with a fresh link when the old one
-// expired; paused while offline and resumed when the connection is back. Unit-tested with fakes.
+// signed links, PUT both straight to storage (the two PUTs together), then confirm with /uploads/complete.
+// A few photos at a time; the copies of the next photos are made while the earlier ones are still going
+// up, so the computer and the internet work at the same time instead of taking turns; each PUT retried
+// up to 3 times (after 1 s, 3 s, 9 s) with a fresh link when the old one expired; paused while offline
+// and resumed when the connection is back. Unit-tested with fakes.
 
 import type { UploadCompleteDto, UploadSign, UploadSignDto } from '@weddyzone/shared'
 import type { Copies } from './copies'
 import { Undecodable } from './copies'
+
+/**
+ * How many photos past the ones being uploaded have their copies made ahead of time (the copies are small: a
+ * few hundred KB each). The copy workers then never wait for the internet, and the uploads never wait for them.
+ */
+export const COPIES_AHEAD = 6
 
 /** Waits before the 1st, 2nd and 3rd retry of a failed upload. */
 export const PUT_RETRY_DELAYS_MS = [1000, 3000, 9000]
@@ -109,6 +117,8 @@ export function etaLabel(seconds: number | null) {
 
 export class UploadQueue {
   private next = 0
+  /** Copies being made (or made) for photos not yet taken by an upload slot, by item index. */
+  private readonly ahead = new Map<number, Promise<{ copies: Copies } | { error: unknown }>>()
   private cancelled = false
   private stopped: StopUpload | null = null
   private gate: { promise: Promise<void>; open: () => void } | null = null
@@ -213,14 +223,35 @@ export class UploadQueue {
     }
   }
 
-  private async one(item: QueueItem): Promise<ItemResult> {
-    let copies: Copies
-    try {
-      copies = await this.o.deps.copies(item.file)
-    } catch (e) {
+  /** Starts making the copies of photo `index` (once). A failure is kept, to be told when that photo's turn comes. */
+  private prepare(index: number, force = false) {
+    if (index >= this.o.items.length || this.ahead.has(index) || (!force && (this.cancelled || this.stopped))) return
+    this.ahead.set(
+      index,
+      this.o.deps.copies(this.o.items[index].file).then(
+        (copies) => ({ copies }),
+        (error: unknown) => ({ error }),
+      ),
+    )
+  }
+
+  /** The copies of photo `index`, and the next few started. */
+  private takeCopies(index: number) {
+    this.prepare(index, true)
+    for (let i = index + 1; i <= index + COPIES_AHEAD; i++) this.prepare(i)
+    const made = this.ahead.get(index)!
+    this.ahead.delete(index)
+    return made
+  }
+
+  private async one(item: QueueItem, made: Promise<{ copies: Copies } | { error: unknown }>): Promise<ItemResult> {
+    const prepared = await made
+    if ('error' in prepared) {
+      const e = prepared.error
       if (e instanceof Undecodable) return { key: item.key, outcome: 'skipped', reason: 'This photo could not be read' }
       return { key: item.key, outcome: 'failed', error: (e as Error).message || 'Could not make the preview' }
     }
+    const { copies } = prepared
     const body: UploadSign = {
       selectionId: this.o.selectionId,
       photoId: item.photoId,
@@ -248,8 +279,13 @@ export class UploadQueue {
       return again[which]
     }
     try {
-      await this.putWithRetry(copies.preview, links.preview, () => fresh('preview'))
-      await this.putWithRetry(copies.thumb, links.thumb, () => fresh('thumb'))
+      // Both copies go up together (each has its own link); the photo moves on once both have finished, one way or the other.
+      const both = await Promise.allSettled([
+        this.putWithRetry(copies.preview, links.preview, () => fresh('preview')),
+        this.putWithRetry(copies.thumb, links.thumb, () => fresh('thumb')),
+      ])
+      const failures = both.filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => r.reason as unknown)
+      if (failures.length) throw failures.find((f) => f instanceof StopUpload) ?? failures[0]
     } catch (e) {
       if (e instanceof StopUpload && e.message === 'duplicate') return { key: item.key, outcome: 'skipped', reason: 'Already uploaded' }
       throw e
@@ -291,9 +327,10 @@ export class UploadQueue {
       await this.hold()
       // Another worker may have taken the last photo while this one waited.
       if (this.cancelled || this.stopped || this.next >= this.o.items.length) return
-      const item = this.o.items[this.next++]
+      const index = this.next++
+      const item = this.o.items[index]
       try {
-        const r = await this.one(item)
+        const r = await this.one(item, this.takeCopies(index))
         if (r.outcome === 'uploaded') this.unreachable = 0
         this.finish(r)
       } catch (e) {

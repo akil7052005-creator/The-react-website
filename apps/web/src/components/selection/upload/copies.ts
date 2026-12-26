@@ -64,7 +64,7 @@ async function embeddedPreview(bytes: Uint8Array): Promise<ImageBitmap | null> {
 
 type Canvas = OffscreenCanvas | HTMLCanvasElement
 
-function draw(bmp: ImageBitmap, width: number, height: number): Canvas {
+function draw(bmp: ImageBitmap | Canvas, width: number, height: number): Canvas {
   const canvas: Canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : Object.assign(document.createElement('canvas'), { width, height })
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
   ctx.fillStyle = '#fff' // transparent PNGs become white, not black
@@ -80,12 +80,10 @@ function toBlob(canvas: Canvas, type: string, quality: number): Promise<Blob> {
 }
 
 /**
- * One copy: WebP when the browser really encodes it (the blob's type says so: Safari quietly
+ * One copy of a canvas: WebP when the browser really encodes it (the blob's type says so: Safari quietly
  * returns PNG), else JPEG. `want` forces a format so both copies match.
  */
-async function encode(bmp: ImageBitmap, maxEdge: number, q: { webp: number; jpeg: number }, want?: 'webp' | 'jpeg') {
-  const size = fitWithin(bmp.width, bmp.height, maxEdge)
-  const canvas = draw(bmp, size.width, size.height)
+async function encode(canvas: Canvas, q: { webp: number; jpeg: number }, want?: 'webp' | 'jpeg') {
   if (want !== 'jpeg') {
     const webp = await toBlob(canvas, 'image/webp', q.webp)
     if (webp.type === 'image/webp') return { blob: webp, format: 'webp' as const }
@@ -99,24 +97,39 @@ async function encode(bmp: ImageBitmap, maxEdge: number, q: { webp: number; jpeg
  */
 export async function makeCopies(file: Blob, opts: { raw: boolean; data?: ArrayBuffer }): Promise<Copies> {
   const data = opts.data ?? (await file.arrayBuffer())
-  const sha256 = await sha256Hex(data)
+  // The fingerprint is worked out beside decoding the photo (it is a separate native job), not before it.
+  const hash = sha256Hex(data)
+  hash.catch(() => undefined)
   let bmp = await decode(file)
   let fromPreview = false
   if (!bmp && opts.raw) {
     bmp = await embeddedPreview(new Uint8Array(data))
     fromPreview = !!bmp
   }
+  const originalWidth = bmp?.width ?? 0
+  const originalHeight = bmp?.height ?? 0
   if (!bmp) throw new Undecodable()
   try {
-    const preview = await encode(bmp, PREVIEW_EDGE_PX, { webp: PREVIEW_WEBP_QUALITY, jpeg: PREVIEW_JPEG_QUALITY })
-    const thumb = await encode(bmp, THUMB_EDGE_PX, { webp: THUMB_WEBP_QUALITY, jpeg: THUMB_JPEG_QUALITY }, preview.format)
+    // The full-size picture is scaled down once (to the preview); the thumbnail is made from that preview, which is far
+    // cheaper than scaling a 24 MP picture a second time. Both copies are then encoded together.
+    const big = fitWithin(bmp.width, bmp.height, PREVIEW_EDGE_PX)
+    const previewCanvas = draw(bmp, big.width, big.height)
+    const small = fitWithin(big.width, big.height, THUMB_EDGE_PX)
+    const thumbCanvas = draw(previewCanvas, small.width, small.height)
+    bmp.close()
+    const [preview, thumbTry] = await Promise.all([
+      encode(previewCanvas, { webp: PREVIEW_WEBP_QUALITY, jpeg: PREVIEW_JPEG_QUALITY }),
+      encode(thumbCanvas, { webp: THUMB_WEBP_QUALITY, jpeg: THUMB_JPEG_QUALITY }),
+    ])
+    // Both copies are the same format: if the browser gave the two different ones, the thumbnail follows the preview.
+    const thumb = thumbTry.format === preview.format ? thumbTry : await encode(thumbCanvas, { webp: THUMB_WEBP_QUALITY, jpeg: THUMB_JPEG_QUALITY }, preview.format)
     return {
       preview: preview.blob,
       thumb: thumb.blob,
       format: preview.format,
-      originalWidth: fromPreview ? null : bmp.width,
-      originalHeight: fromPreview ? null : bmp.height,
-      sha256,
+      originalWidth: fromPreview ? null : originalWidth,
+      originalHeight: fromPreview ? null : originalHeight,
+      sha256: await hash,
     }
   } finally {
     bmp.close()

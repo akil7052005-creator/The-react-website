@@ -8,7 +8,11 @@ import { peopleBase, type UploadReading } from '../reading'
 import { closeAccurate, loadAccurate } from './pool'
 import { createAccurateRun, includeRead, lookAgain, readAndSend, readGuests, type AccurateRun } from './run'
 
-/** Photos read at the same time: while one photo's faces are being read, the next one's are being found. */
+/**
+ * Photos read at the same time, at least: while one photo's faces are being read, the next one's are being found.
+ * Once the engine is open this grows to one more than it has workers, so a worker is never idle while a photo waits
+ * for the server's answer (that wait holds a photo's place but uses none of the computer).
+ */
 const PHOTOS_AT_ONCE = 2
 
 export function createAccurateUploadReader(projectId: string, onChange: (r: UploadReading) => void) {
@@ -39,6 +43,7 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
   }
 
   const queue: { file: Blob; photoId: string }[] = []
+  let atOnce = PHOTOS_AT_ONCE
   let active = 0
   let idle: (() => void)[] = []
   const settle = () => {
@@ -48,7 +53,7 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
     }
   }
   const pump = () => {
-    while (active < PHOTOS_AT_ONCE && queue.length && !stopped) {
+    while (active < atOnce && queue.length && !stopped) {
       const { file, photoId } = queue.shift()!
       active++
       void (async () => {
@@ -67,6 +72,14 @@ export function createAccurateUploadReader(projectId: string, onChange: (r: Uplo
     }
     settle()
   }
+
+  ready.then(
+    ({ pool }) => {
+      atOnce = Math.max(PHOTOS_AT_ONCE, pool.size + 1)
+      pump()
+    },
+    () => undefined,
+  )
 
   return {
     state,

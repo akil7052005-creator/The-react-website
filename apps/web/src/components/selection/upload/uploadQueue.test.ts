@@ -1,7 +1,7 @@
 import type { UploadSign } from '@weddyzone/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { Undecodable, type Copies } from './copies'
-import { etaLabel, PUT_RETRY_DELAYS_MS, STOP_AFTER_UNREACHABLE, UNREACHABLE_MESSAGE, UploadQueue, type QueueDeps, type QueueItem } from './uploadQueue'
+import { COPIES_AHEAD, etaLabel, PUT_RETRY_DELAYS_MS, STOP_AFTER_UNREACHABLE, UNREACHABLE_MESSAGE, UploadQueue, type QueueDeps, type QueueItem } from './uploadQueue'
 
 const blob = (n: number) => new Blob([new Uint8Array(n)])
 const copies = (name: string): Copies => ({ preview: blob(300), thumb: blob(30), format: 'webp', originalWidth: 6000, originalHeight: 4000, sha256: name.padEnd(64, '0').slice(0, 64) })
@@ -202,6 +202,71 @@ describe('UploadQueue', () => {
     expect(f.signed).toHaveLength(0)
     q.cancel()
     expect((await run).cancelled).toBe(true)
+  })
+
+  it('PUTs the preview and the thumbnail together, not one after the other', async () => {
+    const started: string[] = []
+    const release: (() => void)[] = []
+    const f = fakeDeps({
+      put: (url) => {
+        started.push(url.split('-')[0])
+        return new Promise<void>((r) => release.push(r))
+      },
+    })
+    const q = new UploadQueue({ selectionId: 's', items: [item('a.jpg')], concurrency: 1, deps: f.deps })
+    const run = q.run()
+    await vi.waitFor(() => expect(started).toEqual(['prev', 'thumb'])) // both going before either has finished
+    release.forEach((r) => r())
+    await run
+    expect(f.completed).toEqual(['p1'])
+  })
+
+  it('a failed copy does not leave the other one running: the photo fails once both have finished', async () => {
+    const f = fakeDeps({
+      put: async (url) => {
+        if (url.startsWith('prev-')) throw { status: 422, message: 'Refused' }
+      },
+    })
+    const q = new UploadQueue({ selectionId: 's', items: [item('a.jpg'), item('b.jpg')], concurrency: 1, deps: f.deps })
+    await q.run()
+    expect(q.state).toMatchObject({ done: 2, failed: 2, uploaded: 0 })
+    expect(f.completed).toEqual([])
+  })
+
+  it('makes the next photos’ copies while the first is still uploading, but only a few ahead', async () => {
+    const made: string[] = []
+    let release: () => void = () => {}
+    const f = fakeDeps({
+      copies: async (file) => {
+        made.push(file.name)
+        return copies(file.name)
+      },
+      put: () => new Promise<void>((r) => (release = r)),
+    })
+    const items = Array.from({ length: 30 }, (_, i) => item(`IMG_${i}.jpg`))
+    const q = new UploadQueue({ selectionId: 's', items, concurrency: 1, deps: f.deps })
+    void q.run()
+    await vi.waitFor(() => expect(made.length).toBeGreaterThan(1))
+    // Photo 0 is stuck uploading; 1..COPIES_AHEAD have their copies made, no more.
+    expect(made).toEqual(items.slice(0, COPIES_AHEAD + 1).map((i) => i.file.name))
+    q.cancel()
+    release()
+  })
+
+  it('photos still finish in a clean order and each copy is made only once', async () => {
+    const made: string[] = []
+    const f = fakeDeps({
+      copies: async (file) => {
+        made.push(file.name)
+        return copies(file.name)
+      },
+    })
+    const items = Array.from({ length: 25 }, (_, i) => item(`IMG_${i}.jpg`))
+    const q = new UploadQueue({ selectionId: 's', items, concurrency: 4, deps: f.deps })
+    await q.run()
+    expect(q.state).toMatchObject({ done: 25, uploaded: 25 })
+    expect([...made].sort()).toEqual(items.map((i) => i.file.name).sort())
+    expect(new Set(made).size).toBe(25)
   })
 
   it('formats the time left', () => {

@@ -48,11 +48,16 @@ export class UploadLimitsService {
     return r._sum.size ?? 0
   }
 
-  async forStudio(studioId: string): Promise<UploadLimitsDto> {
+  /**
+   * `withStorage` false skips the studio-wide storage total (a sum over every file the studio has, so it grows with the
+   * studio): the photo upload's sign and complete calls only need to know whether the studio may upload, and ask this
+   * twice for every photo. The storage fields are then 0 / unlimited and must not be shown.
+   */
+  async forStudio(studioId: string, withStorage = true): Promise<UploadLimitsDto> {
     const eff = await this.plans.effective(studioId)
     const limits = this.plans.limits(eff.plan) as PlanLimits
     const storageGb = limits.storageGb
-    const used = await this.storageUsed(studioId)
+    const used = withStorage ? await this.storageUsed(studioId) : 0
     const grace = eff.status === 'GRACE' ? graceEnd(stateOf(eff.subscription), await this.settings.alerts()).toISOString() : null
     return {
       planCode: eff.plan.code,
