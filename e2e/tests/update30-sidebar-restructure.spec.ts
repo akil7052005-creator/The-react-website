@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { login, openNavGroup, uniqueTag } from './helpers'
 
 // The sidebar's Booking & Quotation (Quotation | Booking tabs), Reminders (Customer | Photo Selection | Team tabs) and
 // Team members (what Staff reminders was). Each tab is the existing page as it was; the old addresses still open them.
@@ -20,6 +20,7 @@ test('Booking & Quotation: the Quotation and Booking tabs show the existing page
   const booking = await page.request.post('/api/v1/bookings', { data: { customerName: customer, phone: '98405 11111', eventName: 'Wedding', eventDate: iso(40), orderPrice: 150000, advance: 0 } })
   expect(booking.status()).toBe(201)
 
+  await openNavGroup(page, 'Business')
   await sidebar(page).getByRole('link', { name: 'Booking & Quotation' }).click()
   if (f.quotations) {
     await expect(page).toHaveURL(/\/booking-quotation\/quotation$/)
@@ -46,6 +47,7 @@ test('Booking & Quotation: the Quotation and Booking tabs show the existing page
 test('Reminders: Customer, Photo Selection and Team tabs show the existing reminders', async ({ page }) => {
   await login(page)
   const f = await features(page)
+  await openNavGroup(page, 'Business')
   await sidebar(page).getByRole('link', { name: /Reminders$/ }).click()
   await expect(page).toHaveURL(/\/reminders\/customers$/)
   await expect(tab(page, 'Customer')).toHaveAttribute('aria-selected', 'true')
@@ -94,6 +96,7 @@ test('Reminders: Customer, Photo Selection and Team tabs show the existing remin
 
 test('Team members is what Staff reminders was; the old address and its Templates tab still open it', async ({ page }) => {
   await login(page)
+  await openNavGroup(page, 'Business')
   await sidebar(page).getByRole('link', { name: 'Team members' }).click()
   await expect(page).toHaveURL(/\/team-members$/)
   await expect(page.getByRole('heading', { name: 'Team members', level: 1 })).toBeVisible()

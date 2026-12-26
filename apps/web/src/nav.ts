@@ -7,7 +7,8 @@ export const BOOKING_QUOTATION = { quotation: '/booking-quotation/quotation', bo
 export const REMINDERS = { customer: '/reminders/customers', photoSelection: '/reminders/photo-selection', team: '/reminders/team' } as const
 export const TEAM_MEMBERS = '/team-members'
 
-// Sidebar menu, grouped into sections. Add a page here and in main.tsx.
+// Sidebar menu: Dashboard on its own, then four collapsible groups (Services, Business, Plans & Wallet, Account) with
+// the links nested under them. Add a page here and in main.tsx.
 // Icons are Bootstrap Icons names: https://icons.getbootstrap.com
 export interface NavItem {
   to: string
@@ -23,22 +24,35 @@ export interface NavItem {
   hiddenByServerFlag?: 'faceRecognitionLive'
   /** Shows a "VIP" badge to studios not on VIP. */
   vipBadge?: boolean
-  /** A collapsible group: the item expands to these sub-items (its own `to` is the group's path prefix). */
-  children?: NavItem[]
 }
 
-const allSections: { label: string; items: NavItem[] }[] = [
+/** Dashboard stands alone at the top of the sidebar: one row, no sub-options. */
+export const navDashboard: NavItem = { to: '/', label: 'Dashboard', icon: 'grid-1x2', featureKey: 'dashboard' }
+
+/** One collapsible main item of the sidebar and the links nested under it. Only one group is open at a time. */
+export interface NavGroupDef {
+  key: string
+  label: string
+  /** The Bootstrap Icons name shown on the main item's row. */
+  icon: string
+  items: NavItem[]
+}
+
+const allSections: NavGroupDef[] = [
   {
+    key: 'services',
     label: 'Services',
+    icon: 'collection',
     items: [
-      { to: '/', label: 'Dashboard', icon: 'grid-1x2', featureKey: 'dashboard' },
       { to: '/photo-selection', label: 'Photo Selection', icon: 'images', featureKey: 'photoSelection' },
       { to: '/face-recognition', label: 'Face Recognition', icon: 'person-bounding-box', featureKey: 'faceRecognitionLive', serverFlag: 'faceRecognitionLive', vipBadge: true },
       { to: '/face-recognition', label: 'AI Face Recognition', icon: 'person-bounding-box', featureKey: 'faceRecognition', flag: 'faceRecognition', hiddenByServerFlag: 'faceRecognitionLive' },
     ],
   },
   {
+    key: 'business',
     label: 'Business',
+    icon: 'briefcase',
     items: [
       // Quotation and Booking tabs (the Quotation tab only while Quotations is on).
       { to: '/booking-quotation', label: NAV_LABELS.bookingQuotation, icon: 'journal-bookmark', featureKey: 'bookingQuotation' },
@@ -55,7 +69,9 @@ const allSections: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
+    key: 'plans-wallet',
     label: 'Plans & Wallet',
+    icon: 'wallet',
     items: [
       { to: '/subscriptions', label: 'All Subscriptions', icon: 'box-seam', featureKey: 'subscriptions' },
       { to: '/my-subscription', label: 'My Subscription', icon: 'patch-check', featureKey: 'mySubscription' },
@@ -65,12 +81,15 @@ const allSections: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
+    key: 'account',
     label: 'Account',
+    icon: 'person-gear',
     items: [
       { to: '/profile', label: 'My Profile', icon: 'person-circle', featureKey: 'profile' },
       { to: '/help', label: 'Help Center', icon: 'question-circle', featureKey: 'help' },
       { to: '/support', label: 'Support Tickets', icon: 'headset', featureKey: 'support' },
       { to: '/settings', label: 'Settings', icon: 'gear', featureKey: 'settings' },
+      { to: '/logout', label: 'Logout', icon: 'box-arrow-left', featureKey: 'logout' },
     ],
   },
 ]

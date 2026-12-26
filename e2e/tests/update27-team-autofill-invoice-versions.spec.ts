@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { login, openNavGroup, uniqueTag } from './helpers'
 
 // Assign team starts from the linked quotation; the Captain may also be a member; editing a booking's advance
 // makes a new invoice version; Gallery Banner is out of the sidebar. WA_SHOTS=<folder> keeps screenshots.
@@ -134,6 +134,7 @@ test('editing the advance makes a new invoice; the dialog shows the latest and k
 test('Gallery Banner is not in the sidebar; its page still opens', async ({ page }) => {
   await login(page)
   const sidebar = page.locator('aside.sidebar')
+  await openNavGroup(page, 'Business')
   await expect(sidebar.getByRole('link', { name: 'Billing' })).toBeVisible()
   await expect(sidebar.getByText('Gallery Banner')).toHaveCount(0)
   if (shots) await page.screenshot({ path: `${shots}/sidebar.png` })

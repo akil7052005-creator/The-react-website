@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { closeNewInvoicePopup, login, uniqueTag } from './helpers'
+import { closeNewInvoicePopup, login, openNavGroup, uniqueTag } from './helpers'
 
 // Reminders: the sidebar group, bookings (payments → Due/Status), booking reminders from a template
 // (scheduled, and Send now through the studio's WhatsApp), staff duty reminders, templates, and the
@@ -33,8 +33,9 @@ test('sidebar group; booking with payments; a template reminder scheduled and on
 
   if (desktop(page)) {
     // Reminders under Business, right after Expenses; it opens on its Customer tab.
+    await openNavGroup(page, 'Business')
     await expect(page.locator('aside.sidebar').getByRole('link', { name: /Reminders$/ })).toBeVisible()
-    const labels = await page.locator('.nav-section').filter({ hasText: 'Billing' }).locator('.nav-link > span').allInnerTexts()
+    const labels = await page.locator('#nav-group-business .nav-link > span').allInnerTexts()
     expect(labels.slice(labels.indexOf('Billing'), labels.indexOf('Billing') + 3)).toEqual(['Billing', 'Expenses', 'Reminders'])
     await page.locator('aside.sidebar').getByRole('link', { name: /Reminders$/ }).click()
     await expect(page).toHaveURL(/\/reminders\/customers$/)

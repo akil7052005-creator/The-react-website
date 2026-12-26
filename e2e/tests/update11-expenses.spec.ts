@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { login, openNavGroup, uniqueTag } from './helpers'
 
 // Expenses: sidebar → Page 1 → Add expenses (several rows) → Page 2 with a running Total row,
 // the Expenses popup in the order added, edit and delete, and a new category from the dropdown.
@@ -28,7 +28,8 @@ test('Expenses sits below Billing; three rows save as one entry; the Total row a
 
   // Sidebar: Expenses right below Billing.
   if ((page.viewportSize()?.width ?? 1366) > 1024) {
-    const labels = await page.locator('.nav-section').filter({ hasText: 'Billing' }).locator('.nav-link span').allInnerTexts()
+    await openNavGroup(page, 'Business')
+    const labels = await page.locator('#nav-group-business .nav-link span').allInnerTexts()
     expect(labels.slice(labels.indexOf('Billing'), labels.indexOf('Billing') + 2)).toEqual(['Billing', 'Expenses'])
   }
   await page.goto('/expenses')

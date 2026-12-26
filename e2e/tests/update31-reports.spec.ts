@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { login, uniqueTag } from './helpers'
+import { login, openNavGroup, uniqueTag } from './helpers'
 
 // Reports: sidebar item below Team members, the same figures as Billing and Expenses, one booking opened,
 // Excel and PDF downloads. The page only reads.
@@ -21,7 +21,7 @@ const card = (page: Page, label: string | RegExp) =>
     .locator('.stat-value')
 
 async function openReports(page: Page) {
-  if (phone(page)) await page.getByRole('button', { name: 'Open menu' }).click()
+  await openNavGroup(page, 'Business')
   await page.locator('aside.sidebar').getByRole('link', { name: 'Reports' }).click()
   await expect(page).toHaveURL(/\/reports/)
   await expect(page.getByRole('heading', { name: 'Reports', exact: true, level: 1 })).toBeVisible()
@@ -136,11 +136,17 @@ test('every other sidebar link still opens its page', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message))
   await login(page)
   const links = page.locator('aside.sidebar nav a.nav-link')
+  await openNavGroup(page, 'Business')
   await expect(links.filter({ hasText: 'Reports' })).toBeVisible()
-  const targets = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')!))
+  // Logout is a sidebar link too (in Account); it would end the session, so it is left out of the walk.
+  const targets = (await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')!))).filter((h) => h !== '/logout')
   expect(targets).toContain('/reports')
   for (const href of targets) {
-    await page.locator(`aside.sidebar nav a.nav-link[href="${href}"]`).click()
+    const link = page.locator(`aside.sidebar nav a.nav-link[href="${href}"]`)
+    // Open the group the link sits in (the toggle is its group's first button).
+    const toggle = link.locator('xpath=ancestor::div[contains(@class,"nav-group")]').getByRole('button').first()
+    if ((await toggle.count()) && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+    await link.click()
     await expect(page, href).toHaveURL(new RegExp(href === '/' ? '/$' : href))
     await expect(page.getByRole('heading', { level: 1 }).first(), href).toBeVisible()
     await expect(page.getByText(/Something went wrong|Page not found/), href).toHaveCount(0)

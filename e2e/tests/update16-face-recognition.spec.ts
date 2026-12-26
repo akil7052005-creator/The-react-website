@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { gradientPng } from '../../apps/api/src/common/png'
-import { login, uniqueTag } from './helpers'
+import { login, openNavGroup, uniqueTag } from './helpers'
 
 // Face Recognition end to end (FACE_RECOGNITION_ENABLED=true, demo studio on VIP). Skipped in a normal run
 // (flag off). Faces are read in the browser, so the guest's photo is sent straight to the server here and the
@@ -47,10 +47,10 @@ test('studio: the sidebar item, enable for an event, set up the QR', async ({ pa
     expect(r.ok()).toBe(true)
   }
 
-  // Directly below Photo Selection.
-  const nav = page.locator('.nav-section').first().locator('.nav-link')
-  const labels = await nav.allInnerTexts()
-  expect(labels.map((l) => l.trim()).slice(0, 3)).toEqual(['Dashboard', 'Photo Selection', 'Face Recognition'])
+  // Directly below Photo Selection, in the Services group.
+  await openNavGroup(page, 'Services')
+  const labels = await page.locator('#nav-group-services .nav-link').allInnerTexts()
+  expect(labels.map((l) => l.trim()).slice(0, 2)).toEqual(['Photo Selection', 'Face Recognition'])
 
   await page.getByRole('link', { name: 'Face Recognition' }).click()
   await expect(page.getByRole('heading', { name: 'Face Recognition', level: 1 })).toBeVisible()

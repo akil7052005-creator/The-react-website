@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { login } from './helpers'
+import { login, openNavGroup } from './helpers'
 
 // A tab opened before a deploy asks for a page file the new version no longer has; the live site answers a
 // removed file with an HTML page. That used to show "Something went wrong" whenever the user changed pages.
@@ -14,6 +14,7 @@ test('a page whose file was replaced by a deploy reloads once and opens, not "So
   let asked = 0
   // The first request for the Expenses page's code gets what the live site gives for a removed file.
   await page.route(/\/(src\/pages\/Expenses\.tsx|assets\/Expenses-[\w-]+\.js)/, (route) => (asked++ === 0 ? route.fulfill(GONE) : route.continue()))
+  await openNavGroup(page, 'Business')
   await page.locator('aside.sidebar').getByRole('link', { name: 'Expenses' }).click()
   await expect(page.getByRole('heading', { name: 'Expenses', level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Something went wrong')).toHaveCount(0)
@@ -27,6 +28,7 @@ test('if the new version still can’t load (a real outage), it reloads once, th
     asked++
     return route.fulfill(GONE)
   })
+  await openNavGroup(page, 'Business')
   await page.locator('aside.sidebar').getByRole('link', { name: 'Expenses' }).click()
   await expect(page.getByText('A new version is available')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()

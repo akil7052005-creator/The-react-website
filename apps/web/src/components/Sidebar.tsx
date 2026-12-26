@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Link, useLocation } from 'react-router-dom'
-import { navSections, type NavItem } from '../nav'
+import { navDashboard, navSections, type NavItem } from '../nav'
 import FeatureTooltip from './FeatureTooltip'
 import { useMe } from '../auth/AuthProvider'
 import { liveFeatureInfo } from '../lib/liveFeatures'
@@ -14,70 +14,76 @@ const planTag = (plan: { code: string; name: string }) => {
   return name.length <= 12 ? name : (name.split(/\s+/)[0] ?? name)
 }
 
-const groupKey = (item: NavItem) => `wz.nav.${item.featureKey}.open`
-/** The open / closed state this session (sessionStorage can be blocked: then it just isn't remembered). */
-function readOpen(item: NavItem): boolean | null {
+/** Is the current address this page, or a page under it? "/" is only the dashboard itself. */
+const isInside = (pathname: string, to: string) => (to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`))
+
+const OPEN_STORAGE = 'wz.nav.open'
+/** The group left open earlier this session (sessionStorage can be blocked: then it just isn't remembered). */
+function readOpen(): string | null {
   try {
-    const v = sessionStorage.getItem(groupKey(item))
-    return v === null ? null : v === '1'
+    return sessionStorage.getItem(OPEN_STORAGE) || null
   } catch {
     return null
   }
 }
-function writeOpen(item: NavItem, open: boolean) {
+function writeOpen(key: string | null) {
   try {
-    sessionStorage.setItem(groupKey(item), open ? '1' : '0')
+    if (key) sessionStorage.setItem(OPEN_STORAGE, key)
+    else sessionStorage.removeItem(OPEN_STORAGE)
   } catch {
     /* not remembered */
   }
 }
 
-/**
- * A collapsible item (Reminders ▸). Closed by default; clicking only opens / closes it (no navigation).
- * Opens by itself on one of its pages, and remembers open / closed for the session.
- */
-function NavGroup({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
-  const { pathname } = useLocation()
-  const inside = pathname === item.to || pathname.startsWith(`${item.to}/`)
-  const [open, setOpen] = useState(() => inside || (readOpen(item) ?? false))
-  // Arriving on one of its pages opens it (adjusted during render, not in an effect).
-  const [wasInside, setWasInside] = useState(inside)
-  if (inside !== wasInside) {
-    setWasInside(inside)
-    if (inside && !open) setOpen(true)
-  }
-  const toggle = () => {
-    writeOpen(item, !open)
-    setOpen(!open)
-  }
-  const id = `nav-group-${item.featureKey}`
-  return (
-    <div className={`nav-group${open ? ' open' : ''}`}>
-      <button type="button" className={`nav-link nav-group-toggle${inside ? ' has-active' : ''}`} aria-expanded={open} aria-controls={id} onClick={toggle}>
-        <i className={`bi bi-${item.icon}`} />
-        <span>{item.label}</span>
-        <i className="bi bi-chevron-right nav-group-caret" aria-hidden="true" />
-      </button>
-      <div id={id} className="nav-sub-wrap" aria-hidden={!open}>
-        <div className="nav-sub">
-          {item.children?.map((c) => (
-            <NavLink key={c.to} to={c.to} className="nav-link nav-sublink" onClick={onNavigate} tabIndex={open ? undefined : -1}>
-              <i className={`bi bi-${c.icon}`} />
-              <span>{c.label}</span>
-            </NavLink>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function Sidebar({ onNavigate }: { onNavigate: () => void }) {
   const me = useMe()
   const { studio } = me
+  const { pathname } = useLocation()
   const features = liveFeatureInfo(me)
   // Face Recognition is VIP-only, except on a live Free trial (the server says so): then the "VIP" tag would mislead.
   const faceOpen = useFaceSummary(me.features.faceRecognitionLive === true && studio.plan.code !== 'ALL_ACCESS').data?.canEnable === true
+
+  // The links this studio can see in each group (the same switches as before); a group with none is left out.
+  const shown = (item: NavItem) => !(item.serverFlag && !me.features[item.serverFlag]) && !(item.hiddenByServerFlag && me.features[item.hiddenByServerFlag])
+  const groups = navSections.map((g) => ({ ...g, items: g.items.filter(shown) })).filter((g) => g.items.length > 0)
+
+  // Only one group is open at a time. The group holding the current page opens on load and on every move to one of
+  // its pages (adjusted while rendering, not in an effect); on a page outside the groups (Dashboard) nothing changes.
+  const current = groups.find((g) => g.items.some((i) => isInside(pathname, i.to)))?.key ?? null
+  const [open, setOpen] = useState<string | null>(() => {
+    const kept = readOpen()
+    return current ?? (groups.some((g) => g.key === kept) ? kept : null)
+  })
+  const [seenPath, setSeenPath] = useState(pathname)
+  if (pathname !== seenPath) {
+    setSeenPath(pathname)
+    if (current && current !== open) setOpen(current)
+  }
+  const toggle = (key: string) => {
+    const next = open === key ? null : key
+    writeOpen(next)
+    setOpen(next)
+  }
+
+  /** One link (with its feature tooltip and badges). Links inside a closed group can't be tabbed to. */
+  const link = (item: NavItem, sub: boolean, focusable = true) => {
+    const feat = features[item.featureKey]
+    const a = (
+      <NavLink to={item.to} end={item.to === '/'} className={`nav-link ${sub ? 'nav-sublink' : 'nav-main'}`} onClick={onNavigate} tabIndex={focusable ? undefined : -1}>
+        <i className={`bi bi-${item.icon}`} />
+        <span>{item.label}</span>
+        {item.badge && <span className="nav-badge">{item.badge}</span>}
+        {item.vipBadge && studio.plan.code !== 'ALL_ACCESS' && !faceOpen && <span className="nav-badge">VIP</span>}
+      </NavLink>
+    )
+    return feat ? (
+      <FeatureTooltip key={item.to} feature={feat} position="right" width={310} delay={100}>
+        {a}
+      </FeatureTooltip>
+    ) : (
+      <div key={item.to}>{a}</div>
+    )
+  }
 
   return (
     <aside className="sidebar">
@@ -93,33 +99,24 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
       </Link>
 
       <nav className="nav">
-        {navSections.map((section) => (
-          <div className="nav-section" key={section.label}>
-            <p className="nav-label">{section.label}</p>
-            {section.items.map((item) => {
-              if (item.serverFlag && !me.features[item.serverFlag]) return null
-              if (item.hiddenByServerFlag && me.features[item.hiddenByServerFlag]) return null
-              if (item.children) return <NavGroup key={item.to} item={item} onNavigate={onNavigate} />
-              const feat = features[item.featureKey]
-              const link = (
-                <NavLink to={item.to} end={item.to === '/'} className="nav-link" onClick={onNavigate}>
-                  <i className={`bi bi-${item.icon}`} />
-                  <span>{item.label}</span>
-                  {item.badge && <span className="nav-badge">{item.badge}</span>}
-                  {item.vipBadge && studio.plan.code !== 'ALL_ACCESS' && !faceOpen && <span className="nav-badge">VIP</span>}
-                </NavLink>
-              )
-
-              return feat ? (
-                <FeatureTooltip key={item.to} feature={feat} position="right" width={310} delay={100}>
-                  {link}
-                </FeatureTooltip>
-              ) : (
-                <div key={item.to}>{link}</div>
-              )
-            })}
-          </div>
-        ))}
+        {/* Dashboard: one row, straight to the dashboard. */}
+        <div className="nav-section nav-acc">{link(navDashboard, false)}</div>
+        {groups.map((g) => {
+          const isOpen = open === g.key
+          const id = `nav-group-${g.key}`
+          return (
+            <div className={`nav-section nav-acc nav-group${isOpen ? ' open' : ''}`} key={g.key}>
+              <button type="button" className={`nav-link nav-main nav-group-toggle${current === g.key ? ' has-active' : ''}`} aria-expanded={isOpen} aria-controls={id} onClick={() => toggle(g.key)}>
+                <i className={`bi bi-${g.icon}`} aria-hidden="true" />
+                <span>{g.label}</span>
+                <i className="bi bi-chevron-right nav-group-caret" aria-hidden="true" />
+              </button>
+              <div id={id} className="nav-sub-wrap" aria-hidden={!isOpen}>
+                <div className="nav-sub">{g.items.map((item) => link(item, true, isOpen))}</div>
+              </div>
+            </div>
+          )
+        })}
       </nav>
 
       <div className="sidebar-foot">
@@ -135,11 +132,6 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
             </Link>
           </FeatureTooltip>
         )}
-
-        <NavLink to="/logout" className="nav-link" onClick={onNavigate}>
-          <i className="bi bi-box-arrow-left" />
-          <span>Logout</span>
-        </NavLink>
       </div>
     </aside>
   )

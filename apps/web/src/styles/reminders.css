@@ -1,7 +1,8 @@
 /* Reminders: the sidebar group, Customer / Staff reminders pages, templates, reminder forms, and the
    Photo Selection Reminder button and popup. */
 
-/* Sidebar: Reminders ▾ with its two sub-items. */
+/* Sidebar (studio panel): Dashboard, then four collapsible groups (Services, Business, Plans & Wallet, Account) with their
+   links nested under them; one group open at a time (Sidebar.tsx). */
 .nav-group-toggle {
   width: 100%;
   border: 0;
@@ -57,6 +58,21 @@
   padding-top: 7px;
   padding-bottom: 7px;
   font-size: 13.5px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.66);
+}
+/* Main items (Dashboard and the four group rows): a little bigger and bolder than the links under them. */
+.nav-main {
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+.nav-section.nav-acc + .nav-section.nav-acc {
+  margin-top: 4px;
+}
+/* A closed group that holds the page you are on keeps its icon gold. */
+.nav-group:not(.open) .nav-group-toggle.has-active > i:first-child {
+  color: var(--gold-light);
 }
 .nav-sublink.active::before {
   left: -23px;

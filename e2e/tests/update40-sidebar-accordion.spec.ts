@@ -1,0 +1,129 @@
+import { expect, test, type Page } from '@playwright/test'
+import { login, openNavGroup } from './helpers'
+
+// The studio sidebar: Dashboard alone, then Services, Business, Plans & Wallet and Account as collapsible groups holding the
+// same links as before. One group is open at a time, and the group with the page you are on opens by itself.
+
+const GROUPS = ['Services', 'Business', 'Plans & Wallet', 'Account'] as const
+const sidebar = (page: Page) => page.locator('aside.sidebar')
+const toggle = (page: Page, name: string) => sidebar(page).getByRole('button', { name, exact: true })
+const expanded = async (page: Page) => {
+  const open: string[] = []
+  for (const g of GROUPS) if ((await toggle(page, g).getAttribute('aria-expanded')) === 'true') open.push(g)
+  return open
+}
+async function menu(page: Page) {
+  if ((page.viewportSize()?.width ?? 1366) <= 1024 && (await page.locator('.app.nav-open').count()) === 0) await page.getByRole('button', { name: 'Open menu' }).click()
+}
+
+test('Dashboard is a plain link; the four groups start closed on the dashboard and open one at a time', async ({ page }) => {
+  await login(page)
+  await menu(page)
+  await expect(sidebar(page).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/')
+  await expect(sidebar(page).getByRole('button', { name: 'Dashboard' })).toHaveCount(0)
+  expect(await expanded(page)).toEqual([])
+  await expect(sidebar(page).getByRole('link', { name: 'Billing' })).toHaveCount(0) // hidden while Business is closed
+
+  // Business opens and shows its links; Account then takes its place.
+  await toggle(page, 'Business').click()
+  expect(await expanded(page)).toEqual(['Business'])
+  for (const name of ['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website']) await expect(sidebar(page).locator('#nav-group-business').getByRole('link', { name })).toBeVisible()
+  await toggle(page, 'Account').click()
+  expect(await expanded(page)).toEqual(['Account'])
+  await expect(sidebar(page).getByRole('link', { name: 'Billing' })).toHaveCount(0)
+  for (const name of ['My Profile', 'Help Center', 'Support Tickets', 'Settings', 'Logout']) await expect(sidebar(page).getByRole('link', { name })).toBeVisible()
+  // A second click closes it.
+  await toggle(page, 'Account').click()
+  expect(await expanded(page)).toEqual([])
+  await expect(sidebar(page).getByRole('link', { name: 'Settings' })).toHaveCount(0)
+})
+
+test('main items are bigger and bolder than the indented, lighter links under them', async ({ page }) => {
+  await login(page)
+  await menu(page)
+  await toggle(page, 'Business').click()
+  const style = (loc: ReturnType<Page['locator']>) =>
+    loc.evaluate((el) => {
+      const s = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      return { size: parseFloat(s.fontSize), weight: Number(s.fontWeight), alpha: Number((s.color.match(/[\d.]+/g) ?? [])[3] ?? 1), x: r.x + parseFloat(s.paddingLeft) }
+    })
+  const main = await style(toggle(page, 'Business'))
+  const dashboard = await style(sidebar(page).getByRole('link', { name: 'Dashboard' }))
+  const sub = await style(sidebar(page).getByRole('link', { name: 'Billing' }))
+  expect(main.size).toBeGreaterThan(sub.size)
+  expect(main.weight).toBeGreaterThan(sub.weight)
+  expect(main.alpha).toBeGreaterThan(sub.alpha) // lighter, secondary text
+  expect(sub.x).toBeGreaterThan(main.x + 10) // indented
+  expect(dashboard.size).toBe(main.size) // Dashboard is a main item too
+})
+
+test('the group with the page you are on opens by itself, on load and when you move to another group', async ({ page }) => {
+  await login(page)
+  await page.goto('/billing')
+  await menu(page)
+  expect(await expanded(page)).toEqual(['Business'])
+  await expect(sidebar(page).getByRole('link', { name: 'Billing' })).toHaveClass(/active/)
+  // Another group's page, reached from the sidebar: that group opens, Business closes.
+  await openNavGroup(page, 'Account')
+  await sidebar(page).getByRole('link', { name: 'Settings' }).click()
+  await expect(page).toHaveURL(/\/settings\//)
+  await menu(page)
+  expect(await expanded(page)).toEqual(['Account'])
+  // A page reached any other way (the address bar) does the same.
+  await page.goto('/my-subscription')
+  await menu(page)
+  expect(await expanded(page)).toEqual(['Plans & Wallet'])
+  await expect(sidebar(page).getByRole('link', { name: 'My Subscription' })).toHaveClass(/active/)
+})
+
+test('every link in every group still opens its page; Logout is in Account', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await login(page)
+  const links: Record<(typeof GROUPS)[number], { name: string; url: RegExp }[]> = {
+    Services: [{ name: 'Photo Selection', url: /\/photo-selection$/ }],
+    Business: [
+      { name: 'Booking & Quotation', url: /\/booking-quotation\// },
+      { name: 'Billing', url: /\/billing$/ },
+      { name: 'Expenses', url: /\/expenses$/ },
+      { name: 'Reminders', url: /\/reminders\// },
+      { name: 'Team members', url: /\/team-members$/ },
+      { name: 'Reports', url: /\/reports/ },
+      { name: 'My Website', url: /\/my-website$/ },
+    ],
+    'Plans & Wallet': [
+      { name: 'All Subscriptions', url: /\/subscriptions$/ },
+      { name: 'My Subscription', url: /\/my-subscription$/ },
+      { name: 'VIP', url: /\/all-access$/ },
+      { name: 'WhatsApp Credit', url: /\/whatsapp-credit$/ },
+    ],
+    Account: [
+      { name: 'My Profile', url: /\/profile$/ },
+      { name: 'Help Center', url: /\/help$/ },
+      { name: 'Support Tickets', url: /\/support$/ },
+      { name: 'Settings', url: /\/settings\// },
+    ],
+  }
+  const ids = { Services: 'services', Business: 'business', 'Plans & Wallet': 'plans-wallet', Account: 'account' }
+  for (const g of GROUPS) {
+    for (const l of links[g]) {
+      await openNavGroup(page, g)
+      await sidebar(page).locator(`#nav-group-${ids[g]}`).getByRole('link', { name: l.name }).click()
+      await expect(page, l.name).toHaveURL(l.url)
+      await expect(page.getByRole('heading', { level: 1 }).first(), l.name).toBeVisible()
+      await expect(page.getByText(/Something went wrong|Page not found/), l.name).toHaveCount(0)
+    }
+  }
+  // Dashboard from anywhere.
+  await menu(page)
+  await sidebar(page).getByRole('link', { name: 'Dashboard' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByTestId('stat-cards')).toBeVisible()
+  // Logout, inside Account, opens the sign-out page.
+  await openNavGroup(page, 'Account')
+  await sidebar(page).getByRole('link', { name: 'Logout' }).click()
+  await expect(page).toHaveURL(/\/logout$/)
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  expect(errors).toEqual([])
+})

@@ -25,6 +25,18 @@ export function latestMailTo(to: string): { to: string; subject: string; text: s
   return mails.find((m) => m.to === to) ?? null
 }
 
+/**
+ * The studio sidebar's collapsible groups (Services, Business, Plans & Wallet, Account): opens one so its links can be
+ * clicked. Only one group is open at a time, so this also closes whichever other group was open. On a phone the menu is
+ * opened first. Does nothing if the group is already open.
+ */
+export async function openNavGroup(page: Page, group: 'Services' | 'Business' | 'Plans & Wallet' | 'Account') {
+  if ((page.viewportSize()?.width ?? 1366) <= 1024 && (await page.locator('.app.nav-open').count()) === 0) await page.getByRole('button', { name: 'Open menu' }).click()
+  const toggle = page.locator('aside.sidebar').getByRole('button', { name: group, exact: true })
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
+
 export const DEMO = { email: 'hello@goldenhour.studio', password: 'Golden@2026' }
 
 /**

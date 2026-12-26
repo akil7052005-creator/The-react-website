@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { login, uniqueTag } from './helpers'
+import { login, openNavGroup, uniqueTag } from './helpers'
 
 // Sidebar order (desktop and the phone menu), Reminders and Team members highlighted on their pages, and the Settings page,
 // whose sections edit the same settings as their original place.
@@ -11,20 +11,26 @@ async function openMenu(page: Page) {
   if (phone(page)) await page.getByRole('button', { name: 'Open menu' }).click()
 }
 
-test('sidebar order: Booking & Quotation, Reminders and Team members; Settings below Support Tickets', async ({ page }) => {
+test('sidebar: Dashboard alone, then Services, Business, Plans & Wallet and Account (one open at a time); Settings below Support Tickets', async ({ page }) => {
   await login(page)
   await openMenu(page)
   const sidebar = page.locator('aside.sidebar')
-  await expect(sidebar.getByRole('link', { name: /Team members$/ })).toBeVisible()
-  expect(await sidebar.locator('.nav-label').allInnerTexts()).toEqual(['SERVICES', 'BUSINESS', 'PLANS & WALLET', 'ACCOUNT'].map((s) => expect.stringMatching(new RegExp(`^${s}$`, 'i'))))
-  const items = (label: string) => sidebar.locator('.nav-section').filter({ has: page.locator('.nav-label', { hasText: new RegExp(`^${label}$`, 'i') }) }).locator('.nav-link:visible > span:first-of-type')
-  expect(await items('Services').allInnerTexts()).toEqual(['Dashboard', 'Photo Selection'])
+  // Dashboard is a plain link; the four groups are buttons that open their links.
+  await expect(sidebar.getByRole('link', { name: 'Dashboard' })).toBeVisible()
+  expect(await sidebar.locator('.nav-group-toggle > span').allInnerTexts()).toEqual(['Services', 'Business', 'Plans & Wallet', 'Account'])
+  const items = async (group: 'Services' | 'Business' | 'Plans & Wallet' | 'Account', id: string) => {
+    await openNavGroup(page, group)
+    return sidebar.locator(`#nav-group-${id} .nav-link > span:first-of-type`).allInnerTexts()
+  }
+  expect(await items('Services', 'services')).toEqual(['Photo Selection'])
   // "Reviews" sits between Reports and My Website only while REVIEWS_ENABLED is on.
-  expect((await items('Business').allInnerTexts()).filter((t) => t !== 'Reviews')).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website'])
-  expect(await items('Plans & Wallet').allInnerTexts()).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
-  expect(await items('Account').allInnerTexts()).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings'])
+  expect((await items('Business', 'business')).filter((t) => t !== 'Reviews')).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website'])
+  expect(await items('Plans & Wallet', 'plans-wallet')).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
   await expect(sidebar.locator('.nav-badge', { hasText: 'New' })).toBeVisible()
-  // No group to open any more, and the old items are gone.
+  expect(await items('Account', 'account')).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings', 'Logout'])
+  // Opening Account closed the group before it.
+  await expect(sidebar.getByRole('button', { name: 'Plans & Wallet', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  // The old items are gone.
   await expect(sidebar.getByRole('button', { name: 'Bookings & Reminders' })).toHaveCount(0)
   await expect(sidebar.getByRole('link', { name: /^(Quotations|Staff reminders|Customer reminders)$/ })).toHaveCount(0)
 
