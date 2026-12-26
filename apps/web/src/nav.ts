@@ -89,7 +89,6 @@ const allSections: NavGroupDef[] = [
       { to: '/help', label: 'Help Center', icon: 'question-circle', featureKey: 'help' },
       { to: '/support', label: 'Support Tickets', icon: 'headset', featureKey: 'support' },
       { to: '/settings', label: 'Settings', icon: 'gear', featureKey: 'settings' },
-      { to: '/logout', label: 'Logout', icon: 'box-arrow-left', featureKey: 'logout' },
     ],
   },
 ]

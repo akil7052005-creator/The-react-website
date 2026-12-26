@@ -138,8 +138,7 @@ test('every other sidebar link still opens its page', async ({ page }) => {
   const links = page.locator('aside.sidebar nav a.nav-link')
   await openNavGroup(page, 'Business')
   await expect(links.filter({ hasText: 'Reports' })).toBeVisible()
-  // Logout is a sidebar link too (in Account); it would end the session, so it is left out of the walk.
-  const targets = (await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')!))).filter((h) => h !== '/logout')
+  const targets = await links.evaluateAll((all) => all.map((a) => a.getAttribute('href')!))
   expect(targets).toContain('/reports')
   for (const href of targets) {
     const link = page.locator(`aside.sidebar nav a.nav-link[href="${href}"]`)

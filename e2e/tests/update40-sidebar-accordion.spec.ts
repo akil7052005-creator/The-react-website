@@ -31,11 +31,18 @@ test('Dashboard is a plain link; the four groups start closed on the dashboard a
   await toggle(page, 'Account').click()
   expect(await expanded(page)).toEqual(['Account'])
   await expect(sidebar(page).getByRole('link', { name: 'Billing' })).toHaveCount(0)
-  for (const name of ['My Profile', 'Help Center', 'Support Tickets', 'Settings', 'Logout']) await expect(sidebar(page).getByRole('link', { name })).toBeVisible()
+  for (const name of ['My Profile', 'Help Center', 'Support Tickets', 'Settings']) await expect(sidebar(page).getByRole('link', { name })).toBeVisible()
+  // Logout is at the bottom of the sidebar, outside the groups: there with Account open and with every group closed.
+  const logout = sidebar(page).locator('.sidebar-foot').getByRole('link', { name: 'Logout' })
+  await expect(logout).toBeVisible()
   // A second click closes it.
   await toggle(page, 'Account').click()
   expect(await expanded(page)).toEqual([])
   await expect(sidebar(page).getByRole('link', { name: 'Settings' })).toHaveCount(0)
+  await expect(logout).toBeVisible()
+  // ...and it sits below the groups.
+  const [a, b] = await Promise.all([toggle(page, 'Account').boundingBox(), logout.boundingBox()])
+  expect(b!.y).toBeGreaterThan(a!.y + a!.height)
 })
 
 test('main items are bigger and bolder than the indented, lighter links under them', async ({ page }) => {
@@ -77,7 +84,7 @@ test('the group with the page you are on opens by itself, on load and when you m
   await expect(sidebar(page).getByRole('link', { name: 'My Subscription' })).toHaveClass(/active/)
 })
 
-test('every link in every group still opens its page; Logout is in Account', async ({ page }) => {
+test('every link in every group still opens its page; Logout at the bottom opens the sign-out page', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await login(page)
@@ -120,9 +127,9 @@ test('every link in every group still opens its page; Logout is in Account', asy
   await sidebar(page).getByRole('link', { name: 'Dashboard' }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByTestId('stat-cards')).toBeVisible()
-  // Logout, inside Account, opens the sign-out page.
-  await openNavGroup(page, 'Account')
-  await sidebar(page).getByRole('link', { name: 'Logout' }).click()
+  // Logout, at the bottom of the sidebar, opens the sign-out page.
+  await menu(page)
+  await sidebar(page).locator('.sidebar-foot').getByRole('link', { name: 'Logout' }).click()
   await expect(page).toHaveURL(/\/logout$/)
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
   expect(errors).toEqual([])

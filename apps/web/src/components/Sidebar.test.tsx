@@ -19,7 +19,7 @@ const LINKS: Record<string, string[]> = {
   Services: ['Photo Selection'],
   Business: ['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'Reviews', 'My Website'],
   'Plans & Wallet': ['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'],
-  Account: ['My Profile', 'Help Center', 'Support Tickets', 'Settings', 'Logout'],
+  Account: ['My Profile', 'Help Center', 'Support Tickets', 'Settings'],
 }
 const HREFS: Record<string, string> = {
   Dashboard: '/',
@@ -41,7 +41,6 @@ const HREFS: Record<string, string> = {
   'Help Center': '/help',
   'Support Tickets': '/support',
   Settings: '/settings',
-  Logout: '/logout',
 }
 
 function renderAt(path: string) {
@@ -199,12 +198,16 @@ describe('Sidebar: access is unchanged', () => {
     expect(screen.queryByText('Go All-Access')).not.toBeInTheDocument()
   })
 
-  it('Logout is the last link in Account and still goes to /logout', async () => {
+  it('Logout stays at the very bottom of the sidebar, outside the groups, whichever group is open', async () => {
     const user = userEvent.setup()
     renderAt('/')
+    const logout = () => screen.getAllByRole('link').filter((a) => a.getAttribute('href') === '/logout')
+    expect(logout()).toHaveLength(1)
+    expect(logout()[0]).toBeVisible()
+    expect(logout()[0]!.closest('.sidebar-foot')).not.toBeNull()
+    expect(logout()[0]!.closest('nav')).toBeNull()
     await user.click(group('Account'))
-    const links = screen.getAllByRole('link', { name: /./ }).filter((a) => a.getAttribute('href') === '/logout')
-    expect(links).toHaveLength(1)
-    expect(shown('Account').at(-1)).toBe('Logout')
+    expect(shown('Account')).not.toContain('Logout')
+    expect(logout()).toHaveLength(1)
   })
 })

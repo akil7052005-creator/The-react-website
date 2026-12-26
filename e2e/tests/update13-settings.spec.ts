@@ -27,7 +27,9 @@ test('sidebar: Dashboard alone, then Services, Business, Plans & Wallet and Acco
   expect((await items('Business', 'business')).filter((t) => t !== 'Reviews')).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website'])
   expect(await items('Plans & Wallet', 'plans-wallet')).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
   await expect(sidebar.locator('.nav-badge', { hasText: 'New' })).toBeVisible()
-  expect(await items('Account', 'account')).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings', 'Logout'])
+  expect(await items('Account', 'account')).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings'])
+  // Logout is at the bottom of the sidebar, outside the groups.
+  await expect(sidebar.locator('.sidebar-foot').getByRole('link', { name: 'Logout' })).toBeVisible()
   // Opening Account closed the group before it.
   await expect(sidebar.getByRole('button', { name: 'Plans & Wallet', exact: true })).toHaveAttribute('aria-expanded', 'false')
   // The old items are gone.
