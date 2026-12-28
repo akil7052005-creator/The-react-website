@@ -17,6 +17,9 @@ const planTag = (plan: { code: string; name: string }) => {
 /** Is the current address this page, or a page under it? "/" is only the dashboard itself. */
 const isInside = (pathname: string, to: string) => (to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`))
 
+/** A link's hover card opens only when the mouse rests on it, not while it is just passing over the menu. */
+const SIDEBAR_CARD_DELAY = 400
+
 const OPEN_STORAGE = 'wz.nav.open'
 /** The group left open earlier this session (sessionStorage can be blocked: then it just isn't remembered). */
 function readOpen(): string | null {
@@ -77,7 +80,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
       </NavLink>
     )
     return feat ? (
-      <FeatureTooltip key={item.to} feature={feat} position="right" width={310} delay={100}>
+      <FeatureTooltip key={item.to} feature={feat} position="right" width={310} delay={SIDEBAR_CARD_DELAY} fixed>
         {a}
       </FeatureTooltip>
     ) : (
@@ -127,7 +130,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
 
       <div className="sidebar-foot">
         {studio.plan.code !== 'ALL_ACCESS' && (
-          <FeatureTooltip feature={features.allAccess} position="right" width={320} delay={100}>
+          <FeatureTooltip feature={features.allAccess} position="right" width={320} delay={SIDEBAR_CARD_DELAY} fixed>
             <Link to="/all-access" className="upsell" onClick={onNavigate}>
               <i className="bi bi-stars" />
               <div>

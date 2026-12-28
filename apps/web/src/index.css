@@ -135,9 +135,14 @@ img {
   color: #eadfe3;
   padding: 22px 14px 16px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  /* A long menu still scrolls (wheel, touch, keys), but its scrollbar is not drawn: a scrollbar that came and went as groups
+     opened and closed made every link a few pixels narrower and wider again. */
+  scrollbar-width: none;
   z-index: 40;
+}
+
+.sidebar::-webkit-scrollbar {
+  display: none;
 }
 
 .brand {
@@ -1920,6 +1925,30 @@ button.feature-tooltip-wrapper {
   background: #2a0717;
   border: 1px solid rgba(226, 196, 124, 0.35);
   pointer-events: none;
+}
+
+/* A card placed on the screen (the sidebar's): left and top come from the link's position. */
+.feature-hover-popover.is-fixed {
+  position: fixed;
+  transform: translateY(-50%);
+  animation: popover-fixed-in 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.feature-hover-popover.is-fixed .fhp-arrow {
+  left: -6px;
+  top: var(--fhp-arrow, 50%);
+  transform: translateY(-50%) rotate(45deg);
+  border-top: none;
+  border-right: none;
+}
+@keyframes popover-fixed-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%);
+  }
 }
 
 .feature-hover-popover.pos-right {
