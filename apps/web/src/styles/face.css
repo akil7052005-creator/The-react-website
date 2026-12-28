@@ -1305,6 +1305,28 @@ button.fr-photo:disabled {
 .fr-live-status p {
   margin: 0;
 }
+/* The thin bar shown on every page while a live folder is watched (or waits for one click after a reload). */
+.live-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+.live-bar p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.live-bar .bi-circle-fill {
+  color: #1f9d55;
+  font-size: 0.6rem;
+  vertical-align: middle;
+}
 .fr-live-warn,
 .fr-live-error {
   margin: 0;

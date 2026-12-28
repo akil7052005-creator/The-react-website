@@ -10,6 +10,13 @@ const STORE = 'folders'
 const KEEP_DAYS = 30
 const DAY_MS = 86_400_000
 
+/** The running totals shown on the Live tab: kept with the folder, so a reload carries on from the same numbers instead of starting again at 0. */
+export interface LiveCounts {
+  sent: number
+  readTotal: number
+  addedTotal: number
+}
+
 export interface StoredLive {
   projectId: string
   handle: DirEntryHandle
@@ -18,6 +25,8 @@ export interface StoredLive {
   /** True while it is being watched; false once the studio pressed Stop (so it is not started again by itself). */
   watching: boolean
   at: number
+  /** The totals when last saved (older records have none). */
+  counts?: LiveCounts
 }
 
 let opened: Promise<IDBDatabase> | null = null
@@ -39,11 +48,11 @@ async function store(mode: IDBTransactionMode) {
   return (await open()).transaction(STORE, mode).objectStore(STORE)
 }
 
-/** Remembers that this event's folder is being watched (and which folder). */
-export async function saveLive(projectId: string, handle: DirEntryHandle): Promise<void> {
+/** Remembers that this event's folder is being watched (and which folder), with the totals so far. */
+export async function saveLive(projectId: string, handle: DirEntryHandle, counts?: LiveCounts): Promise<void> {
   try {
     if (typeof indexedDB === 'undefined') return
-    const record: StoredLive = { projectId, handle, name: handle.name, watching: true, at: Date.now() }
+    const record: StoredLive = { projectId, handle, name: handle.name, watching: true, at: Date.now(), ...(counts ? { counts } : {}) }
     await done((await store('readwrite')).put(record))
     // Folders of events long gone are not kept.
     const old = (await store('readwrite')).openCursor()
@@ -67,6 +76,28 @@ export async function loadLive(projectId: string): Promise<StoredLive | null> {
     if (typeof indexedDB === 'undefined') return null
     const record = (await done((await store('readonly')).get(projectId))) as StoredLive | undefined
     return record?.watching ? record : null
+  } catch {
+    return null
+  }
+}
+
+/** The totals so far, kept with the folder. Nothing is written once watching was stopped, so Stop is never undone. */
+export async function saveLiveCounts(projectId: string, counts: LiveCounts): Promise<void> {
+  try {
+    if (typeof indexedDB === 'undefined') return
+    const record = (await done((await store('readonly')).get(projectId))) as StoredLive | undefined
+    if (record?.watching) await done((await store('readwrite')).put({ ...record, counts }))
+  } catch {
+    // Nothing to do: the totals just start again from 0 after a reload.
+  }
+}
+
+/** The event that was being watched when the page was reloaded, whichever page the studio is on now (the newest, if several). */
+export async function loadAnyLive(): Promise<StoredLive | null> {
+  try {
+    if (typeof indexedDB === 'undefined') return null
+    const all = (await done((await store('readonly')).getAll())) as StoredLive[]
+    return all.filter((r) => r.watching).sort((a, b) => b.at - a.at)[0] ?? null
   } catch {
     return null
   }

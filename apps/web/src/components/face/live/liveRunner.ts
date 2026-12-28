@@ -1,7 +1,8 @@
 // The live folder at work (Face Recognition, during the event): looks at the picked folder every few seconds, and sends the
 // photos that have arrived in groups: the same upload as "Upload Folder", then the registered guests are looked for in
 // them, so the live pages of the guests fill up. It lives outside the page so that it keeps going when the studio moves
-// to another page of Wedmanage; closing or reloading the tab ends it.
+// to another page of Wedmanage; closing or reloading the tab ends it, and the next page that opens carries on from the
+// remembered folder and the same totals (see checkResume).
 
 import type { QueryClient } from '@tanstack/react-query'
 import type { FaceEventDto, FacePeopleDto, SelectionFolderDto, StudioSelectionPhotoDto, UploadCompleteDto, UploadSign, UploadSignDto } from '@weddyzone/shared'
@@ -18,7 +19,7 @@ import { createAccurateUploadReader } from '../accurate/uploadReader'
 import { getEngine } from '../accurate/pref'
 import { createUploadReader, peopleBase, type UploadReading } from '../reading'
 import { faceFinderNotice, isUploaded, LIVE_SCAN_MS, LiveCatchUp, LiveWatch, walkImages, type Candidate } from './liveFolder'
-import { loadLive, markLiveStopped, saveLive, type StoredLive } from './liveHandleStore'
+import { loadAnyLive, loadLive, markLiveStopped, saveLive, saveLiveCounts, type LiveCounts, type StoredLive } from './liveHandleStore'
 
 /** The event folder the photos go into. */
 export const LIVE_EVENT_FOLDER = 'Live photos'
@@ -145,21 +146,29 @@ class LiveRunner {
     this.remembered = this.remembered.then(job, job)
   }
 
+  /** The totals shown on the Live tab are kept with the folder, so a reload carries on from the same numbers. */
+  private persistCounts() {
+    const { projectId, sent, readTotal, addedTotal } = this.state
+    if (projectId) this.remember(() => saveLiveCounts(projectId, { sent, readTotal, addedTotal }))
+  }
+
   /**
-   * After the page was reloaded: carries on watching the folder that was being watched, by itself when the browser still
-   * allows it, or offers one click when it wants the folder allowed again. Nothing happens if the studio pressed Stop.
+   * After the page was reloaded: carries on watching the folder that was being watched, from the same totals, by itself when
+   * the browser still allows it, or offers one click when it wants the folder allowed again. Nothing happens if the studio
+   * pressed Stop. With no event given it is whichever event was being watched, so it works on every page of Wedmanage, not
+   * only the event's own page.
    */
-  async checkResume(projectId: string, qc: QueryClient) {
+  async checkResume(projectId: string | null, qc: QueryClient) {
     if (!this.stopped) return
     await this.remembered
-    const rec = await loadLive(projectId)
+    const rec = projectId ? await loadLive(projectId) : await loadAnyLive()
     if (!this.stopped || !rec) return
     const permission = await rec.handle.queryPermission?.({ mode: 'read' }).catch(() => 'denied' as PermissionState)
     if (!this.stopped) return
-    if (permission === 'granted') return void (await this.start(projectId, rec.handle, qc, true))
+    if (permission === 'granted') return void (await this.start(rec.projectId, rec.handle, qc, true, rec.counts))
     if (permission === 'prompt') {
       this.resumeRec = rec
-      this.set({ resumable: { projectId, folderName: rec.name } })
+      this.set({ resumable: { projectId: rec.projectId, folderName: rec.name } })
     }
   }
 
@@ -171,14 +180,17 @@ class LiveRunner {
       const allowed = (await rec.handle.requestPermission?.({ mode: 'read' })) === 'granted'
       if (!allowed) return
       this.resumeRec = null
-      await this.start(rec.projectId, rec.handle, qc, true)
+      await this.start(rec.projectId, rec.handle, qc, true, rec.counts)
     } catch {
       this.set({ resumable: null })
     }
   }
 
-  /** Starts watching `dir` for the event `projectId`. `existing`: also send the photos already in the folder. */
-  async start(projectId: string, dir: DirEntryHandle, qc: QueryClient, existing: boolean) {
+  /**
+   * Starts watching `dir` for the event `projectId`. `existing`: also send the photos already in the folder. `counts`: the
+   * totals to carry on from (after a reload); a new start begins at 0.
+   */
+  async start(projectId: string, dir: DirEntryHandle, qc: QueryClient, existing: boolean, counts?: LiveCounts) {
     if (!this.stopped) return
     this.stopped = false
     this.resumeRec = null
@@ -190,9 +202,9 @@ class LiveRunner {
     this.firstScan = true
     this.skipExisting = !existing
     this.folderProblem = false
-    this.set({ ...IDLE, status: 'watching', projectId, folderName: dir.name })
-    // Remembered at once, so that reloading the page (even a moment later) carries on by itself.
-    this.remember(() => saveLive(projectId, dir))
+    this.set({ ...IDLE, status: 'watching', projectId, folderName: dir.name, ...(counts ?? {}) })
+    // Remembered at once, so that reloading the page (even a moment later) carries on by itself, from the same totals.
+    this.remember(() => saveLive(projectId, dir, counts))
     window.addEventListener('beforeunload', this.onUnload)
     try {
       const folders = await api.get<SelectionFolderDto[]>(`/selections/${projectId}/folders`)
@@ -342,6 +354,7 @@ class LiveRunner {
       this.queue = null
       const uploaded = q.state.uploaded
       this.set({ uploading: null, sent: this.state.sent + uploaded })
+      this.persistCounts()
       if (outcome.stopped) {
         const limit = outcome.stopped.code === 'PLAN_LIMIT'
         // Not tried again right away: the studio sees why, and starts again when it is sorted.
@@ -361,6 +374,7 @@ class LiveRunner {
           addedTotal: this.state.addedTotal + (r.added ?? 0),
           ...(failed ? { notice: { kind: 'warn' as const, text: faceFinderNotice(r.engineError) } } : {}),
         })
+        this.persistCounts()
       }
     } catch (e) {
       failed.push(...group.filter((c) => !sentPaths.includes(c.path) && !failed.includes(c)))
@@ -410,6 +424,7 @@ class LiveRunner {
       })
       if (give()) return
       this.set({ addedTotal: this.state.addedTotal + r.added })
+      this.persistCounts()
       this.catchUpPlan.after(Date.now(), r.complete)
     } catch (e) {
       if (give()) return
