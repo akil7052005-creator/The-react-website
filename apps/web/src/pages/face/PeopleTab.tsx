@@ -24,7 +24,7 @@ import { GuestStatus } from './GuestTabs'
 
 const nf = new Intl.NumberFormat('en-IN')
 const message = (e: unknown, fallback: string) => (isApiError(e) || e instanceof Error ? e.message : fallback)
-const peopleKey = (id: string) => ['face', 'people', id] as const
+const peopleKey = faceKeys.people
 const count = (n: number) => `${nf.format(n)} photo${n === 1 ? '' : 's'}`
 const CHECK = ':check'
 /** Stop after this many photos in a row fail (no internet, signed out). */

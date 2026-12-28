@@ -4,16 +4,15 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
+import { galleryRefreshMs } from '../../components/face/galleryRefresh'
 import { fileUrl } from '../../lib/env'
 import NotFound from '../NotFound'
-
-/** How often a live page asks for new photos (ms). */
-const LIVE_REFRESH_MS = 45_000
 
 /**
  * A guest's private gallery (/p/<token>), the link every guest gets when they register: their reviewed photos, or, until the
  * studio has reviewed them, the ones that clearly show them so far (live gallery on, the default) or a "not ready yet" note
- * (live gallery off). It keeps asking for new photos by itself until the studio has shared them. View, download one, download all.
+ * (live gallery off). It keeps asking by itself, so new photos appear while it is open (every 45 s until the studio has shared them,
+ * then every 90 s so a photo the studio adds or takes off still shows), and again when the guest comes back to the tab. View, download one, download all.
  */
 export default function FaceGallery() {
   const { token = '' } = useParams()
@@ -21,9 +20,10 @@ export default function FaceGallery() {
     queryKey: ['face-gallery', token],
     queryFn: () => api.get<FaceGalleryDto>(`/public/face-gallery/${encodeURIComponent(token)}`),
     retry: false,
-    staleTime: 30 * 60_000,
-    // A page the studio has not finished with (live, or waiting to be shared) looks for new photos by itself; a finished one stays as it is.
-    refetchInterval: (query) => (query.state.data?.live || query.state.data?.waiting ? LIVE_REFRESH_MS : false),
+    staleTime: 30_000,
+    // The page looks for changes by itself (the photo links stay the same within the hour, so a quiet check loads no picture again).
+    refetchInterval: (query) => galleryRefreshMs(query.state.data),
+    refetchOnWindowFocus: true,
   })
   const [open, setOpen] = useState<number | null>(null)
   const [deleted, setDeleted] = useState(false)

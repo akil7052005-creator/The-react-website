@@ -13,6 +13,8 @@ export const faceKeys = {
   summary: ['face', 'summary'] as const,
   list: (q: object) => ['face', 'events', q] as const,
   event: (id: string) => ['face', 'event', id] as const,
+  /** The People page (the guest circles and each guest's own photos). */
+  people: (id: string) => ['face', 'people', id] as const,
   guests: (id: string, q: object) => ['face', 'guests', id, q] as const,
   review: (id: string, guestId: string) => ['face', 'review', id, guestId] as const,
 }
@@ -36,7 +38,16 @@ export function useFaceActions(projectId: string) {
     qc.setQueryData(faceKeys.event(projectId), d)
     void qc.invalidateQueries({ queryKey: ['face', 'events'] })
   }
-  const refreshGuests = () => qc.invalidateQueries({ queryKey: ['face', 'guests', projectId] })
+  /**
+   * Something changed for a guest (photos added or taken off, reviewed, sent, deleted): every page that shows that guest asks again,
+   * the Guests list, the People page (circles and the guest's own photos) and the event's counts, so none of them keeps the old photos.
+   */
+  const refreshGuests = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['face', 'guests', projectId] }),
+      qc.invalidateQueries({ queryKey: faceKeys.people(projectId) }),
+      qc.invalidateQueries({ queryKey: faceKeys.event(projectId) }),
+    ])
   const setReview = (guestId: string) => (d: FaceReviewDto) => {
     qc.setQueryData(faceKeys.review(projectId, guestId), d)
     void refreshGuests()
