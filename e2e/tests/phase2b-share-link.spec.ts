@@ -119,7 +119,10 @@ test('client: code check, picking within the limit, Selection tab, submit', asyn
   await typeCode(page, sel.code)
   await expect(page).toHaveURL(new RegExp(`/selection/${sel.id}$`))
   await expect(page.getByRole('heading', { name: `${eventTitle} Photo Selection` })).toBeVisible()
-  for (const label of ['Total Photos', 'Selected', 'Albums', 'Videos']) await expect(page.locator('.cp-stat', { hasText: label })).toBeVisible()
+  // Two albums (Haldi, Wedding) and no videos: Albums shows, Videos does not; Selected is the plain count, no "/ limit".
+  for (const label of ['Total Photos', 'Selected', 'Albums']) await expect(page.locator('.cp-stat', { hasText: label })).toBeVisible()
+  await expect(page.locator('.cp-stat', { hasText: 'Videos' })).toHaveCount(0)
+  await expect(page.locator('.cp-stat', { hasText: 'Selected' }).locator('strong')).toHaveText('0')
 
   await page.getByRole('link', { name: /^Open Haldi/ }).click()
   await page.getByRole('button', { name: 'Select photo', exact: true }).first().click()

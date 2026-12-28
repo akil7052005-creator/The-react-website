@@ -51,7 +51,7 @@ describe('plan cards', () => {
   })
 
   it('VIP: unlimited events (fair use) and photos, no monthly upload line', () => {
-    expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)'])
+    expect(planLimitLines(VIP)).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customers pick with a heart'])
   })
 
   it('VIP with no fair-use cap says plain "Unlimited customer events"', () => {
@@ -73,11 +73,11 @@ describe("pricing card lines: the limit lines, then the plan's other features", 
   const vip = (features: string[], comingSoon: string[] = []) => plan(VIP.limits as Record<string, unknown>, 'ALL_ACCESS', { features, comingSoon })
 
   it('VIP: the lines that only restate a limit are not repeated; the rest follow in the admin order', () => {
-    expect(planCardLines(vip(VIP_FEATURES))).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'Priority support', 'QR & Setup', 'Face Recognition'])
+    expect(planCardLines(vip(VIP_FEATURES))).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customers pick with a heart', 'Priority support', 'QR & Setup', 'Face Recognition'])
   })
 
   it('a line the admin adds shows; one the admin removes is gone', () => {
-    expect(planCardLines(vip(['Free onboarding call', 'QR & Setup']))).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites (tick + heart)', 'Free onboarding call', 'QR & Setup'])
+    expect(planCardLines(vip(['Free onboarding call', 'QR & Setup']))).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customers pick with a heart', 'Free onboarding call', 'QR & Setup'])
   })
 
   it('"coming soon" lines say so', () => {

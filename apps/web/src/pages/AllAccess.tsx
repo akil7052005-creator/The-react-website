@@ -19,14 +19,13 @@ function rows(current: PlanDto, vip: PlanDto) {
     { feature: 'Customer events', cur: events(c), vip: events(v) },
     { feature: 'Photos per event', cur: n(c.photosPerEvent), vip: n(v.photosPerEvent) },
     { feature: 'Uploads', cur: uploads(c), vip: uploads(v) },
-    { feature: 'Customer favourites', cur: c.favourites ? 'Yes' : 'No (heart picks)', vip: 'Yes (tick picks, heart favourites)' },
     // The comparison is only shown to a studio that isn't on VIP.
     { feature: 'QR & Setup', cur: 'No', vip: 'Yes' },
     { feature: 'Face Recognition', cur: 'No', vip: 'Yes' },
   ]
 }
 
-/** VIP: unlimited events (fair use only if the plan sets a cap), unlimited photos, customer favourites, QR & Setup and Face Recognition. */
+/** VIP: unlimited events (fair use only if the plan sets a cap), unlimited photos, QR & Setup and Face Recognition. */
 function AllAccess() {
   const plans = usePlans()
   const sub = useSubscription()
@@ -39,7 +38,7 @@ function AllAccess() {
 
   return (
     <div className="stack">
-      <PageHeader eyebrow="Plans" featureBadge="Top tier" title="VIP" subtitle={`Unlimited customer events${vip && quotaOf(vip.limits).fairUseEventsPerMonth !== null ? ' (fair use)' : ''}, unlimited photos, customer favourites, QR & Setup and Face Recognition.`} />
+      <PageHeader eyebrow="Plans" featureBadge="Top tier" title="VIP" subtitle={`Unlimited customer events${vip && quotaOf(vip.limits).fairUseEventsPerMonth !== null ? ' (fair use)' : ''}, unlimited photos, QR & Setup and Face Recognition.`} />
 
       <div className="lux lux-catchy">
         <div className="grid grid-2" style={{ alignItems: 'center' }}>

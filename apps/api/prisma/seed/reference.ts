@@ -91,7 +91,7 @@ export const PLANS = [
   {
     code: 'ALL_ACCESS' as const,
     name: 'VIP',
-    tagline: 'Unlimited events, favourites included',
+    tagline: 'Unlimited events, every feature included',
     monthlyPrice: 120_000,
     yearlyPrice: 1_000_000,
     prices: { MONTHLY: 120_000, HALF_YEARLY: 600_000, YEARLY: 1_000_000 },
@@ -113,7 +113,7 @@ export const PLANS = [
       maxFilesPerUpload: null, // unlimited
       uploadConcurrency: 6,
     },
-    features: ['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition'],
+    features: ['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Priority support', 'QR & Setup', 'Face Recognition'],
     comingSoon: [],
   },
 ]

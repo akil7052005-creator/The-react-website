@@ -245,7 +245,7 @@ describe('Free trial: 5 events + 500 GB in November, and again in December', () 
     expect(vip.limits).toMatchObject({ fairUseEventsPerMonth: 300, photosPerEvent: null, maxFilesPerUpload: null, uploadGbPerMonth: null })
     // No monthly upload quota text on either plan.
     expect(pro.features).toEqual(['Unlimited customer events', 'Unlimited photos per event', 'Pick with a heart'])
-    expect(vip.features).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Customer favourites', 'Priority support', 'QR & Setup', 'Face Recognition'])
+    expect(vip.features).toEqual(['Unlimited customer events (fair use)', 'Unlimited photos per event', 'Priority support', 'QR & Setup', 'Face Recognition'])
     // The public Free plan is the flat 5-day trial now (the offer's terms live on with the studios that signed up under it).
     expect(trial.limits).toMatchObject({ eventsTotal: 1, photosPerEvent: 200, uploadGbTotal: null, trialDays: 5, galleryDays: 7 })
     expect(trial.features).toEqual([

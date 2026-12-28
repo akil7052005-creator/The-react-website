@@ -65,19 +65,10 @@ function EventHome({ selection }: { selection: ClientSelectionDto }) {
         <h1 className="cp-title">{selection.eventName} Photo Selection</h1>
         <div className="cp-stats">
           <StatCard icon="image" tone="orange" value={nf.format(c.photos)} label="Total Photos" />
-          <StatCard
-            icon="check-circle-fill"
-            tone="green"
-            value={
-              <>
-                {nf.format(c.selected)}
-                {selection.selectionLimit !== null && <small> / {nf.format(selection.selectionLimit)}</small>}
-              </>
-            }
-            label="Selected"
-          />
-          <StatCard icon="folder-fill" tone="purple" value={nf.format(c.folders)} label="Albums" />
-          <StatCard icon="camera-video-fill" tone="red" value={nf.format(c.videos)} label="Videos" />
+          <StatCard icon="check-circle-fill" tone="green" value={nf.format(c.selected)} label="Selected" />
+          {/* Albums only when the event uses more than its one default album; Videos only when it has a video. */}
+          {c.folders > 1 && <StatCard icon="folder-fill" tone="purple" value={nf.format(c.folders)} label="Albums" />}
+          {c.videos > 0 && <StatCard icon="camera-video-fill" tone="red" value={nf.format(c.videos)} label="Videos" />}
         </div>
         <ClientTabs selection={selection} active="albums" />
         <div className="cp-albums-head">

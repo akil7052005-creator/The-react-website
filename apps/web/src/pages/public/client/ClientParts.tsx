@@ -168,7 +168,7 @@ export function SubmittedBanner({ selection }: { selection: ClientSelectionDto }
 }
 
 export function ThankYou({ selection, onContinue }: { selection: ClientSelectionDto; onContinue: () => void }) {
-  const { selected, favorites } = selection.counts
+  const { selected } = selection.counts
   return (
     <main className="cp-thanks">
       <div className="cp-thanks-check" aria-hidden="true">
@@ -179,7 +179,6 @@ export function ThankYou({ selection, onContinue }: { selection: ClientSelection
       </h1>
       <p>
         {selected} {selected === 1 ? 'photo' : 'photos'} selected
-        {selection.permissions.favorites ? ` • ${favorites} ${favorites === 1 ? 'favourite' : 'favourites'}` : ''}
       </p>
       <button type="button" className="cp-pill" onClick={onContinue} autoFocus>
         View my photos

@@ -445,11 +445,6 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
-.cp-stat strong small {
-  font-size: 16px;
-  font-weight: 600;
-  color: #9ca3af;
-}
 .cp-stat span {
   font-size: 13px;
   color: #6b7280;
@@ -833,13 +828,9 @@
 .cp-heart {
   color: #f97316;
 }
-.cp-check {
-  color: #64748b;
-  font-size: 22px;
-}
-.cp-check.on {
-  background: var(--cp-teal);
-  color: #fff;
+/* The selected heart is filled and red. */
+.cp-pick-heart.on {
+  color: #e11d48;
 }
 .cp-dl {
   position: absolute;
@@ -889,9 +880,6 @@
     width: 36px;
     height: 36px;
     font-size: 16px;
-  }
-  .cp-check {
-    font-size: 20px;
   }
 }
 @media (max-width: 340px) {

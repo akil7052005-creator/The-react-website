@@ -9,19 +9,19 @@ import { APP_NAME } from '../../../lib/env'
 import { toastError } from '../../../lib/query'
 import { clientKey, ClientGate, itemsKey, noSave, SelectedCounter, SubmitSelection, SubmittedBanner } from './ClientParts'
 
-type Change = Partial<Pick<MediaItem, 'selected' | 'favorite' | 'note'>>
+type Change = Partial<Pick<MediaItem, 'selected' | 'note'>>
 
 const nf = new Intl.NumberFormat('en-IN')
 
 /**
- * Heart / check / note on one item, saved straight away: the screen changes first, the server's
+ * Heart (select) / note on one item, saved straight away: the screen changes first, the server's
  * answer then sets the exact counts, and a failure puts things back.
  */
 function useItemPatch(selectionId: string, folderId: string) {
   const qc = useQueryClient()
 
   const apply = useCallback(
-    (itemId: string, change: Change, d: { selected: number; favorites: number }) => {
+    (itemId: string, change: Change, d: { selected: number }) => {
       qc.setQueryData<InfiniteData<ClientItemsPage>>(itemsKey(selectionId, folderId), (data) =>
         data ? { ...data, pages: data.pages.map((p) => ({ ...p, items: p.items.map((it) => (it.id === itemId ? { ...it, ...change } : it)) })) } : data,
       )
@@ -29,7 +29,7 @@ function useItemPatch(selectionId: string, folderId: string) {
         s
           ? {
               ...s,
-              counts: { ...s.counts, selected: s.counts.selected + d.selected, favorites: s.counts.favorites + d.favorites },
+              counts: { ...s.counts, selected: s.counts.selected + d.selected },
               folders: s.folders.map((f) => (f.id === folderId ? { ...f, selected: f.selected + d.selected } : f)),
             }
           : s,
@@ -47,7 +47,7 @@ function useItemPatch(selectionId: string, folderId: string) {
         return
       }
       const step = (to: boolean | undefined, from: boolean) => (to === undefined || to === from ? 0 : to ? 1 : -1)
-      const d = { selected: step(change.selected, item.selected), favorites: step(change.favorite, item.favorite) }
+      const d = { selected: step(change.selected, item.selected) }
       apply(item.id, change, d)
       try {
         const r = await clientApi(selectionId).patch<ClientItemResult>(`/public/selection/${selectionId}/items/${item.id}`, change)
@@ -67,9 +67,8 @@ function useItemPatch(selectionId: string, folderId: string) {
       } catch (e) {
         const back: Change = {}
         if (change.selected !== undefined) back.selected = item.selected
-        if (change.favorite !== undefined) back.favorite = item.favorite
         if (change.note !== undefined) back.note = item.note
-        apply(item.id, back, { selected: -d.selected, favorites: -d.favorites })
+        apply(item.id, back, { selected: -d.selected })
         if (isApiError(e) && e.code === ERROR_CODES.QUOTA_LOCKED) toast.error(e.message)
         else if (isApiError(e) && [ERROR_CODES.CLIENT_AUTH, ERROR_CODES.GALLERY_CLOSED, ERROR_CODES.GALLERY_EXPIRED, ERROR_CODES.READ_ONLY].includes(e.code as never)) {
           toastError(e)
@@ -86,29 +85,17 @@ function ItemButtons({ item, selection, onPatch, big }: { item: MediaItem; selec
   const what = item.type === 'video' ? 'video' : 'photo'
   return (
     <div className={`cp-item-actions${big ? ' big' : ''}`}>
-      {selection.permissions.favorites && (
-        <button
-          type="button"
-          className={`cp-round cp-heart${item.favorite ? ' on' : ''}`}
-          aria-pressed={item.favorite}
-          aria-label={item.favorite ? `Remove ${what} from favourites` : `Add ${what} to favourites`}
-          disabled={off}
-          onClick={() => onPatch({ favorite: !item.favorite })}
-        >
-          <i className={`bi bi-heart${item.favorite ? '-fill' : ''}`} aria-hidden="true" />
-        </button>
-      )}
       {(item.selectable || item.selected) && (
+        // The one control on a photo, on every plan: a heart that fills red when the photo is selected.
         <button
           type="button"
-          className={`cp-round ${selection.pickIcon === 'heart' ? 'cp-heart cp-pick-heart' : 'cp-check'}${item.selected ? ' on' : ''}`}
+          className={`cp-round cp-heart cp-pick-heart${item.selected ? ' on' : ''}`}
           aria-pressed={item.selected}
-          // Trial and Pro pick with a heart (no favourites there); VIP picks with a tick.
           aria-label={item.selected ? `Unselect ${what}` : `Select ${what}`}
           disabled={off}
           onClick={() => onPatch({ selected: !item.selected })}
         >
-          <i className={selection.pickIcon === 'heart' ? `bi bi-heart${item.selected ? '-fill' : ''}` : 'bi bi-check-lg'} aria-hidden="true" />
+          <i className={`bi bi-heart${item.selected ? '-fill' : ''}`} aria-hidden="true" />
         </button>
       )}
     </div>
@@ -295,13 +282,8 @@ function FolderPage({ selection, folderId }: { selection: ClientSelectionDto; fo
           <span>
             <i className="bi bi-image" aria-hidden="true" /> {nf.format(c.photos)} Photos
           </span>
-          {selection.permissions.favorites && (
-            <span>
-              <i className="bi bi-heart" aria-hidden="true" /> {nf.format(c.favorites)} Favorites
-            </span>
-          )}
           <span className="cp-bar-selected">
-            <i className={selection.pickIcon === 'heart' ? 'bi bi-heart-fill' : 'bi bi-check-lg'} aria-hidden="true" /> {nf.format(c.selected)} Selected Photos
+            <i className="bi bi-heart-fill" aria-hidden="true" /> {nf.format(c.selected)} Selected Photos
           </span>
         </div>
         <SubmitSelection selection={selection} compact />
@@ -365,7 +347,7 @@ function FolderPage({ selection, folderId }: { selection: ClientSelectionDto; fo
   )
 }
 
-/** /selection/:eventId/folders/:folderId: pick (✓) and favourite (♥) photos and videos. */
+/** /selection/:eventId/folders/:folderId: pick (♥) photos and videos. */
 export default function ClientFolder() {
   const { eventId = '', folderId = '' } = useParams()
   return <ClientGate id={eventId}>{(s) => <FolderPage selection={s} folderId={folderId} />}</ClientGate>

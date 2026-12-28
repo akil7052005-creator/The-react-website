@@ -34,13 +34,14 @@ export function planLimitLines(plan: PlanDto, now = new Date()): string[] {
   if (q.galleryDays !== null) lines.push(`Customer gallery open ${q.galleryDays} days`)
   if (q.trialDays !== null) lines.push('No card needed')
   if (q.addonEvents) lines.push(`+${q.addonEvents} events add-on any month`)
-  lines.push(q.favourites ? 'Customer favourites (tick + heart)' : 'Customers pick with a heart')
+  // Every plan's customers pick with a heart (VIP no longer has a separate favourites control).
+  lines.push('Customers pick with a heart')
   return lines
 }
 
 /**
  * A feature line that only says again what the limit lines already say (events, photos, uploads,
- * gallery days, the heart or favourites pick): the limits are the truth for those, so it isn't
+ * gallery days, the heart pick): the limits are the truth for those, so it isn't
  * listed a second time. The same idea as the admin Plans card.
  */
 const RESTATES_A_LIMIT =
