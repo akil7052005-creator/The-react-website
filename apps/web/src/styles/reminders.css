@@ -61,7 +61,7 @@
   font-weight: 400;
   color: rgba(255, 255, 255, 0.66);
 }
-/* Main items (Dashboard and the four group rows): a little bigger and bolder than the links under them. */
+/* Main items (Dashboard, the three group rows and the four account links): a little bigger and bolder than the links under groups. */
 .nav-main {
   font-size: 15px;
   font-weight: 600;

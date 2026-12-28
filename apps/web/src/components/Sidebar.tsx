@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Link, useLocation } from 'react-router-dom'
-import { navDashboard, navSections, type NavItem } from '../nav'
+import { navAccountLinks, navDashboard, navSections, type NavItem } from '../nav'
 import FeatureTooltip from './FeatureTooltip'
 import { useMe } from '../auth/AuthProvider'
 import { liveFeatureInfo } from '../lib/liveFeatures'
@@ -117,6 +117,12 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
             </div>
           )
         })}
+        {/* My Profile, Help Center, Support Tickets and Settings: one row each, straight to the page, like Dashboard. */}
+        {navAccountLinks.filter(shown).map((item) => (
+          <div className="nav-section nav-acc" key={item.to}>
+            {link(item, false)}
+          </div>
+        ))}
       </nav>
 
       <div className="sidebar-foot">

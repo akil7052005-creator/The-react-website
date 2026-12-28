@@ -7,8 +7,9 @@ export const BOOKING_QUOTATION = { quotation: '/booking-quotation/quotation', bo
 export const REMINDERS = { customer: '/reminders/customers', photoSelection: '/reminders/photo-selection', team: '/reminders/team' } as const
 export const TEAM_MEMBERS = '/team-members'
 
-// Sidebar menu: Dashboard on its own, then four collapsible groups (Services, Business, Plans & Wallet, Account) with
-// the links nested under them. Add a page here and in main.tsx.
+// Sidebar menu: Dashboard on its own, then three collapsible groups (Services, Business, Plans & Wallet) with the links
+// nested under them, then My Profile, Help Center, Support Tickets and Settings as single links of their own (the old
+// Account group). Add a page here and in main.tsx.
 // Icons are Bootstrap Icons names: https://icons.getbootstrap.com
 export interface NavItem {
   to: string
@@ -80,20 +81,19 @@ const allSections: NavGroupDef[] = [
       { to: '/whatsapp-credit', label: 'WhatsApp Credit', icon: 'whatsapp', featureKey: 'whatsappCredit' },
     ],
   },
-  {
-    key: 'account',
-    label: 'Account',
-    icon: 'person-gear',
-    items: [
-      { to: '/profile', label: 'My Profile', icon: 'person-circle', featureKey: 'profile' },
-      { to: '/help', label: 'Help Center', icon: 'question-circle', featureKey: 'help' },
-      { to: '/support', label: 'Support Tickets', icon: 'headset', featureKey: 'support' },
-      { to: '/settings', label: 'Settings', icon: 'gear', featureKey: 'settings' },
-    ],
-  },
+]
+
+/** The account links, each a single row after the groups (no group around them, no sub-options). */
+const allAccountLinks: NavItem[] = [
+  { to: '/profile', label: 'My Profile', icon: 'person-circle', featureKey: 'profile' },
+  { to: '/help', label: 'Help Center', icon: 'question-circle', featureKey: 'help' },
+  { to: '/support', label: 'Support Tickets', icon: 'headset', featureKey: 'support' },
+  { to: '/settings', label: 'Settings', icon: 'gear', featureKey: 'settings' },
 ]
 
 export const navSections = allSections.map((s) => ({
   ...s,
   items: s.items.filter((i) => !i.flag || features[i.flag]),
 }))
+
+export const navAccountLinks = allAccountLinks.filter((i) => !i.flag || features[i.flag])

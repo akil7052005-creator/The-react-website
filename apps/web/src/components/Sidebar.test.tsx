@@ -14,12 +14,13 @@ vi.mock('../auth/AuthProvider', () => ({
 }))
 vi.mock('./face/faceApi', () => ({ useFaceSummary: () => ({ data: undefined }) }))
 
-const GROUPS = ['Services', 'Business', 'Plans & Wallet', 'Account']
+const GROUPS = ['Services', 'Business', 'Plans & Wallet']
+/** The old Account group's four links: single rows of their own after the groups. */
+const ACCOUNT_LINKS = ['My Profile', 'Help Center', 'Support Tickets', 'Settings']
 const LINKS: Record<string, string[]> = {
   Services: ['Photo Selection'],
   Business: ['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'Reviews', 'My Website'],
   'Plans & Wallet': ['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'],
-  Account: ['My Profile', 'Help Center', 'Support Tickets', 'Settings'],
 }
 const HREFS: Record<string, string> = {
   Dashboard: '/',
@@ -66,8 +67,8 @@ beforeEach(() => {
   sessionStorage.clear()
 })
 
-describe('Sidebar: Dashboard and four collapsible groups', () => {
-  it('Dashboard is one plain link to "/" (no chevron, nothing under it); the four groups are buttons', () => {
+describe('Sidebar: Dashboard, three collapsible groups, then the account links', () => {
+  it('Dashboard is one plain link to "/" (no chevron, nothing under it); the three groups are buttons', () => {
     renderAt('/')
     const dash = screen.getByRole('link', { name: 'Dashboard' })
     expect(dash).toHaveAttribute('href', '/')
@@ -80,7 +81,34 @@ describe('Sidebar: Dashboard and four collapsible groups', () => {
     renderAt('/')
     expect(open()).toEqual([])
     expect(screen.queryByRole('link', { name: 'Billing' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+  })
+
+  it('there is no Account group; My Profile, Help Center, Support Tickets and Settings are plain single links, in that order, right after Plans & Wallet', () => {
+    renderAt('/')
+    expect(screen.queryByRole('button', { name: /Account/ })).not.toBeInTheDocument()
+    expect(document.getElementById('nav-group-account')).toBeNull()
+    const rows = [...document.querySelectorAll('nav.nav > .nav-section')]
+    const labels = rows.map((r) => r.querySelector('.nav-group-toggle > span, a.nav-main > span')?.textContent)
+    expect(labels).toEqual(['Dashboard', 'Services', 'Business', 'Plans & Wallet', ...ACCOUNT_LINKS])
+    for (const name of ACCOUNT_LINKS) {
+      const a = screen.getByRole('link', { name: new RegExp(`^${name}`) })
+      expect(a, name).toHaveAttribute('href', HREFS[name])
+      expect(a).toHaveClass('nav-main')
+      expect(a).not.toHaveClass('nav-sublink')
+      expect(a.closest('.nav-group')).toBeNull()
+      expect(a.closest('.nav-sub-wrap')).toBeNull()
+      expect(a.querySelector('.nav-group-caret')).toBeNull()
+      expect(a).not.toHaveAttribute('tabindex')
+    }
+  })
+
+  it('the account links are always shown and clickable, whichever group is open', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+    for (const g of [...GROUPS, 'Business']) {
+      await user.click(group(g))
+      for (const name of ACCOUNT_LINKS) expect(screen.getByRole('link', { name: new RegExp(`^${name}`) }), name).toBeVisible()
+    }
   })
 
   it('opens a group to show exactly its links (and no others), and closes it again on a second click', async () => {
@@ -91,9 +119,9 @@ describe('Sidebar: Dashboard and four collapsible groups', () => {
       expect(open()).toEqual([g])
       expect(shown(g)).toEqual(LINKS[g])
     }
-    await user.click(group('Account'))
+    await user.click(group('Plans & Wallet'))
     expect(open()).toEqual([])
-    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'All Subscriptions' })).not.toBeInTheDocument()
   })
 
   it('every link goes where it went before', async () => {
@@ -103,6 +131,7 @@ describe('Sidebar: Dashboard and four collapsible groups', () => {
       await user.click(group(g))
       for (const name of LINKS[g]!) expect(screen.getByRole('link', { name: new RegExp(`^${name}`) }), name).toHaveAttribute('href', HREFS[name])
     }
+    for (const name of ACCOUNT_LINKS) expect(screen.getByRole('link', { name: new RegExp(`^${name}`) }), name).toHaveAttribute('href', HREFS[name])
   })
 
   it('only one group is open at a time: opening one closes the other', async () => {
@@ -124,8 +153,6 @@ describe('Sidebar: the group with the current page opens by itself', () => {
     ['/booking-quotation/booking', 'Business'],
     ['/photo-selection/abc-123', 'Services'],
     ['/my-subscription', 'Plans & Wallet'],
-    ['/settings/billing', 'Account'],
-    ['/support', 'Account'],
   ])('on %s, %s is open and the page is highlighted', (path, name) => {
     renderAt(path)
     expect(open()).toEqual([name])
@@ -143,9 +170,31 @@ describe('Sidebar: the group with the current page opens by itself', () => {
     const user = userEvent.setup()
     renderAt('/billing')
     expect(open()).toEqual(['Business'])
-    await user.click(group('Account'))
+    await user.click(group('Plans & Wallet'))
+    await user.click(screen.getByRole('link', { name: 'My Subscription' }))
+    expect(open()).toEqual(['Plans & Wallet'])
+    expect(screen.getByRole('link', { name: 'My Subscription' })).toHaveClass('active')
+  })
+
+  it.each([
+    ['/profile', 'My Profile'],
+    ['/help', 'Help Center'],
+    ['/support', 'Support Tickets'],
+    ['/support/abc-123', 'Support Tickets'],
+    ['/settings', 'Settings'],
+    ['/settings/billing', 'Settings'],
+  ])('on %s the standalone link %s is highlighted (and only it); no group opens by itself', (path, name) => {
+    renderAt(path)
+    expect(open()).toEqual([])
+    const active = screen.getAllByRole('link').filter((a) => a.classList.contains('active'))
+    expect(active.map((a) => a.textContent?.replace(/New|VIP$/, '').trim())).toEqual([name])
+  })
+
+  it('opening an account page from inside a group leaves that group as it was, and the account link is highlighted', async () => {
+    const user = userEvent.setup()
+    renderAt('/billing')
     await user.click(screen.getByRole('link', { name: 'Settings' }))
-    expect(open()).toEqual(['Account'])
+    expect(open()).toEqual(['Business'])
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveClass('active')
   })
 
@@ -198,7 +247,7 @@ describe('Sidebar: access is unchanged', () => {
     expect(screen.queryByText('Go All-Access')).not.toBeInTheDocument()
   })
 
-  it('Logout stays at the very bottom of the sidebar, outside the groups, whichever group is open', async () => {
+  it('Logout stays at the very bottom of the sidebar, outside the groups and after the account links, whichever group is open', async () => {
     const user = userEvent.setup()
     renderAt('/')
     const logout = () => screen.getAllByRole('link').filter((a) => a.getAttribute('href') === '/logout')
@@ -206,8 +255,12 @@ describe('Sidebar: access is unchanged', () => {
     expect(logout()[0]).toBeVisible()
     expect(logout()[0]!.closest('.sidebar-foot')).not.toBeNull()
     expect(logout()[0]!.closest('nav')).toBeNull()
-    await user.click(group('Account'))
-    expect(shown('Account')).not.toContain('Logout')
+    await user.click(group('Plans & Wallet'))
+    expect(shown('Plans & Wallet')).not.toContain('Logout')
     expect(logout()).toHaveLength(1)
+    const all = [...document.querySelectorAll('.sidebar a')]
+    expect(all.indexOf(logout()[0]!)).toBeGreaterThan(all.indexOf(screen.getByRole('link', { name: 'Settings' })))
+    expect(logout()[0]!.textContent).toBe('Logout')
+    expect(logout()[0]).toHaveClass('nav-link')
   })
 })

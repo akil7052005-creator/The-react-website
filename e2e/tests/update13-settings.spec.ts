@@ -11,14 +11,14 @@ async function openMenu(page: Page) {
   if (phone(page)) await page.getByRole('button', { name: 'Open menu' }).click()
 }
 
-test('sidebar: Dashboard alone, then Services, Business, Plans & Wallet and Account (one open at a time); Settings below Support Tickets', async ({ page }) => {
+test('sidebar: Dashboard alone, then Services, Business, Plans & Wallet (one open at a time), then My Profile, Help Center, Support Tickets and Settings as plain links', async ({ page }) => {
   await login(page)
   await openMenu(page)
   const sidebar = page.locator('aside.sidebar')
-  // Dashboard is a plain link; the four groups are buttons that open their links.
+  // Dashboard is a plain link; the three groups are buttons that open their links.
   await expect(sidebar.getByRole('link', { name: 'Dashboard' })).toBeVisible()
-  expect(await sidebar.locator('.nav-group-toggle > span').allInnerTexts()).toEqual(['Services', 'Business', 'Plans & Wallet', 'Account'])
-  const items = async (group: 'Services' | 'Business' | 'Plans & Wallet' | 'Account', id: string) => {
+  expect(await sidebar.locator('.nav-group-toggle > span').allInnerTexts()).toEqual(['Services', 'Business', 'Plans & Wallet'])
+  const items = async (group: 'Services' | 'Business' | 'Plans & Wallet', id: string) => {
     await openNavGroup(page, group)
     return sidebar.locator(`#nav-group-${id} .nav-link > span:first-of-type`).allInnerTexts()
   }
@@ -27,11 +27,14 @@ test('sidebar: Dashboard alone, then Services, Business, Plans & Wallet and Acco
   expect((await items('Business', 'business')).filter((t) => t !== 'Reviews')).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website'])
   expect(await items('Plans & Wallet', 'plans-wallet')).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])
   await expect(sidebar.locator('.nav-badge', { hasText: 'New' })).toBeVisible()
-  expect(await items('Account', 'account')).toEqual(['My Profile', 'Help Center', 'Support Tickets', 'Settings'])
+  // Opening Plans & Wallet closed the group before it.
+  await expect(sidebar.getByRole('button', { name: 'Business', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  // There is no Account group: its four links are plain single links after the groups (Dashboard is the other one).
+  await expect(sidebar.getByRole('button', { name: 'Account', exact: true })).toHaveCount(0)
+  expect(await sidebar.locator('nav.nav > .nav-section a.nav-main > span:first-of-type').allInnerTexts()).toEqual(['Dashboard', 'My Profile', 'Help Center', 'Support Tickets', 'Settings'])
+  await expect(sidebar.locator('.nav-group a', { hasText: /My Profile|Help Center|Support Tickets|Settings/ })).toHaveCount(0)
   // Logout is at the bottom of the sidebar, outside the groups.
   await expect(sidebar.locator('.sidebar-foot').getByRole('link', { name: 'Logout' })).toBeVisible()
-  // Opening Account closed the group before it.
-  await expect(sidebar.getByRole('button', { name: 'Plans & Wallet', exact: true })).toHaveAttribute('aria-expanded', 'false')
   // The old items are gone.
   await expect(sidebar.getByRole('button', { name: 'Bookings & Reminders' })).toHaveCount(0)
   await expect(sidebar.getByRole('link', { name: /^(Quotations|Staff reminders|Customer reminders)$/ })).toHaveCount(0)
