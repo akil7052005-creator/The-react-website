@@ -4,7 +4,7 @@ import { gradientPng } from '../../apps/api/src/common/png'
 import { login, uniqueTag } from './helpers'
 
 // Face Recognition during the event (FACE_RECOGNITION_ENABLED=true, demo studio on VIP): the Live tab's switch, the folder
-// watcher (a stand-in for the browser's folder picker holds 40 photos, so a group goes up after the second look), and a
+// watcher (a stand-in for the browser's folder picker holds 40 photos, so groups of 15 go up one after the other after the second look), and a
 // guest's live page. Matching itself is checked in the API tests (face-live.e2e-spec.ts); no guest is registered while the
 // folder is watched, so no face model is loaded here. Skipped in a normal run (flag off).
 
@@ -110,7 +110,7 @@ test('studio: the folder watcher sends the photos that arrive, once each', async
   const status = page.getByRole('status').filter({ hasText: 'Watching' })
   await expect(status).toContainText('Watching “Camera FTP”')
   await shot(page, 'live-watching')
-  // A photo goes up once two looks (20 s apart) found it unchanged; a full group of 40 goes at once.
+  // A photo goes up once two looks (10 s apart) found it unchanged; a full group of 15 goes at once, the rest follow.
   await expect(status).toContainText(`${PHOTOS} sent`, { timeout: 120_000 })
   await expect(status).toContainText('0 waiting')
   await shot(page, 'live-sent')

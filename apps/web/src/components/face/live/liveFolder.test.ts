@@ -83,6 +83,20 @@ describe('when a group goes up', () => {
     expect(w.due(100_000 + LIVE_BATCH_WAIT_MS)).toBe(true)
   })
 
+  it('a lone photo goes up within a minute of arriving (looks every LIVE_SCAN_MS, as the watcher does)', () => {
+    const w = new LiveWatch()
+    let now = 0
+    w.observe(cand('a.jpg'), now) // first look: it may still be arriving
+    let waited = 0
+    while (!w.due(now) && waited < 10 * 60_000) {
+      now += LIVE_SCAN_MS
+      waited += LIVE_SCAN_MS
+      w.observe(cand('a.jpg'), now)
+    }
+    expect(w.due(now)).toBe(true)
+    expect(waited).toBeLessThanOrEqual(60_000)
+  })
+
   it('goes at once when enough are waiting, and never takes more than that', () => {
     const w = new LiveWatch()
     const names = Array.from({ length: LIVE_BATCH_MAX + 5 }, (_, i) => `p${String(i).padStart(3, '0')}.jpg`)

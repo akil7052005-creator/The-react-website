@@ -70,7 +70,7 @@ export function CameraGuide() {
         <summary>Try it with one photo</summary>
         <ol>
           <li>Take a photo. It should appear in the “Camera photos” folder within a few seconds.</li>
-          <li>Wedmanage looks at the folder every 20 seconds. A few photos wait up to about 2 minutes for more to join them, then go up together.</li>
+          <li>Wedmanage looks at the folder every 10 seconds. A few photos wait up to about 30 seconds for more to join them, then go up together (15 at a time at most).</li>
           <li>The line under “Watching” then shows the photo as sent, and it is in the event folder “Live photos”.</li>
         </ol>
       </details>

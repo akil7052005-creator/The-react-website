@@ -7,11 +7,11 @@ import { mediaOf } from '../../selection/folderUpload'
 import { isOwnCopyFolder, type DirEntryHandle, type FileEntryHandle } from '../../selection/localCopy'
 
 /** The folder is looked at this often (ms). */
-export const LIVE_SCAN_MS = 20_000
+export const LIVE_SCAN_MS = 10_000
 /** Photos wait at most this long for more to join them before a group goes up (ms). */
-export const LIVE_BATCH_WAIT_MS = 90_000
+export const LIVE_BATCH_WAIT_MS = 30_000
 /** A group goes up as soon as this many are waiting, and is never larger. */
-export const LIVE_BATCH_MAX = 40
+export const LIVE_BATCH_MAX = 15
 /** A photo that did not go up is tried this many times in all before it is given up. */
 export const LIVE_TRIES = 3
 /** While watching, the Live tab asks this often whether some guest still has photos to be searched (ms). */
