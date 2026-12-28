@@ -109,9 +109,14 @@ test('studio: bell, Reviews page, My Website; text stays plain text', async ({ p
   await expect(page.getByText('Shown on My Website')).toBeVisible()
   await expect(row.getByRole('checkbox')).toBeChecked()
 
-  // Photo Selection: the Reviewed badge.
+  // Photo Selection: the Projects table no longer carries the Reviewed badge (the rows are there, the badge is not)...
   await page.goto(`/photo-selection?search=${encodeURIComponent(customer)}`)
-  await expect(page.getByRole('link', { name: 'Reviewed: 5 out of 5 stars' }).first()).toBeVisible()
+  await expect(page.locator('.pl-c-status').first()).toBeVisible()
+  await expect(page.locator('.pl-c-status .rv-badge')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Reviewed/ })).toHaveCount(0)
+  // ...it is on the event's own page instead.
+  await page.goto(`/photo-selection/${sel.id}`)
+  await expect(page.getByRole('link', { name: 'Reviewed: 5 out of 5 stars' })).toBeVisible()
 
   // My Website shows it.
   const site = await (await page.request.get('/api/v1/website')).json()

@@ -150,7 +150,11 @@ function NoteBox({ item, onSave, disabled }: { item: MediaItem; onSave: (note: s
   )
 }
 
-function Lightbox({
+/**
+ * The full-size view of one photo or video, with previous/next. Without onPatch it only views: no heart, no note
+ * (the My Selection tab opens it that way, where only its X removes a photo).
+ */
+export function Lightbox({
   items,
   index,
   selection,
@@ -164,8 +168,8 @@ function Lightbox({
   selection: ClientSelectionDto
   onIndex: (i: number) => void
   onClose: () => void
-  onPatch: (item: MediaItem, c: Change) => void
-  onNeedMore: () => void
+  onPatch?: (item: MediaItem, c: Change) => void
+  onNeedMore?: () => void
 }) {
   const item = items[index]
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -174,7 +178,7 @@ function Lightbox({
   const next = useCallback(() => index < items.length - 1 && onIndex(index + 1), [index, items.length, onIndex])
 
   useEffect(() => {
-    if (index >= items.length - 3) onNeedMore()
+    if (onNeedMore && index >= items.length - 3) onNeedMore()
   }, [index, items.length, onNeedMore])
 
   useEffect(() => {
@@ -229,7 +233,7 @@ function Lightbox({
         ) : (
           <video key={item.id} src={src} controls autoPlay playsInline controlsList="nodownload noplaybackrate" disablePictureInPicture {...noSave} />
         )}
-        <ItemButtons item={item} selection={selection} onPatch={(c) => onPatch(item, c)} big />
+        {onPatch && <ItemButtons item={item} selection={selection} onPatch={(c) => onPatch(item, c)} big />}
       </div>
       <button type="button" className="cp-lb-nav prev" onClick={prev} disabled={index === 0} aria-label="Previous">
         <i className="bi bi-chevron-left" aria-hidden="true" />
@@ -237,7 +241,7 @@ function Lightbox({
       <button type="button" className="cp-lb-nav next" onClick={next} disabled={index >= items.length - 1} aria-label="Next">
         <i className="bi bi-chevron-right" aria-hidden="true" />
       </button>
-      {selection.permissions.notes && <NoteBox key={item.id} item={item} disabled={selection.readOnly} onSave={(note) => onPatch(item, { note })} />}
+      {onPatch && selection.permissions.notes && <NoteBox key={item.id} item={item} disabled={selection.readOnly} onSave={(note) => onPatch(item, { note })} />}
     </div>
   )
 }

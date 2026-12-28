@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useConfirm } from '../components/Modal'
+import { ReviewedBadge, useReviewedProjects } from '../components/reviews/ReviewWidgets'
 import { CreateFolderModal } from '../components/selection/CreateFolderModal'
 import { DownloadSelectedModal } from '../components/selection/DownloadSelectedModal'
 import { FolderModal, FolderView } from '../components/selection/FolderView'
@@ -110,6 +111,8 @@ export default function SelectionEvent() {
   const qc = useQueryClient()
   const confirm = useConfirm()
   const { removeFolder } = useRemoveUploaded(selectionId)
+  // The customer's star rating of this event (the "Reviewed" badge that used to sit in the Projects table's Status column).
+  const reviewed = useReviewedProjects()
 
   const q = useQuery({
     queryKey: ['selection-overview', selectionId],
@@ -251,6 +254,7 @@ export default function SelectionEvent() {
         </span>
         <span className="ef-info-end">
           <SelectionStatusPill selection={s} className="psx-status" onReopen={() => setResetting(true)} />
+          <ReviewedBadge rating={reviewed[s.id]} />
           {submitted && (
             <button type="button" className="ef-link" onClick={() => setUrl({ view: 'selected', folder: '' })}>
               <i className="bi bi-check2-square" /> Selected Photos

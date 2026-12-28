@@ -747,15 +747,10 @@
   color: #6b7280;
   font-weight: 600;
 }
+/* A My Selection photo: tapping it opens it full size; the X in the corner is the only thing that removes it. */
 .cp-sel-tile {
   display: block;
   width: 100%;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-}
-.cp-sel-tile:disabled {
-  cursor: default;
 }
 .cp-sel-x {
   position: absolute;
@@ -763,11 +758,22 @@
   right: 8px;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   background: rgba(17, 24, 39, 0.7);
   color: #fff;
+  cursor: pointer;
+}
+.cp-sel-x:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.cp-sel-x:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
 }
 
 /* ---------------------------------------------------------------- compressed uploads */

@@ -130,13 +130,26 @@ test('client: code check, picking within the limit, Selection tab, submit', asyn
   await page.getByRole('button', { name: 'Select photo', exact: true }).first().click()
   await expect(page.locator('.cp-counter')).toHaveText('Selected: 2')
 
-  // The Selection tab: tapping a photo removes it.
+  // The Selection tab: just the count ("2 selected", no "of 2"); tapping a photo opens it full size and removes nothing;
+  // only the X in its corner removes it.
   await page.locator('.cp-counter').click()
   await expect(page.getByRole('heading', { name: 'My Selection' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '2 selected', exact: true })).toBeVisible()
+  await expect(page.locator('.cp-hint')).toHaveText('Tap a photo to view it. Tap the X to remove it from your selection.')
   await expect(page.locator('.cp-sel-group h3')).toHaveText('Haldi (2)')
-  await page.locator('.cp-sel-tile').first().click()
+  await page.locator('.cp-sel-tile .cp-tile-open').first().click()
+  const viewer = page.getByRole('dialog', { name: /^Photo 1 of 2/ })
+  await expect(viewer).toBeVisible()
+  await expect(viewer.getByRole('button', { name: /Select photo|Unselect photo/ })).toHaveCount(0)
+  await viewer.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByRole('dialog', { name: /^Photo 2 of 2/ })).toBeVisible()
+  await page.locator('.cp-lb-close').click()
+  await expect(page.locator('.cp-lightbox')).toHaveCount(0)
+  await expect(page.locator('.cp-sel-group h3')).toHaveText('Haldi (2)')
+  await page.locator('.cp-sel-tile .cp-sel-x').first().click()
   await expect(page.getByText('Removed from your selection')).toBeVisible()
   await expect(page.locator('.cp-sel-group h3')).toHaveText('Haldi (1)')
+  await expect(page.getByRole('heading', { name: '1 selected', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Submit Selection' }).click()
   await page.getByRole('dialog', { name: 'Submit selection' }).getByRole('button', { name: 'Submit', exact: true }).click()
