@@ -80,18 +80,6 @@ describe('the remembered live folder keeps its totals, so a reload carries on fr
     await store.markLiveStopped('p1')
     await store.saveLiveCounts('p1', { sent: 99, readTotal: 99, addedTotal: 99 })
     expect(await store.loadLive('p1')).toBeNull()
-    expect(await store.loadAnyLive()).toBeNull()
-  })
-
-  it('loadAnyLive finds the event being watched without asking which one, the newest if there are two', async () => {
-    const { store, db } = await load()
-    await store.saveLive('p1', folder('Old'), counts)
-    await store.saveLive('p2', folder('New'))
-    db.data.set('p1', { ...(db.data.get('p1') as { projectId: string }), at: 1 } as never)
-    db.data.set('p2', { ...(db.data.get('p2') as { projectId: string }), at: Date.now() + 5 } as never)
-    expect((await store.loadAnyLive())?.projectId).toBe('p2')
-    await store.markLiveStopped('p2')
-    expect((await store.loadAnyLive())?.projectId).toBe('p1')
   })
 
   it('without a browser database nothing is remembered and nothing breaks', async () => {
@@ -100,6 +88,38 @@ describe('the remembered live folder keeps its totals, so a reload carries on fr
     const store = await import('./liveHandleStore')
     await store.saveLive('p1', folder('Camera'), counts)
     await store.saveLiveCounts('p1', counts)
-    expect(await store.loadAnyLive()).toBeNull()
+    expect(await store.loadLive('p1')).toBeNull()
+  })
+})
+
+describe('which event this tab is watching (what a reload may carry on)', () => {
+  it('is kept by the tab itself: set, read back, cleared', async () => {
+    const { store } = await load()
+    expect(store.watchingInThisTab.get()).toBeNull()
+    store.watchingInThisTab.set('p1')
+    expect(store.watchingInThisTab.get()).toBe('p1')
+    // A folder remembered by the browser says nothing about this tab: it can be there for weeks, the tab's own note is not.
+    await store.saveLive('p2', folder('Camera'))
+    expect(store.watchingInThisTab.get()).toBe('p1')
+    store.watchingInThisTab.clear()
+    expect(store.watchingInThisTab.get()).toBeNull()
+  })
+
+  it('a browser that cannot keep it just remembers nothing', async () => {
+    const { store } = await load()
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(() => store.watchingInThisTab.set('p1')).not.toThrow()
+    expect(store.watchingInThisTab.get()).toBeNull()
+    expect(() => store.watchingInThisTab.clear()).not.toThrow()
   })
 })

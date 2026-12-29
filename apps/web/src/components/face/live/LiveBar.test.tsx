@@ -35,6 +35,15 @@ describe('LiveBar (every page of the studio)', () => {
     expect(resume).toHaveBeenCalledTimes(1)
   })
 
+  it('after a reload, the "stopped" bar is on the event it is about, not on another event’s page', () => {
+    state.current = { ...idle, resumable: { projectId: 'p1', folderName: 'Camera' } }
+    const { unmount } = renderPage(<LiveBar />, '/face-recognition/p2?tab=people')
+    expect(screen.queryByRole('status')).toBeNull()
+    unmount()
+    renderPage(<LiveBar />, '/face-recognition/p1?tab=people')
+    expect(screen.getByRole('status')).toHaveTextContent('stopped when the page was reloaded')
+  })
+
   it('stays away from the event’s own Live tab, which says all this itself', () => {
     state.current = { ...idle, status: 'watching', projectId: 'p1', folderName: 'Camera', sent: 3 }
     renderPage(<LiveBar />, '/face-recognition/p1?tab=live')

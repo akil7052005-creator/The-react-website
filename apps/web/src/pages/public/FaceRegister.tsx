@@ -265,13 +265,15 @@ export default function FaceRegister() {
   useEffect(() => {
     if (photoCheck && step === 'details') void loadFaceFinder().catch(() => undefined)
   }, [photoCheck, step])
-  // Its first run holds a phone busy for seconds, so it happens when the guest pauses typing, or a moment
-  // after the selfie screen is showing: never as part of tapping Next, which must change the screen at once.
+  // Its first run holds a phone busy for seconds, during which nothing typed or tapped is answered. So it happens a moment
+  // after the selfie screen is showing, where nobody is typing: never on the details step (a pause in typing is no sign that
+  // the guest is done: a phone froze for ten seconds in the middle of a name), and never as part of tapping Next, which
+  // must change the screen at once.
   useEffect(() => {
-    if (!photoCheck || (step !== 'details' && step !== 'selfie')) return
-    const timer = window.setTimeout(() => void warmUpFaceFinder(), step === 'details' ? 1500 : 800)
+    if (!photoCheck || step !== 'selfie') return
+    const timer = window.setTimeout(() => void warmUpFaceFinder(), 800)
     return () => window.clearTimeout(timer)
-  }, [photoCheck, step, name, phone, side])
+  }, [photoCheck, step])
   /** Both photos still wanted are there. */
   const photosReady = Boolean(selfie) && (!needSecond || Boolean(second))
   /** The next photo taken is the second one. */

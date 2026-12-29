@@ -29,6 +29,37 @@ export interface StoredLive {
   counts?: LiveCounts
 }
 
+const TAB_KEY = 'wedmanage-live-tab'
+
+/**
+ * Which event THIS browser tab is watching. The tab itself keeps it (sessionStorage): a reload of the tab keeps it, a new tab,
+ * a closed and reopened browser or another tab do not. The remembered folder above lives on in the browser for weeks, so on
+ * its own it cannot tell "this tab was reloaded while watching" from "somebody watched that event last week": only this can.
+ */
+export const watchingInThisTab = {
+  get(): string | null {
+    try {
+      return sessionStorage.getItem(TAB_KEY)
+    } catch {
+      return null
+    }
+  },
+  set(projectId: string) {
+    try {
+      sessionStorage.setItem(TAB_KEY, projectId)
+    } catch {
+      // Not kept: a reload will not carry on, the studio starts again.
+    }
+  },
+  clear() {
+    try {
+      sessionStorage.removeItem(TAB_KEY)
+    } catch {
+      // Nothing to do.
+    }
+  },
+}
+
 let opened: Promise<IDBDatabase> | null = null
 const open = () =>
   (opened ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -89,17 +120,6 @@ export async function saveLiveCounts(projectId: string, counts: LiveCounts): Pro
     if (record?.watching) await done((await store('readwrite')).put({ ...record, counts }))
   } catch {
     // Nothing to do: the totals just start again from 0 after a reload.
-  }
-}
-
-/** The event that was being watched when the page was reloaded, whichever page the studio is on now (the newest, if several). */
-export async function loadAnyLive(): Promise<StoredLive | null> {
-  try {
-    if (typeof indexedDB === 'undefined') return null
-    const all = (await done((await store('readonly')).getAll())) as StoredLive[]
-    return all.filter((r) => r.watching).sort((a, b) => b.at - a.at)[0] ?? null
-  } catch {
-    return null
   }
 }
 

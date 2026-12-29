@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mockFetch } from '../../test/render'
-import { faceKeys, useFaceActions } from './faceApi'
+import { faceKeys, useFaceActions, useFaceEvent } from './faceApi'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -18,6 +18,24 @@ function setup() {
   const asked = () => spy.mock.calls.map(([f]) => JSON.stringify((f as { queryKey: unknown }).queryKey))
   return { qc, result, asked }
 }
+
+describe('deleting the Face Recognition setup of an event', () => {
+  it('does not ask for the deleted event again while its page is still showing (that would only come back "not found")', async () => {
+    const fetchMock = mockFetch({ body: { projectId: PROJECT } }, { body: {} })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    // The event's page is on screen: its query is being watched.
+    const { result } = renderHook(() => ({ event: useFaceEvent(PROJECT), actions: useFaceActions(PROJECT) }), { wrapper })
+    await waitFor(() => expect(result.current.event.isSuccess).toBe(true))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    await act(() => result.current.actions.remove.mutateAsync())
+    // Only the delete itself went out: the event, its lists and counts are marked old, to be asked for when next shown.
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(qc.getQueryState(faceKeys.event(PROJECT))?.isInvalidated).toBe(true)
+    expect(result.current.event.isError).toBe(false)
+  })
+})
 
 describe('a change made to a guest on the Guests (review) page', () => {
   it('adding missed photos also refreshes the People page, so the guest’s own page shows them at once', async () => {

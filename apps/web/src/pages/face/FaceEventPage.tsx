@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useFaceEvent, useFaceSummary } from '../../components/face/faceApi'
 import { liveRunner } from '../../components/face/live/liveRunner'
-import { ErrorState, PageHeader, PageSkeleton } from '../../components/ui'
+import { EmptyState, ErrorState, PageHeader, PageSkeleton } from '../../components/ui'
 import { useUrlState } from '../../hooks/useUrlState'
 import { formatIstDate } from '../../lib/admin'
 import { isApiError } from '../../lib/api'
@@ -36,6 +36,21 @@ export default function FaceEventPage() {
   if (q.isPending) return <PageSkeleton />
   // A studio that keeps some events opened one it doesn't keep: the upgrade prompt, not an error.
   if (q.isError && summary.data && !summary.data.canEnable && isApiError(q.error) && q.error.status === 403) return <FaceUpgrade />
+  // The event is gone (deleted, or not this login's): trying again can never work, so the way back is offered instead.
+  if (q.isError && isApiError(q.error) && q.error.status === 404) {
+    return (
+      <EmptyState
+        icon="calendar-x"
+        title="This event is not available"
+        text="It may have been deleted, or it belongs to another studio login. Open it again from the Face Recognition list."
+        action={
+          <Link className="btn btn-primary" to="/face-recognition">
+            Back to Face Recognition
+          </Link>
+        }
+      />
+    )
+  }
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
   const e = q.data
   // Opens on People once photos have been read; a new event starts at the QR.

@@ -229,8 +229,8 @@ export async function selfieFacesOn(canvas: HTMLCanvasElement) {
 let warmed: Promise<void> | null = null
 /**
  * Loads the photo checker and runs it once on an empty picture. A phone's first run takes seconds (the graphics
- * card is set up then), so the guest's page does it while they fill in the form, not when they tap Next.
- * Once per page.
+ * card is set up then) and the page answers nothing meanwhile, so the guest's page does it on the selfie screen, before
+ * the first photo, not while they type and not when they tap Next. Once per page.
  */
 export function warmUpFaceFinder() {
   warmed ??= loadFaceFinder()

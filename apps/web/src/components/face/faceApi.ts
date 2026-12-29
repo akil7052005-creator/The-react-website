@@ -56,7 +56,9 @@ export function useFaceActions(projectId: string) {
   return {
     save: useMutation({ mutationFn: (b: FaceSetupInput) => api.put<FaceEventDto>(base, b), onSuccess: setEvent }),
     regenerate: useMutation({ mutationFn: () => api.post<FaceEventDto>(`${base}/regenerate`), onSuccess: setEvent }),
-    remove: useMutation({ mutationFn: () => api.delete(base), onSuccess: () => qc.invalidateQueries({ queryKey: faceKeys.all }) }),
+    // The event is gone: what is on screen for it is not asked for again (it would only come back "not found" while the page
+    // is still showing); everything is marked old, so the list and the counts ask again as soon as they are shown.
+    remove: useMutation({ mutationFn: () => api.delete(base), onSuccess: () => qc.invalidateQueries({ queryKey: faceKeys.all, refetchType: 'none' }) }),
     deleteGuest: useMutation({ mutationFn: (guestId: string) => api.delete(`${base}/guests/${guestId}`), onSuccess: () => void refreshGuests() }),
     removeMatch: useMutation({ mutationFn: (v: { guestId: string; matchId: string }) => api.delete<FaceReviewDto>(`${base}/guests/${v.guestId}/matches/${v.matchId}`), onSuccess: (d) => setReview(d.guest.id)(d) }),
     addMatches: useMutation({ mutationFn: (v: { guestId: string; photoIds: string[] }) => api.post<FaceReviewDto>(`${base}/guests/${v.guestId}/matches`, { photoIds: v.photoIds }), onSuccess: (d) => setReview(d.guest.id)(d) }),

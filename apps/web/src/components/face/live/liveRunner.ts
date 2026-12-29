@@ -19,7 +19,7 @@ import { createAccurateUploadReader } from '../accurate/uploadReader'
 import { getEngine } from '../accurate/pref'
 import { createUploadReader, peopleBase, type UploadReading } from '../reading'
 import { faceFinderNotice, isUploaded, LIVE_SCAN_MS, LiveCatchUp, LiveWatch, walkImages, type Candidate } from './liveFolder'
-import { loadAnyLive, loadLive, markLiveStopped, saveLive, saveLiveCounts, type LiveCounts, type StoredLive } from './liveHandleStore'
+import { loadLive, markLiveStopped, saveLive, saveLiveCounts, watchingInThisTab, type LiveCounts, type StoredLive } from './liveHandleStore'
 
 /** The event folder the photos go into. */
 export const LIVE_EVENT_FOLDER = 'Live photos'
@@ -71,6 +71,13 @@ const IDLE: LiveState = {
   notice: null,
   resumable: null,
 }
+
+/** The studio no longer has this event (deleted, or another login's): the server says not found. Any other answer, or none, is not "gone". */
+const eventIsGone = (projectId: string) =>
+  api.get(`/face-recognition/${projectId}`).then(
+    () => false,
+    (e: unknown) => isApiError(e) && e.status === 404,
+  )
 
 /** PUT to a signed link (storage, or the API itself without a bucket). Rejects with { status }. */
 async function putBlob(url: string, blob: Blob, headers: Record<string, string>) {
@@ -153,19 +160,30 @@ class LiveRunner {
   }
 
   /**
-   * After the page was reloaded: carries on watching the folder that was being watched, from the same totals, by itself when
-   * the browser still allows it, or offers one click when it wants the folder allowed again. Nothing happens if the studio
-   * pressed Stop. With no event given it is whichever event was being watched, so it works on every page of Wedmanage, not
-   * only the event's own page.
+   * After this tab was reloaded while watching: carries on watching the folder, from the same totals, by itself when the
+   * browser still allows it, or offers one click when it wants the folder allowed again. Nothing happens if the studio
+   * pressed Stop, if this tab never watched anything (a folder remembered from an earlier visit is not carried on), or if the
+   * event is gone. With no event given it works on every page of Wedmanage; with one, only when that is the event this tab
+   * was watching.
    */
   async checkResume(projectId: string | null, qc: QueryClient) {
     if (!this.stopped) return
+    const mine = watchingInThisTab.get()
+    if (!mine || (projectId && projectId !== mine)) return
     await this.remembered
-    const rec = projectId ? await loadLive(projectId) : await loadAnyLive()
-    if (!this.stopped || !rec) return
+    const rec = await loadLive(mine)
+    if (!this.stopped) return
+    if (!rec) return watchingInThisTab.clear()
+    // Deleted since (say from another tab), or not this login's event: carrying on, or a link to it, would only say "not found".
+    if (await eventIsGone(rec.projectId)) {
+      watchingInThisTab.clear()
+      this.remember(() => markLiveStopped(rec.projectId))
+      return
+    }
+    if (!this.stopped) return
     const permission = await rec.handle.queryPermission?.({ mode: 'read' }).catch(() => 'denied' as PermissionState)
     if (!this.stopped) return
-    if (permission === 'granted') return void (await this.start(rec.projectId, rec.handle, qc, true, rec.counts))
+    if (permission === 'granted') return void (await this.start(rec.projectId, rec.handle, qc, true, rec.counts, true))
     if (permission === 'prompt') {
       this.resumeRec = rec
       this.set({ resumable: { projectId: rec.projectId, folderName: rec.name } })
@@ -180,7 +198,7 @@ class LiveRunner {
       const allowed = (await rec.handle.requestPermission?.({ mode: 'read' })) === 'granted'
       if (!allowed) return
       this.resumeRec = null
-      await this.start(rec.projectId, rec.handle, qc, true, rec.counts)
+      await this.start(rec.projectId, rec.handle, qc, true, rec.counts, true)
     } catch {
       this.set({ resumable: null })
     }
@@ -188,12 +206,16 @@ class LiveRunner {
 
   /**
    * Starts watching `dir` for the event `projectId`. `existing`: also send the photos already in the folder. `counts`: the
-   * totals to carry on from (after a reload); a new start begins at 0.
+   * totals to carry on from (after a reload); a new start begins at 0. `carryOn`: this is a carry-on after a reload, so if it
+   * cannot start (no internet, signed out) the folder stays remembered and the next reload tries again; a first start that
+   * cannot start leaves nothing behind.
    */
-  async start(projectId: string, dir: DirEntryHandle, qc: QueryClient, existing: boolean, counts?: LiveCounts) {
+  async start(projectId: string, dir: DirEntryHandle, qc: QueryClient, existing: boolean, counts?: LiveCounts, carryOn = false) {
     if (!this.stopped) return
     this.stopped = false
     this.resumeRec = null
+    // This tab is watching this event: only a reload of this tab may carry it on.
+    watchingInThisTab.set(projectId)
     const token = ++this.token
     this.dir = dir
     this.qc = qc
@@ -214,8 +236,8 @@ class LiveRunner {
       await api.post(`${peopleBase(projectId)}/folders`, { folderIds: [this.folderId] })
       this.photos = (await api.get<StudioSelectionPhotoDto[]>(`/selections/${projectId}/photos`).catch(() => [])).filter((p) => p.folderId === this.folderId)
     } catch (e) {
-      // It could not start (no internet, signed out): the folder stays remembered, so a reload tries again by itself.
-      this.keepOnReload = true
+      // It could not start (no internet, signed out): after a reload the folder stays remembered, so a reload tries again by itself.
+      this.keepOnReload = carryOn
       this.end(isApiError(e) ? e.message : 'Could not start. Please try again.', 'error')
       return
     }
@@ -231,7 +253,10 @@ class LiveRunner {
     this.token++
     // Stopped on purpose (or ended with a message): it is not started again by itself after a reload.
     const projectId = this.state.projectId
-    if (projectId && !this.keepOnReload) this.remember(() => markLiveStopped(projectId))
+    if (projectId && !this.keepOnReload) {
+      this.remember(() => markLiveStopped(projectId))
+      watchingInThisTab.clear()
+    }
     this.keepOnReload = false
     this.queue?.cancel()
     this.reader?.stop()

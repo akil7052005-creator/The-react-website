@@ -39,7 +39,10 @@ async function stubPicker(page: Page) {
   })
 }
 
-/** What an earlier run of watching had sent, written into the remembered folder (the totals a reload must carry on from). */
+/**
+ * What an earlier run of watching had sent, written into the remembered folder (the totals a reload must carry on from). The
+ * page writes the folder a moment after "Watching" shows, so this waits for it: reloading before it is written would lose it.
+ */
 async function rememberTotals(page: Page, sent: number) {
   await page.evaluate(
     (n) =>
@@ -47,12 +50,17 @@ async function rememberTotals(page: Page, sent: number) {
         const open = indexedDB.open('wedmanage-live-folder', 1)
         open.onerror = () => reject(open.error)
         open.onsuccess = () => {
-          const store = open.result.transaction('folders', 'readwrite').objectStore('folders')
-          const all = store.getAll()
-          all.onsuccess = () => {
-            for (const rec of all.result) store.put({ ...rec, counts: { sent: n, readTotal: 0, addedTotal: 0 } })
+          const tries = { left: 100 }
+          const attempt = () => {
+            const store = open.result.transaction('folders', 'readwrite').objectStore('folders')
+            const all = store.getAll()
+            all.onsuccess = () => {
+              if (!all.result.length && tries.left-- > 0) return void setTimeout(attempt, 100)
+              for (const rec of all.result) store.put({ ...rec, counts: { sent: n, readTotal: 0, addedTotal: 0 } })
+            }
+            store.transaction.oncomplete = () => all.result.length && resolve()
           }
-          store.transaction.oncomplete = () => resolve()
+          attempt()
         }
       }),
     sent,
