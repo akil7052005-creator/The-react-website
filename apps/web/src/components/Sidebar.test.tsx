@@ -263,4 +263,14 @@ describe('Sidebar: access is unchanged', () => {
     expect(logout()[0]!.textContent).toBe('Logout')
     expect(logout()[0]).toHaveClass('nav-link')
   })
+
+  it('every main row, Logout included, uses the one main-row style (same size, weight and colour); only links under a group are smaller', () => {
+    renderAt('/')
+    const sidebar = document.querySelector('.sidebar')!
+    const main = [...sidebar.querySelectorAll('.nav-link.nav-main')].map((el) => el.querySelector('span')?.textContent)
+    expect(main).toEqual(['Dashboard', 'Services', 'Business', 'Plans & Wallet', 'My Profile', 'Help Center', 'Support Tickets', 'Settings', 'Logout'])
+    // Nothing else outside the groups is a bare .nav-link with its own, different style.
+    const bare = [...sidebar.querySelectorAll('.nav-link:not(.nav-main):not(.nav-sublink)')]
+    expect(bare).toHaveLength(0)
+  })
 })

@@ -143,7 +143,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
         )}
 
         {/* Logout stays at the very bottom, outside the groups, on every page. */}
-        <NavLink to="/logout" className="nav-link" onClick={onNavigate}>
+        <NavLink to="/logout" className="nav-link nav-main" onClick={onNavigate}>
           <i className="bi bi-box-arrow-left" />
           <span>Logout</span>
         </NavLink>

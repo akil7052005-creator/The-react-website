@@ -39,6 +39,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-group-toggle .nav-group-caret,
+  .nav-sub,
   .nav-sub-wrap,
   .nav-group.open .nav-sub-wrap {
     transition: none;
@@ -53,6 +54,13 @@
   margin-left: 18px;
   padding: 2px 0 4px 8px;
   border-left: 1px solid rgba(255, 255, 255, 0.12);
+  transition: padding 0.22s ease;
+}
+/* A closed group is exactly one row tall: its padding would otherwise add a few pixels under it, so the rows after a group sat
+   further apart than the plain links. */
+.nav-group:not(.open) .nav-sub {
+  padding-top: 0;
+  padding-bottom: 0;
 }
 .nav-sublink {
   padding-top: 7px;
@@ -61,7 +69,7 @@
   font-weight: 400;
   color: rgba(255, 255, 255, 0.66);
 }
-/* Main items (Dashboard, the three group rows and the four account links): a little bigger and bolder than the links under groups. */
+/* Main items (Dashboard, the three group rows, the four account links and Logout): one size, weight and colour, a little bigger and bolder than the links under groups. */
 .nav-main {
   font-size: 15px;
   font-weight: 600;
