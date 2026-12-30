@@ -314,3 +314,33 @@ describe('Create invoice form: "Charge GST on this invoice" is for this invoice 
     expect(calls(fetch).filter((c) => c.url.includes('/settings/tax') && c.method !== 'GET')).toHaveLength(0)
   })
 })
+
+describe('Create invoice form: payment method and a simple note', () => {
+  it('shows the five payment methods, none ticked, and a plain optional Note box', async () => {
+    stubApi(TAX_OFF)
+    renderPage(<CreateInvoiceModal open onClose={() => {}} />)
+    await screen.findByRole('dialog', { name: 'Create Invoice' })
+    const group = within(dialog()).getByRole('group', { name: 'Payment method' })
+    const names = within(group).getAllByRole('button').map((b) => b.textContent)
+    expect(names).toEqual(['UPI', 'Cash', 'Bank transfer', 'Card', 'Cheque'])
+    within(group).getAllByRole('button').forEach((b) => expect(b).toHaveAttribute('aria-pressed', 'false'))
+    expect(within(dialog()).getByLabelText('Note')).toBeInTheDocument()
+    expect(within(dialog()).queryByLabelText(/Notes on invoice/)).toBeNull()
+  })
+
+  it('any number of methods can be ticked and unticked; they stay when GST is switched', async () => {
+    stubApi(TAX_ON)
+    renderPage(<CreateInvoiceModal open onClose={() => {}} />)
+    await screen.findByRole('dialog', { name: 'Create GST Invoice' })
+    const group = () => within(dialog()).getByRole('group', { name: 'Payment method' })
+    await userEvent.click(within(group()).getByRole('button', { name: 'UPI' }))
+    await userEvent.click(within(group()).getByRole('button', { name: 'Bank transfer' }))
+    expect(within(group()).getByRole('button', { name: 'UPI' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(group()).getByRole('button', { name: 'Bank transfer' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(within(group()).getByRole('button', { name: 'UPI' }))
+    expect(within(group()).getByRole('button', { name: 'UPI' })).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(within(dialog()).getByRole('checkbox', { name: 'Charge GST on this invoice' }))
+    await screen.findByRole('dialog', { name: 'Create Invoice' })
+    expect(within(group()).getByRole('button', { name: 'Bank transfer' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})

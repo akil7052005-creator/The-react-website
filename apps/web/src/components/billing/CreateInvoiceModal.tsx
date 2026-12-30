@@ -5,11 +5,14 @@ import {
   GST_RATES,
   INDIAN_STATES,
   makeInvoiceSchema,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_METHODS,
   stateName,
   toPaise,
   todayIST,
   type ClientDto,
   type InvoiceDto,
+  type PaymentMethod,
 } from '@weddyzone/shared'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFieldArray, useWatch } from 'react-hook-form'
@@ -23,6 +26,7 @@ import { EventSelectField } from '../EventSelect'
 import { applyApiErrors, SelectField, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
 import { Toggle } from '../ui'
+import { composeNotes } from './invoiceNotes'
 import { GstinModal } from './TaxSettings'
 import { TAX_SETTINGS_KEY, useTaxSettings } from './useTaxLines'
 
@@ -69,6 +73,8 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
   const [askGstin, setAskGstin] = useState(false)
   const showTax = taxChoice ?? taxSettings.data?.enabled === true
   const [terms, setTerms] = useState<Terms>('15')
+  /** How the customer can pay (optional, any number). It prints on the invoice as one "Pay by: …" line at the top of the note. */
+  const [payBy, setPayBy] = useState<PaymentMethod[]>([])
   const termsRef = useRef<Terms>('15')
   useEffect(() => {
     termsRef.current = terms
@@ -111,8 +117,13 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
   const create = useMutation({
     // What is saved is what the form shows: with GST off the lines carry no GST and the invoice has no tax lines; with GST on
     // the lines keep their SAC and GST rate. The switch only ever decides this one invoice (never the studio's setting).
-    mutationFn: (body: { items: { gstRate: number }[] }) =>
-      api.post<InvoiceDto>('/invoices', { ...body, taxEnabled: showTax, items: showTax ? body.items : body.items.map((it) => ({ ...it, gstRate: 0 })) }),
+    mutationFn: (body: { items: { gstRate: number }[]; notes?: string }) =>
+      api.post<InvoiceDto>('/invoices', {
+        ...body,
+        notes: composeNotes(payBy, body.notes),
+        taxEnabled: showTax,
+        items: showTax ? body.items : body.items.map((it) => ({ ...it, gstRate: 0 })),
+      }),
     onSuccess: (inv) => {
       toast.success(`Invoice ${inv.number} created`)
       qc.invalidateQueries({ queryKey: ['invoices'] })
@@ -128,8 +139,9 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     setTerms('15')
     setTaxChoice(null)
     setAskGstin(false)
+    setPayBy([])
   }
-  const close = useGuardedClose(form.formState.isDirty || taxChoice !== null || terms !== '15', () => {
+  const close = useGuardedClose(form.formState.isDirty || taxChoice !== null || terms !== '15' || payBy.length > 0, () => {
     reset()
     onClose()
   })
@@ -301,10 +313,28 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
 
         <div className="invoice-summary">
           <div className="invoice-milestones">
+            <div className="pay-method">
+              <strong>Payment method</strong>
+              <p className="muted">Optional — how the customer can pay you.</p>
+              <div className="pay-pick" role="group" aria-label="Payment method">
+                {PAYMENT_METHODS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={payBy.includes(m)}
+                    className={payBy.includes(m) ? 'on' : ''}
+                    onClick={() => setPayBy((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]))}
+                  >
+                    {PAYMENT_METHOD_LABELS[m]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <TextAreaField form={form} name="notes" label="Note" maxLength={500} rows={2} placeholder="Anything the customer should know (optional)" />
             <div className="row-between" style={{ alignItems: 'center' }}>
               <div>
                 <strong>Payment milestones</strong>
-                <p className="muted">Optional — must add up to the invoice total.</p>
+                <p className="muted">Optional — let the customer pay in parts. The parts must add up to the total.</p>
               </div>
               <div className="share-actions">
                 <button type="button" className="btn btn-sm btn-ghost" onClick={splitMilestones}>
@@ -341,7 +371,6 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
                 <i className="bi bi-exclamation-circle" /> {milestonesError}
               </p>
             )}
-            <TextAreaField form={form} name="notes" label="Notes on invoice" maxLength={1000} rows={2} placeholder="Bank / UPI details, terms…" />
           </div>
 
           <dl className="invoice-totals" aria-live="polite">

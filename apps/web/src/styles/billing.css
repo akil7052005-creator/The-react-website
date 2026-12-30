@@ -132,6 +132,28 @@
   font-weight: 700;
   color: var(--wine-900);
 }
+.pay-method p {
+  margin: 2px 0 8px;
+}
+.pay-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pay-pick button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.pay-pick button.on {
+  border-color: var(--wine);
+  background: var(--wine);
+  color: #fff;
+}
 .terms-pick {
   display: inline-flex;
   gap: 4px;
