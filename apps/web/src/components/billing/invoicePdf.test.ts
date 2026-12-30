@@ -101,6 +101,23 @@ describe('the invoice PDF says what the printed invoice says', () => {
       expect(d.supply).toContain('Tax type: Intra-state (CGST + SGST)')
     })
 
+    it('made with tax off: the PDF and the image have no Tax type line and no tax words at all', () => {
+      const d = invoiceSheet({ ...inv, supplierGstin: null, createdAt: '2026-12-26T10:00:00.000Z' } as InvoiceDetailDto)
+      expect(d.supply).toEqual(['Place of supply: Tamil Nadu (33)', 'Event: Wedding (EV-1)', 'Event date: 4 Jan 2027 – 5 Jan 2027', 'Location: Mahal Hall, Madurai'])
+      expect(d.totals.map((t) => t[0])).toEqual(['Invoice total', 'Amount paid', 'Balance due'])
+      expect(invoiceImageHtml(d, '', null)).not.toMatch(/Tax type|Taxable value|GSTIN|CGST|SGST|IGST|SAC/)
+    })
+
+    it('made before the tax switch existed: the Tax type line stays, as it always was', () => {
+      const d = invoiceSheet({ ...inv, supplierGstin: null, createdAt: '2026-12-01T10:00:00.000Z' } as InvoiceDetailDto)
+      expect(d.supply).toContain('Tax type: Intra-state (CGST + SGST)')
+    })
+
+    it('made with tax on: Tax type stays, whatever the studio setting is now', () => {
+      const d = invoiceSheet({ ...on, createdAt: '2026-12-26T10:00:00.000Z' } as InvoiceDetailDto)
+      expect(d.supply).toContain('Tax type: Intra-state (CGST + SGST)')
+    })
+
     it('same state: Taxable value, CGST and SGST above the total, and the studio GSTIN under its address; no IGST', () => {
       const d = invoiceSheet(on)
       expect(d.totals.map((t) => t[0])).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])

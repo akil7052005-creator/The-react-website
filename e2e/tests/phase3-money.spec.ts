@@ -53,7 +53,9 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   await detail.getByRole('button', { name: 'Print / PDF' }).click()
   const print = await popup
   await expect(print.getByRole('heading', { name: 'Invoice', exact: true })).toBeVisible()
-  await expect(print.getByText('Inter-state (IGST)')).toBeVisible()
+  // Made with GST off: no Tax type line and no tax lines on the printed invoice (update47 covers the detail view and tax on).
+  await expect(print.getByText('Tax type:')).toHaveCount(0)
+  await expect(print.getByText(/CGST|SGST|IGST/)).toHaveCount(0)
   await expect(print.getByText('Rupees One Lakh Eighteen Thousand Only')).toBeVisible()
 })
 

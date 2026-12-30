@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { amountInWords, INVOICE_STATUS_LABELS, invoiceTaxRows, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
+import { amountInWords, INVOICE_STATUS_LABELS, invoiceTaxRows, PAYMENT_METHOD_LABELS, stateName, taxWasOffWhenMade, type InvoiceDetailDto } from '@weddyzone/shared'
 import { Fragment, useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { eventDetails } from '../components/billing/invoicePdf'
@@ -102,9 +102,12 @@ export default function InvoicePrint() {
             <p>
               <strong>Place of supply:</strong> {stateName(inv.placeOfSupply)} ({inv.placeOfSupply})
             </p>
-            <p>
-              <strong>Tax type:</strong> {intra ? 'Intra-state (CGST + SGST)' : 'Inter-state (IGST)'}
-            </p>
+            {/* No "Tax type" on an invoice made with GST off: it has no CGST / SGST / IGST. */}
+            {!taxWasOffWhenMade(inv) && (
+              <p>
+                <strong>Tax type:</strong> {intra ? 'Intra-state (CGST + SGST)' : 'Inter-state (IGST)'}
+              </p>
+            )}
             {eventDetails(inv).map(([label, value]) => (
               <p key={label}>
                 <strong>{label}:</strong> {value}

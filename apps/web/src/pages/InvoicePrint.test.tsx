@@ -50,6 +50,27 @@ describe('printed invoice: tax lines follow what was saved on the invoice', () =
     expect(screen.queryByText('Taxable value')).toBeNull()
   })
 
+  it('made with tax off: no Tax type line, no tax lines, no SAC; the total and Place of supply stay', async () => {
+    await show({ ...inv, createdAt: '2026-12-26T10:00:00.000Z' } as InvoiceDetailDto)
+    expect(screen.queryByText('Tax type:')).toBeNull()
+    expect(screen.queryByText(/CGST|SGST|IGST|SAC/)).toBeNull()
+    expect(totals()).toEqual(['Invoice total', 'Amount paid', 'Balance due'])
+    expect(screen.getByText('Place of supply:')).toBeInTheDocument()
+    expect(screen.getByText('Invoice total')).toBeInTheDocument()
+  })
+
+  it('made before the tax switch existed: shown as it always was, Tax type included', async () => {
+    await show({ ...inv, createdAt: '2026-12-01T10:00:00.000Z' } as InvoiceDetailDto)
+    expect(screen.getByText('Tax type:')).toBeInTheDocument()
+    expect(screen.getByText(/Intra-state \(CGST \+ SGST\)/)).toBeInTheDocument()
+  })
+
+  it('made with tax on, even if the studio later turned tax off: the full breakup stays', async () => {
+    await show({ ...inv, createdAt: '2026-12-26T10:00:00.000Z', supplierGstin: '33AAAAA0000A1Z9' } as InvoiceDetailDto)
+    expect(screen.getByText('Tax type:')).toBeInTheDocument()
+    expect(totals()).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])
+  })
+
   it('tax on, same state: Taxable value, CGST and SGST, and the GSTIN; no IGST', async () => {
     await show({ ...inv, supplierGstin: '33AAAAA0000A1Z9' })
     expect(totals()).toEqual(['Taxable value', 'CGST (9%)', 'SGST (9%)', 'Invoice total', 'Amount paid', 'Balance due'])

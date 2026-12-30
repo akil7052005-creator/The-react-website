@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { invoiceTaxRows, supplierGstinFor, taxIsOn, taxSettingsSchema } from './taxSettings'
+import { invoiceTaxRows, supplierGstinFor, TAX_TOGGLE_LIVE_AT, taxIsOn, taxSettingsSchema, taxWasOffWhenMade } from './taxSettings'
 
 describe('Enable tax on invoices: the default follows the GSTIN, the studio can change it', () => {
   it('a studio that never chose: ON with a GSTIN, OFF without one', () => {
@@ -25,6 +25,30 @@ describe('Enable tax on invoices: the default follows the GSTIN, the studio can 
 })
 
 const base = { supplierGstin: '33AAAAA0000A1Z9', subtotalPaise: 8474576, cgstPaise: 762712, sgstPaise: 762712, igstPaise: 0, items: [{ gstRate: 18 }] }
+
+describe('an invoice made with tax off', () => {
+  const after = '2026-12-26T10:00:00.000Z'
+  it('is one with no GSTIN saved on it, made after the toggle went live', () => {
+    expect(taxWasOffWhenMade({ supplierGstin: null, createdAt: after })).toBe(true)
+    expect(taxWasOffWhenMade({ supplierGstin: undefined, createdAt: after })).toBe(true)
+    expect(taxWasOffWhenMade({ supplierGstin: null, createdAt: TAX_TOGGLE_LIVE_AT })).toBe(true)
+  })
+
+  it('is never one with a GSTIN saved on it, however old', () => {
+    expect(taxWasOffWhenMade({ supplierGstin: '33AAAAA0000A1Z9', createdAt: after })).toBe(false)
+    expect(taxWasOffWhenMade({ supplierGstin: '33AAAAA0000A1Z9', createdAt: '2026-01-01T00:00:00.000Z' })).toBe(false)
+  })
+
+  it('is not one from before the toggle existed: those keep the look they always had', () => {
+    expect(taxWasOffWhenMade({ supplierGstin: null, createdAt: '2026-12-20T10:00:00.000Z' })).toBe(false)
+    expect(taxWasOffWhenMade({ supplierGstin: null, createdAt: '2026-12-25T07:29:59.000Z' })).toBe(false)
+  })
+
+  it('does not depend on the studio setting at all (only on what the invoice says)', () => {
+    // A studio that turns tax on later does not change an invoice already made with it off.
+    expect(taxWasOffWhenMade({ supplierGstin: null, createdAt: after })).toBe(true)
+  })
+})
 
 describe('the tax lines on an invoice', () => {
   it('same state: Taxable value, CGST and SGST; never IGST', () => {

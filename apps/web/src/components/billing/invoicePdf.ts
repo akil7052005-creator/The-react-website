@@ -3,7 +3,7 @@
 // order as pages/InvoicePrint.tsx) on A4 pages and wraps them in a PDF. No libraries. When InvoicePrint
 // changes what it shows, change invoiceSheet() too.
 
-import { amountInWords, INVOICE_STATUS_LABELS, invoiceTaxRows, PAYMENT_METHOD_LABELS, stateName, type InvoiceDetailDto } from '@weddyzone/shared'
+import { amountInWords, INVOICE_STATUS_LABELS, invoiceTaxRows, PAYMENT_METHOD_LABELS, stateName, taxWasOffWhenMade, type InvoiceDetailDto } from '@weddyzone/shared'
 import { fileUrl } from '../../lib/env'
 import { formatDate, formatMoney } from '../../utils/format'
 import { QUOTE_FACES } from '../customerQuotations/quoteFonts'
@@ -37,7 +37,8 @@ export function invoiceSheet(inv: InvoiceDetailDto) {
     billTo: [inv.client.name, inv.client.phone, inv.client.email, text([inv.client.city, stateName(inv.client.stateCode)])].filter((v): v is string => Boolean(v)),
     supply: [
       `Place of supply: ${stateName(inv.placeOfSupply)} (${inv.placeOfSupply})`,
-      `Tax type: ${intra ? 'Intra-state (CGST + SGST)' : 'Inter-state (IGST)'}`,
+      // "Tax type" only on an invoice that charged GST; one made with GST off has no CGST / SGST / IGST to name.
+      ...(taxWasOffWhenMade(inv) ? [] : [`Tax type: ${intra ? 'Intra-state (CGST + SGST)' : 'Inter-state (IGST)'}`]),
       ...eventDetails(inv).map(([label, value]) => `${label}: ${value}`),
     ],
     words: amountInWords(inv.totalPaise),

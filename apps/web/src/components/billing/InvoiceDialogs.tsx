@@ -5,6 +5,7 @@ import {
   PAYMENT_METHODS,
   recordPaymentSchema,
   stateName,
+  taxWasOffWhenMade,
   todayIST,
   type InvoiceDetailDto,
   type InvoiceDto,
@@ -269,12 +270,13 @@ export function InvoiceDetailModal({ id, onClose, onPay, fresh = false }: { id: 
                 <strong>{stateName(inv.placeOfSupply)}</strong>
               </div>
             </div>
+            {/* An invoice made with GST off shows no SAC column, Taxable value, CGST/SGST or IGST. Decided by what was saved on it when it was made. */}
             <div className="table-wrap">
               <table className="table">
                 <thead>
                   <tr>
                     <th>Item</th>
-                    <th>SAC</th>
+                    {!taxWasOffWhenMade(inv) && <th>SAC</th>}
                     <th className="num">Qty</th>
                     <th className="num">Rate</th>
                     <th className="num">GST</th>
@@ -285,7 +287,7 @@ export function InvoiceDetailModal({ id, onClose, onPay, fresh = false }: { id: 
                   {inv.items.map((it) => (
                     <tr key={it.id}>
                       <td className="cell-main">{it.description}</td>
-                      <td className="mono">{it.sac}</td>
+                      {!taxWasOffWhenMade(inv) && <td className="mono">{it.sac}</td>}
                       <td className="num">{it.qty}</td>
                       <td className="num">{formatMoney(it.ratePaise)}</td>
                       <td className="num">{it.gstRate}%</td>
@@ -296,26 +298,30 @@ export function InvoiceDetailModal({ id, onClose, onPay, fresh = false }: { id: 
               </table>
             </div>
             <dl className="invoice-totals">
-              <div>
-                <dt>Taxable value</dt>
-                <dd>{formatMoney(inv.subtotalPaise)}</dd>
-              </div>
-              {inv.supplyType === 'INTRA' ? (
+              {!taxWasOffWhenMade(inv) && (
                 <>
                   <div>
-                    <dt>CGST</dt>
-                    <dd>{formatMoney(inv.cgstPaise)}</dd>
+                    <dt>Taxable value</dt>
+                    <dd>{formatMoney(inv.subtotalPaise)}</dd>
                   </div>
-                  <div>
-                    <dt>SGST</dt>
-                    <dd>{formatMoney(inv.sgstPaise)}</dd>
-                  </div>
+                  {inv.supplyType === 'INTRA' ? (
+                    <>
+                      <div>
+                        <dt>CGST</dt>
+                        <dd>{formatMoney(inv.cgstPaise)}</dd>
+                      </div>
+                      <div>
+                        <dt>SGST</dt>
+                        <dd>{formatMoney(inv.sgstPaise)}</dd>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <dt>IGST</dt>
+                      <dd>{formatMoney(inv.igstPaise)}</dd>
+                    </div>
+                  )}
                 </>
-              ) : (
-                <div>
-                  <dt>IGST</dt>
-                  <dd>{formatMoney(inv.igstPaise)}</dd>
-                </div>
               )}
               <div className="grand">
                 <dt>Total</dt>

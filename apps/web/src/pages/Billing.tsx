@@ -146,7 +146,7 @@ function Billing() {
             <EmptyState
               icon="receipt"
               title="No invoices yet"
-              text="Create your first GST invoice — totals, CGST/SGST or IGST and numbering are automatic."
+              text={taxOn ? 'Create your first GST invoice — totals, CGST/SGST or IGST and numbering are automatic.' : 'Create your first invoice — totals and numbering are automatic.'}
               action={
                 <button className="btn btn-primary" onClick={() => setUrl({ create: '1' })}>
                   <i className="bi bi-plus-lg" /> Create Invoice
