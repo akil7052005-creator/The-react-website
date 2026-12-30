@@ -1,5 +1,5 @@
 import { CQ_LABEL_DEFAULTS, cqFormatOf, type CqLabelKey } from './customerQuotationFormat'
-import { CQ_ICON_SVG, type CqRenderData } from './customerQuotations'
+import { CQ_ICON_SVG, type CqRenderData, type CqRenderLine } from './customerQuotations'
 
 // The customer quotation image, as one HTML page (1200px wide, no photos). The browser draws it into the
 // JPEG (2x) that is sent and stored; the PDF is that JPEG on an A4 page, so both always match. Every piece of text is escaped.
@@ -74,6 +74,7 @@ export function quoteHtml(d: CqRenderData, fontCss = ''): string {
   const size = nameSize(d.studioName)
   const c = d.contact
   const hasItems = d.items.length > 0
+  const hasNotes = [...d.descriptions, ...(events ?? []).flatMap((e) => e.descriptions)].some((r) => r.notes?.length)
   const person = c.name || c.role ? `<div class="f-person">${svg(UI.user, 38, '#fff')}<div>${c.name ? `<strong>${esc(c.name)}</strong>` : ''}${c.role ? `<span>${esc(c.role)}</span>` : ''}</div></div>` : ''
   const contacts = [
     c.phone ? `<div class="f-item">${svg(UI.phone, 22, '#fff')}<span>${esc(c.phone)}</span></div>` : '',
@@ -157,6 +158,9 @@ body{font-family:'Noto Sans','Noto Sans Tamil',sans-serif;color:${ink};-webkit-f
     center ? '.head.center{flex-direction:column;justify-content:center;text-align:center;gap:18px}.head.center .sub{justify-content:center}' : '',
     hide('header') ? '.main.nohead{padding-top:40px}' : '',
     hide('footer') ? '.main.nofoot{padding-bottom:40px}' : '',
+    hasNotes
+      ? `.tr .d{padding-top:12px;padding-bottom:12px}.dl{display:flex;flex-direction:column;gap:6px;min-width:0}.notes{list-style:none;display:flex;flex-direction:column;gap:3px}.notes li{display:flex;gap:12px;align-items:baseline;font-size:21px;font-weight:400;line-height:1.3;color:${muted}}.notes li:before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:${accent};transform:translateY(-3px)}`
+      : '',
     events
       ? `.table.multi .tr:nth-child(odd){background:transparent}.table.multi .tr.alt{background:${t05}}.evband{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:13px 28px;background:${t15};border-top:2px solid ${t30}}.evband strong{font-size:26px;font-weight:700;color:${ink}}.evband span{font-size:20px;font-weight:600;color:${muted}}`
       : '',
@@ -188,8 +192,10 @@ ${logoBox}
 <div class="vdiv"></div>
 <div class="c2">${detail(UI.phone, lbl('phone'), d.phone)}${detail(UI.calendar, lbl('date'), d.dateLabel)}</div>`
 
-  const descRow = (r: { label: string; quantity: number; icon: keyof typeof CQ_ICON_SVG }, alt = false) =>
-    `<div class="tr${alt ? ' alt' : ''}"><div class="d"><span class="tile">${svg(CQ_ICON_SVG[r.icon], 26)}</span><span>${esc(r.label)}</span></div>${fmt.showQuantity ? `<div class="q">${r.quantity}</div>` : ''}</div>`
+  const descRow = (r: CqRenderLine, alt = false) =>
+    `<div class="tr${alt ? ' alt' : ''}"><div class="d"><span class="tile">${svg(CQ_ICON_SVG[r.icon], 26)}</span>${
+      r.notes?.length ? `<span class="dl"><span>${esc(r.label)}</span><ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></span>` : `<span>${esc(r.label)}</span>`
+    }</div>${fmt.showQuantity ? `<div class="q">${r.quantity}</div>` : ''}</div>`
   const tableRows = events
     ? events
         .map((e) => `<div class="evband"><strong>${esc(e.event)}</strong><span>${esc([e.dateLabel, e.location].filter(Boolean).join(' · '))}</span></div>

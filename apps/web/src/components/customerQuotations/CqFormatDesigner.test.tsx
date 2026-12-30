@@ -24,7 +24,7 @@ function serve(formats: CqFormatDto[]) {
   vi.mocked(api.get).mockImplementation(async (url: string) => (url.endsWith('/formats') ? formats : DEFAULTS) as never)
 }
 const html = () => screen.getByTitle('Quotation preview').getAttribute('srcdoc') ?? ''
-const save = () => screen.getByRole('button', { name: /Save template/ })
+const save = () => screen.getByRole('button', { name: /Save (template|changes)/ })
 
 describe('Quotations → Customize format', () => {
   it('opens on the default template, with Save off until something changes', async () => {
@@ -46,7 +46,7 @@ describe('Quotations → Customize format', () => {
     expect(screen.getByText(/This is the original design/)).toBeInTheDocument()
     expect(screen.getByLabelText('Title: Total')).toBeDisabled()
     expect(screen.getByRole('button', { name: /Use the Wine colours/ }).closest('fieldset')).toBeDisabled()
-    expect(screen.queryByRole('button', { name: /Save template/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Save (template|changes|as new)/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Delete template/ })).toBeNull()
   })
 
@@ -152,6 +152,36 @@ describe('Quotations → Customize format', () => {
     await userEvent.type(screen.getByLabelText('Title: Total'), 'SUM')
     await userEvent.selectOptions(screen.getByLabelText('Template'), 'classic')
     expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+  })
+
+  it('an open template is renamed by Save changes, but Save as new template keeps it and adds another', async () => {
+    serve([fmt('f1', 'Wine premium', { labels: { total: 'GRAND TOTAL' } }, true), fmt('f2', 'Plain')])
+    vi.mocked(api.put).mockImplementation(async (_u: string, body: unknown) => ({ ...fmt('f1', (body as { name: string }).name), config: (body as { config: CqFormatConfig }).config }) as never)
+    vi.mocked(api.post).mockImplementation(async (_u: string, body: unknown) => ({ ...fmt('f9', (body as { name: string }).name), config: (body as { config: CqFormatConfig }).config }) as never)
+    renderPage(<CqFormatDesigner onClose={() => undefined} />)
+    const name = await screen.findByLabelText('Template name')
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Emerald')
+    // Typing a new name over a saved template says what Save changes would do.
+    expect(screen.getByTestId('cqd-rename-hint')).toHaveTextContent('This renames “Wine premium”')
+    await userEvent.click(screen.getByRole('button', { name: /Save as new template/ }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect(api.put).not.toHaveBeenCalled() // the open template is untouched, and the copy is not the default too
+    const [url, body] = vi.mocked(api.post).mock.calls[0] as [string, { name: string; config: CqFormatConfig }]
+    expect(url).toBe('/customer-quotations/formats')
+    expect(body.name).toBe('Emerald')
+    expect(body.config.labels).toEqual({ total: 'GRAND TOTAL' })
+    expect(await screen.findByText(/Saved as a new template “Emerald”/)).toBeInTheDocument()
+  })
+
+  it('Save as new template with the same name makes a free one (“… copy”) instead of failing', async () => {
+    serve([fmt('f1', 'Wine premium', {}, true)])
+    vi.mocked(api.post).mockImplementation(async (_u: string, body: unknown) => fmt('f9', (body as { name: string }).name))
+    renderPage(<CqFormatDesigner onClose={() => undefined} />)
+    await screen.findByLabelText('Template name')
+    await userEvent.click(screen.getByRole('button', { name: /Save as new template/ }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect((vi.mocked(api.post).mock.calls[0] as [string, { name: string }])[1].name).toBe('Wine premium copy')
   })
 
   it('leaving a template with unsaved changes asks first', async () => {

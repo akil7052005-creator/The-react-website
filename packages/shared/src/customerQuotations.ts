@@ -10,6 +10,9 @@ import { amountSchema, dateSchema, emailSchema, phoneSchema } from './validators
 export const CQ_DESCRIPTIONS_MAX = 40
 export const CQ_ITEMS_MAX = 30
 export const CQ_QUANTITY_MAX = 99
+/** Short points shown under a description in the image ("Both days", "2 photographers"). */
+export const CQ_NOTES_MAX = 8
+export const CQ_NOTE_LENGTH_MAX = 120
 /** The first event plus the extra ones added with "Add another event". */
 export const CQ_EVENTS_MAX = 6
 /** Descriptions across all the events of one quotation (the image's height follows them). */
@@ -190,6 +193,11 @@ export function cqTotalBox(pricePaise: number, o: CqOffer, today: string): { tot
 // ---------------------------------------------------------------- schemas
 
 const clean = (v: unknown) => (typeof v === 'string' ? cleanCqText(v) : v)
+/** The notes of a description: a list, or the text of the box (one point on each line). Blank lines go; each point is tidied. */
+const cleanNotes = (v: unknown) => {
+  const lines = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\r?\n/) : v
+  return Array.isArray(lines) ? lines.map((l) => (typeof l === 'string' ? cleanCqText(l) : l)).filter((l) => l !== '') : lines
+}
 const blank = (v: unknown) => {
   const c = clean(v)
   return c === '' || c === null ? undefined : c
@@ -216,6 +224,14 @@ export const cqDescriptionSchema = z.object({
   quantity: z.coerce.number({ error: 'Enter a quantity' }).int('Use a whole number').min(1, 'At least 1').max(CQ_QUANTITY_MAX, `At most ${CQ_QUANTITY_MAX}`).default(1),
   /** Empty = matched by keyword (cqIconFor). */
   icon: z.preprocess(blank, z.enum(CQ_ICONS).optional()),
+  /** Points under the description, one per line in the form. None = nothing extra in the image. */
+  notes: z.preprocess(
+    cleanNotes,
+    z
+      .array(z.string().max(CQ_NOTE_LENGTH_MAX, `Each note must be at most ${CQ_NOTE_LENGTH_MAX} characters`))
+      .max(CQ_NOTES_MAX, `At most ${CQ_NOTES_MAX} notes for one description`)
+      .default([]),
+  ),
 })
 export const cqItemSchema = z.object({ id: optionalId, label: text('Item', 120) })
 
@@ -349,6 +365,15 @@ export interface CqDescriptionDto {
   label: string
   quantity: number
   icon: CqIcon
+  notes: string[]
+}
+
+/** One description in the image; `notes` is only there when it has some, so quotations without notes keep their hash. */
+export interface CqRenderLine {
+  label: string
+  quantity: number
+  icon: CqIcon
+  notes?: string[]
 }
 
 export interface CustomerQuotationDto {
@@ -401,7 +426,7 @@ export interface CqRenderEvent {
   event: string
   dateLabel: string
   location: string
-  descriptions: { label: string; quantity: number; icon: CqIcon }[]
+  descriptions: CqRenderLine[]
 }
 
 /** Everything the image shows (and the snapshot kept with each version). */
@@ -416,7 +441,7 @@ export interface CqRenderData {
   event: string
   location: string
   dateLabel: string
-  descriptions: { label: string; quantity: number; icon: CqIcon }[]
+  descriptions: CqRenderLine[]
   /** Only with more than one event: every event (the first too) with its own descriptions; `dateLabel` is then the whole span. */
   events?: CqRenderEvent[]
   /** Only for a non-Classic template; absent = the original design. */

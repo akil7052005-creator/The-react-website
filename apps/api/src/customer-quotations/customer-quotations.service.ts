@@ -84,13 +84,21 @@ const byPos = (a: CustomerQuotationItem, b: CustomerQuotationItem) => a.position
 /** The rows of one kind: of the first event (`eventId` null, the default) or of an extra event. */
 const rows = (items: CustomerQuotationItem[], kind: string, eventId: string | null = null) => items.filter((i) => i.kind === kind && i.eventId === eventId).sort(byPos)
 
+/** A description as stored or as the form sends it; `notes` are the short points under it. */
+interface DescRow {
+  label: string
+  quantity: number | null
+  icon: string | null
+  notes?: string[]
+}
+
 /** An extra event as the form sends it (dates as text) or as stored (dates as Date): what the image needs. */
 interface ExtraEventData {
   event: string
   eventDate: Date
   endDate: Date | null
   location: string
-  descriptions: { label: string; quantity: number | null; icon: string | null }[]
+  descriptions: DescRow[]
 }
 const toEventData = (e: CustomerQuotationEvent, items: CustomerQuotationItem[]): ExtraEventData => ({
   event: e.event,
@@ -115,10 +123,11 @@ function sourceHash(q: WithItems, today: string) {
     c: [q.customerName, q.phone, q.event, toIso(q.eventDate), toIso(q.endDate), q.location, q.title, q.pricePaise],
     o: { ...o, active: cqOfferActive(o, today) },
     k: [q.contactName, q.contactRole, q.contactPhone, q.contactEmail, q.contactWebsite],
-    d: rows(q.items, DESC).map((i) => [i.label, i.quantity, i.icon]),
+    // Notes only when there are some, so a description without notes keeps the hash it always had.
+    d: rows(q.items, DESC).map((i) => [i.label, i.quantity, i.icon, ...(i.notes.length ? [i.notes] : [])]),
     i: rows(q.items, DELIVERABLE).map((i) => i.label),
     // Only when used, so a quotation with none keeps the hash it always had.
-    ...(q.events.length ? { e: q.events.map((e) => [e.event, toIso(e.eventDate), toIso(e.endDate), e.location, rows(q.items, DESC, e.id).map((i) => [i.label, i.quantity, i.icon])]) } : {}),
+    ...(q.events.length ? { e: q.events.map((e) => [e.event, toIso(e.eventDate), toIso(e.endDate), e.location, rows(q.items, DESC, e.id).map((i) => [i.label, i.quantity, i.icon, ...(i.notes.length ? [i.notes] : [])])]) } : {}),
     ...(q.formatId ? { f: q.formatId } : {}),
   }
   return createHash('sha256').update(JSON.stringify(body)).digest('hex')
@@ -313,14 +322,14 @@ export class CustomerQuotationsService {
       offerValidTill: o.offerValidTill,
       offerActive: cqOfferActive(o, today),
       contact: { name: q.contactName, role: q.contactRole, phone: q.contactPhone, email: q.contactEmail, website: q.contactWebsite },
-      descriptions: rows(q.items, DESC).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label) })),
+      descriptions: rows(q.items, DESC).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label), notes: i.notes })),
       extraEvents: q.events.map((e): CqExtraEventDto => ({
         id: e.id,
         event: e.event,
         eventDate: toIso(e.eventDate),
         endDate: toIso(e.endDate),
         location: e.location,
-        descriptions: rows(q.items, DESC, e.id).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label) })),
+        descriptions: rows(q.items, DESC, e.id).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label), notes: i.notes })),
       })),
       items: rows(q.items, DELIVERABLE).map((i) => ({ id: i.id, label: i.label })),
       formatId: q.formatId,
@@ -415,8 +424,8 @@ export class CustomerQuotationsService {
 
   private itemRows(input: CustomerQuotationOutput) {
     return [
-      ...input.descriptions.map((d, position) => ({ kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position })),
-      ...input.items.map((i, position) => ({ kind: DELIVERABLE, label: i.label, quantity: null, icon: null, position })),
+      ...input.descriptions.map((d, position) => ({ kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), notes: d.notes, position })),
+      ...input.items.map((i, position) => ({ kind: DELIVERABLE, label: i.label, quantity: null, icon: null, notes: [] as string[], position })),
     ]
   }
 
@@ -439,7 +448,7 @@ export class CustomerQuotationsService {
   private async addEvent(tx: Prisma.TransactionClient, quotationId: string, position: number, e: CustomerQuotationOutput['extraEvents'][number]) {
     const ev = await tx.customerQuotationEvent.create({ data: { quotationId, position, event: e.event, eventDate: toDate(e.eventDate), endDate: e.endDate ? toDate(e.endDate) : null, location: e.location } })
     await tx.customerQuotationItem.createMany({
-      data: e.descriptions.map((d, i) => ({ quotationId, eventId: ev.id, kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position: i })),
+      data: e.descriptions.map((d, i) => ({ quotationId, eventId: ev.id, kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), notes: d.notes, position: i })),
     })
     return ev
   }
@@ -494,12 +503,12 @@ export class CustomerQuotationsService {
       await tx.customerQuotationEvent.deleteMany({ where: { quotationId: id, id: { notIn: eventIds } } })
 
       // The rows: the first event's descriptions and the items to be delivered, then each extra event's descriptions.
-      type Slot = { id?: string; eventId: string | null; row: { kind: string; label: string; quantity: number | null; icon: string | null; position: number } }
+      type Slot = { id?: string; eventId: string | null; row: { kind: string; label: string; quantity: number | null; icon: string | null; notes: string[]; position: number } }
       const slots: Slot[] = [
-        ...input.descriptions.map((d, position): Slot => ({ id: d.id, eventId: null, row: { kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position } })),
-        ...input.items.map((it, position): Slot => ({ id: it.id, eventId: null, row: { kind: DELIVERABLE, label: it.label, quantity: null, icon: null, position } })),
+        ...input.descriptions.map((d, position): Slot => ({ id: d.id, eventId: null, row: { kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), notes: d.notes, position } })),
+        ...input.items.map((it, position): Slot => ({ id: it.id, eventId: null, row: { kind: DELIVERABLE, label: it.label, quantity: null, icon: null, notes: [], position } })),
         ...input.extraEvents.flatMap((e, i) =>
-          e.descriptions.map((d, position): Slot => ({ id: d.id, eventId: eventIds[i], row: { kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position } })),
+          e.descriptions.map((d, position): Slot => ({ id: d.id, eventId: eventIds[i], row: { kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), notes: d.notes, position } })),
         ),
       ]
       const keep = new Set<string>()
@@ -525,12 +534,12 @@ export class CustomerQuotationsService {
     const copy = await this.withNextNumber(studioId, (seq, number) =>
       this.prisma.$transaction(async (tx) => {
         const c = await tx.customerQuotation.create({
-          data: { ...rest, seq, number, items: { create: items.filter((i) => i.eventId === null).map((i) => ({ kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, position: i.position })) } },
+          data: { ...rest, seq, number, items: { create: items.filter((i) => i.eventId === null).map((i) => ({ kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, notes: i.notes, position: i.position })) } },
         })
         for (const e of events) {
           const ne = await tx.customerQuotationEvent.create({ data: { quotationId: c.id, position: e.position, event: e.event, eventDate: e.eventDate, endDate: e.endDate, location: e.location } })
           await tx.customerQuotationItem.createMany({
-            data: items.filter((i) => i.eventId === e.id).map((i) => ({ quotationId: c.id, eventId: ne.id, kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, position: i.position })),
+            data: items.filter((i) => i.eventId === e.id).map((i) => ({ quotationId: c.id, eventId: ne.id, kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, notes: i.notes, position: i.position })),
           })
         }
         return c
@@ -591,7 +600,7 @@ export class CustomerQuotationsService {
   async renderData(
     studioId: string,
     q: Omit<CustomerQuotation, 'id' | 'studioId' | 'seq' | 'number' | 'status' | 'bookingId' | 'currentVersion' | 'createdAt' | 'updatedAt' | 'deletedAt'>,
-    descriptions: { label: string; quantity: number | null; icon: string | null }[],
+    descriptions: DescRow[],
     items: string[],
     today: string,
     extra: ExtraEventData[] = [],
@@ -613,7 +622,8 @@ export class CustomerQuotationsService {
       website: q.contactWebsite || null,
     }
     const box = cqTotalBox(q.pricePaise, o, today)
-    const describe = (ds: { label: string; quantity: number | null; icon: string | null }[]) => ds.map((d) => ({ label: cleanCqText(d.label), quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) }))
+    const describe = (ds: DescRow[]) =>
+      ds.map((d) => ({ label: cleanCqText(d.label), quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label), ...(d.notes?.length ? { notes: d.notes.map(cleanCqText) } : {}) }))
     // More than one event: every event (the first too) with its own descriptions, and one span of dates for the details card.
     const events: CqRenderEvent[] | null = extra.length
       ? [
@@ -657,7 +667,7 @@ export class CustomerQuotationsService {
         eventDate: toDate(e.eventDate),
         endDate: e.endDate ? toDate(e.endDate) : null,
         location: e.location,
-        descriptions: e.descriptions.map((d) => ({ label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label) })),
+        descriptions: e.descriptions.map((d) => ({ label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), notes: d.notes })),
       })),
     )
   }

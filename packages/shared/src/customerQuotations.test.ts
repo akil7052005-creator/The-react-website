@@ -112,7 +112,7 @@ describe('validation', () => {
   it('accepts a valid quotation; phone stored with +91; quantity defaults to 1; empty icon = auto', () => {
     const r = customerQuotationSchema.parse({ ...base, descriptions: [{ label: '  Drone ', icon: '' }] })
     expect(r).toMatchObject({ phone: '+919840255555', items: [], discountType: 'NONE' })
-    expect(r.descriptions[0]).toEqual({ id: undefined, label: 'Drone', quantity: 1, icon: undefined })
+    expect(r.descriptions[0]).toEqual({ id: undefined, label: 'Drone', quantity: 1, icon: undefined, notes: [] })
   })
 
   it('requires the customer fields, a title, a description and a price', () => {
@@ -177,5 +177,34 @@ describe('more than one event', () => {
     expect(parse({ formatId: '' }).data?.formatId).toBeUndefined()
     expect(parse({ formatId: '8c1e0c2e-5a53-4a52-9a0e-3a3a3a3a3a3a' }).success).toBe(true)
     expect(parse({ formatId: 'not-an-id' }).success).toBe(false)
+  })
+})
+
+describe('notes under a description', () => {
+  const parse = (over: object) => customerQuotationSchema.safeParse({ ...base, ...over })
+
+  it('a description without notes is as it always was', () => {
+    expect(parse({}).data?.descriptions[0].notes).toEqual([])
+  })
+
+  it('the box text becomes one point per line; blank lines go and each point is tidied', () => {
+    const r = parse({ descriptions: [{ label: 'Candid photography', quantity: 1, notes: '  Both days \n\n2   photographers\r\n   ' }] })
+    expect(r.data?.descriptions[0].notes).toEqual(['Both days', '2 photographers'])
+  })
+
+  it('a list of points is accepted as it is (the saved form)', () => {
+    expect(parse({ descriptions: [{ label: 'Drone', quantity: 1, notes: ['One drone', ''] }] }).data?.descriptions[0].notes).toEqual(['One drone'])
+  })
+
+  it('at most 8 points of 120 characters each', () => {
+    const many = Array.from({ length: 9 }, (_, i) => `Point ${i}`).join('\n')
+    expect(parse({ descriptions: [{ label: 'Drone', quantity: 1, notes: many }] }).success).toBe(false)
+    expect(parse({ descriptions: [{ label: 'Drone', quantity: 1, notes: 'x'.repeat(121) }] }).success).toBe(false)
+    expect(parse({ descriptions: [{ label: 'Drone', quantity: 1, notes: Array.from({ length: 8 }, () => 'x'.repeat(120)).join('\n') }] }).success).toBe(true)
+  })
+
+  it('an extra event’s descriptions have notes too', () => {
+    const r = parse({ extraEvents: [{ event: 'Reception', eventDate: '2027-02-02', location: 'Madurai', descriptions: [{ label: 'Drone', quantity: 1, notes: 'Evening only' }] }] })
+    expect(r.data?.extraEvents[0].descriptions[0].notes).toEqual(['Evening only'])
   })
 })

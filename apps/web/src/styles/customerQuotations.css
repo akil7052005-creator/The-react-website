@@ -96,10 +96,38 @@
   width: 64px;
   text-align: center;
 }
-.qt-row-main select.cq-icon {
-  flex: 0 0 auto;
-  min-height: 40px;
-  max-width: 150px;
+/* Notes: short points under a description (shown as bullets in the image). */
+.cq-notes:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 2px 64px;
+}
+.cq-notes-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.cq-notes-label small {
+  font-weight: 400;
+  color: var(--text-2, #666);
+}
+.cq-notes textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  resize: vertical;
+  font: inherit;
+}
+.cq-notes textarea:focus {
+  outline: 0;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 4px var(--gold-50);
+}
+.qt-row-btns .icon-btn.on {
+  color: var(--primary, #e8174a);
+  background: color-mix(in srgb, var(--primary, #e8174a) 10%, transparent);
 }
 @media (max-width: 640px) {
   .cq-row .qt-row-main {
@@ -107,6 +135,9 @@
   }
   .qt-row-main input.cq-desc {
     flex-basis: calc(100% - 90px);
+  }
+  .cq-notes:not([hidden]) {
+    margin-left: 0;
   }
 }
 

@@ -337,4 +337,58 @@ describe('Quotation templates and more than one event', () => {
       expect(await prisma.customerQuotationEvent.count({ where: { quotationId: q.id } })).toBe(2)
     })
   })
+
+  // ---------------------------------------------------------------- notes under a description
+
+  describe('notes under a description', () => {
+    let q: Cq & { descriptions: { id: string; label: string; notes: string[] }[]; extraEvents: { descriptions: { notes: string[] }[] }[] }
+    const withNotes = (notes: unknown, over: Record<string, unknown> = {}) => body({ descriptions: [{ label: 'Candid photography', quantity: 1, notes }], ...over })
+
+    it('a description without notes: no notes in the image data, so its hash is the one it always had', async () => {
+      const plain = (await A.agent.post(api).send(body()).expect(201)).body as Cq & { descriptions: { notes: string[] }[] }
+      expect(plain.descriptions[0].notes).toEqual([])
+      const info = await render(plain.id)
+      expect(info.data.descriptions[0]).toEqual({ label: 'Candid photography', quantity: 1, icon: 'aperture' })
+      // Saving the same text again with notes left empty changes nothing.
+      await A.agent.put(`${api}/${plain.id}`).send(withNotes('')).expect(200)
+      expect((await render(plain.id)).hash).toBe(info.hash)
+    })
+
+    it('rejects too many or too long notes', async () => {
+      const r = await A.agent.post(api).send(withNotes(Array.from({ length: 9 }, (_, i) => `Point ${i}`).join('\n'))).expect(400)
+      expect(Object.keys(r.body.error.fields).join(' ')).toMatch(/descriptions\.0\.notes/)
+      await A.agent.post(api).send(withNotes('x'.repeat(121))).expect(400)
+    })
+
+    it('create: one point per line, blank lines dropped; the image data and Preview carry them', async () => {
+      q = (await A.agent.post(api).send(withNotes('  Both days \n\n2 photographers ', { extraEvents: [extra({ descriptions: [{ label: 'Drone', quantity: 1, notes: ['Evening only'] }] })] })).expect(201)).body
+      expect(q.descriptions[0].notes).toEqual(['Both days', '2 photographers'])
+      expect(q.extraEvents[0].descriptions[0].notes).toEqual(['Evening only'])
+      const d = (await render(q.id)).data
+      expect(d.descriptions[0]).toMatchObject({ label: 'Candid photography', notes: ['Both days', '2 photographers'] })
+      expect(d.events[1].descriptions[0]).toMatchObject({ label: 'Drone', notes: ['Evening only'] })
+      const p = (await A.agent.post(`${api}/preview`).send(withNotes('Both days')).expect(200)).body
+      expect(p.descriptions[0].notes).toEqual(['Both days'])
+    })
+
+    it('a change to a note is a change to the quotation: the next image is a new version; putting it back matches the old one', async () => {
+      const first = await generate(q.id)
+      expect(first.currentVersion).toBe(1)
+      const before = (await render(q.id)).hash
+      const edit = (notes: string, drone: string[]) =>
+        A.agent.put(`${api}/${q.id}`).send(withNotes(notes, { descriptions: [{ id: q.descriptions[0].id, label: 'Candid photography', quantity: 1, notes }], extraEvents: [extra({ descriptions: [{ label: 'Drone', quantity: 1, notes: drone }] })] })).expect(200)
+      const edited = (await edit('Both days\nThree photographers', ['Evening only'])).body as Cq
+      expect(edited.changedSinceVersion).toBe(true)
+      expect((await render(q.id)).hash).not.toBe(before)
+      const back = (await edit('Both days\n2 photographers', ['Evening only'])).body as Cq
+      expect(back.changedSinceVersion).toBe(false)
+      expect((await render(q.id)).hash).toBe(before)
+    })
+
+    it('Duplicate copies the notes of every event', async () => {
+      const copy = (await A.agent.post(`${api}/${q.id}/duplicate`).expect(201)).body as typeof q
+      expect(copy.descriptions[0].notes).toEqual(['Both days', '2 photographers'])
+      expect(copy.extraEvents[0].descriptions[0].notes).toEqual(['Evening only'])
+    })
+  })
 })

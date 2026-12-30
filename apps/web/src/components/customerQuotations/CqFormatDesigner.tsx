@@ -182,20 +182,41 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
     setDraft(copy)
   }
 
-  const save = async () => {
+  /** A name no other template has: the same one, or "… copy", "… copy 2". */
+  const freeName = (name: string) => {
+    const taken = (n: string) => formats.some((x) => x.name.toLowerCase() === n.toLowerCase())
+    const base = name.trim()
+    if (!taken(base)) return base
+    for (let k = 1; ; k++) {
+      const suffix = k === 1 ? ' copy' : ` copy ${k}`
+      const n = `${base.slice(0, CQ_FORMAT_NAME_MAX - suffix.length).trimEnd()}${suffix}`
+      if (!taken(n)) return n
+    }
+  }
+
+  /**
+   * Save changes to the open template, or (asNew) keep it as it is and save what is on screen as another template.
+   * A template that is still new is always created.
+   */
+  const save = async (asNew = false) => {
     setBusy('save')
     setNameError(null)
     try {
-      const body = { name: draft.name, config: draft.config }
-      let f = selected === NEW ? await api.post<CqFormatDto>('/customer-quotations/formats', body) : await api.put<CqFormatDto>(`/customer-quotations/formats/${selected}`, body)
-      if (draft.isDefault !== (selected === NEW ? false : (saved?.isDefault ?? false))) {
-        await api.put('/customer-quotations/formats/default', { formatId: draft.isDefault ? f.id : null })
-        f = { ...f, isDefault: draft.isDefault }
+      const create = asNew || selected === NEW
+      const name = asNew ? freeName(draft.name) : draft.name
+      const body = { name, config: draft.config }
+      let f = create ? await api.post<CqFormatDto>('/customer-quotations/formats', body) : await api.put<CqFormatDto>(`/customer-quotations/formats/${selected}`, body)
+      // The copy of the default template is not the default too; it is only if "use for new quotations" was just ticked.
+      const was = create ? false : (saved?.isDefault ?? false)
+      const want = asNew ? draft.isDefault && !(saved?.isDefault ?? false) : draft.isDefault
+      if (want !== was) {
+        await api.put('/customer-quotations/formats/default', { formatId: want ? f.id : null })
+        f = { ...f, isDefault: want }
       }
       await refresh()
       setSelected(f.id)
       setDraft({ name: f.name, config: f.config, isDefault: f.isDefault })
-      toast.success(`Template “${f.name}” saved`)
+      toast.success(asNew ? `Saved as a new template “${f.name}”` : `Template “${f.name}” saved`)
     } catch (e) {
       // A name that is taken (or empty) is shown on the Name box itself.
       if (isApiError(e) && e.fields?.name) setNameError(e.fields.name)
@@ -306,9 +327,15 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy === 'save'}>
             Close
           </button>
+          {!isClassic && saved && (
+            // An open template: change it, or keep it and make another one from what is on screen.
+            <button type="button" className="btn btn-ghost" onClick={() => void save(true)} disabled={busy !== null || !nameOk}>
+              <i className="bi bi-files" /> Save as new template
+            </button>
+          )}
           {!isClassic && (
             <button type="button" className="btn btn-primary" onClick={() => void save()} disabled={busy !== null || !nameOk || !canSave}>
-              {busy === 'save' ? <Spinner size={14} /> : <i className="bi bi-check2" />} Save template
+              {busy === 'save' ? <Spinner size={14} /> : <i className="bi bi-check2" />} {saved ? 'Save changes' : 'Save template'}
             </button>
           )}
         </>
@@ -344,6 +371,11 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
             {nameError && (
               <small className="field-error" role="alert">
                 <i className="bi bi-exclamation-circle" /> {nameError}
+              </small>
+            )}
+            {saved && !nameError && draft.name.trim() !== saved.name && (
+              <small className="field-hint" data-testid="cqd-rename-hint">
+                This renames “{saved.name}”. To keep it and make another, use “Save as new template”.
               </small>
             )}
           </label>

@@ -2213,6 +2213,8 @@ model CustomerQuotationItem {
   quantity    Int?
   icon        String?
   position    Int    @default(0)
+  /// Short points under a description in the image (empty = none). Only descriptions use it.
+  notes       String[] @default([])
   /// Set for the descriptions of an extra event; null = the quotation's first event (and every item to be delivered).
   eventId     String? @map("event_id") @db.Uuid
 

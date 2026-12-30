@@ -209,3 +209,39 @@ describe('quotation image: templates (Customize format)', () => {
     expect(one).toBe(quoteHtml(data()))
   })
 })
+
+describe('notes under a description', () => {
+  const withNotes = (notes?: string[]) => data({ descriptions: [{ label: 'Traditional photography', quantity: 1, icon: 'camera', ...(notes ? { notes } : {}) }, { label: 'Candid photography', quantity: 2, icon: 'aperture' }] })
+
+  it('no notes: the page is exactly the original (no notes markup or styles)', () => {
+    const h = quoteHtml(data())
+    expect(quoteHtml(withNotes([]))).toBe(h)
+    expect(h).not.toContain('class="notes"')
+    expect(h).not.toContain('.notes{')
+  })
+
+  it('the points show as a bulleted list under their description only', () => {
+    const h = quoteHtml(withNotes(['Both days', '2 photographers']))
+    expect(h).toContain('<span class="dl"><span>Traditional photography</span><ul class="notes"><li>Both days</li><li>2 photographers</li></ul></span>')
+    expect(h.match(/class="notes"/g)).toHaveLength(1)
+    expect(h).toContain('.notes li:before')
+  })
+
+  it('points are escaped like every other text', () => {
+    const h = quoteHtml(withNotes(['<b>Bold</b> & more']))
+    expect(h).toContain('&lt;b&gt;Bold&lt;/b&gt; &amp; more')
+    expect(h).not.toContain('<b>Bold</b>')
+  })
+
+  it('points show in a multi-event quotation too', () => {
+    const h = quoteHtml(
+      data({
+        events: [
+          { event: 'Engagement', dateLabel: '1 Feb 2027', location: 'Madurai', descriptions: [{ label: 'Drone', quantity: 1, icon: 'drone', notes: ['Evening only'] }] },
+          { event: 'Wedding', dateLabel: '2 Feb 2027', location: 'Chennai', descriptions: [{ label: 'Candid photography', quantity: 2, icon: 'aperture' }] },
+        ],
+      }),
+    )
+    expect(h).toContain('<li>Evening only</li>')
+  })
+})

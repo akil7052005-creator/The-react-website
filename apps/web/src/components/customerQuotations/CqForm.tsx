@@ -1,9 +1,7 @@
 import {
   CQ_DESCRIPTIONS_MAX,
   CQ_EVENTS_MAX,
-  CQ_ICON_LABELS,
   CQ_ICON_SVG,
-  CQ_ICONS,
   CQ_ITEMS_MAX,
   cqIconFor,
   cqOfferLines,
@@ -18,8 +16,8 @@ import {
   type CustomerQuotationInput,
 } from '@weddyzone/shared'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useState, type DragEvent } from 'react'
-import { get, useFieldArray, useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form'
+import { memo, useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { get, useFieldArray, useFormState, useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
@@ -42,6 +40,9 @@ export function CqIconGlyph({ icon, size = 20 }: { icon: CqIcon; size?: number }
 
 const rupees = (p: number) => String(p / 100)
 
+/** An icon the studio chose itself; one that is just what the words give anyway stays automatic, so it follows the words when they change. */
+const ownIcon = (r: { label: string; icon: CqIcon }) => (r.icon === cqIconFor(r.label) ? '' : r.icon) as CqIcon
+
 function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): CustomerQuotationInput {
   if (q)
     return {
@@ -52,14 +53,14 @@ function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): 
       endDate: q.endDate ?? '',
       location: q.location,
       title: q.title,
-      descriptions: q.descriptions.map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, icon: r.icon })),
+      descriptions: q.descriptions.map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, icon: ownIcon(r), notes: r.notes.join('\n') })),
       extraEvents: q.extraEvents.map((e) => ({
         id: e.id,
         event: e.event,
         eventDate: e.eventDate,
         endDate: e.endDate ?? '',
         location: e.location,
-        descriptions: e.descriptions.map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, icon: r.icon })),
+        descriptions: e.descriptions.map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, icon: ownIcon(r), notes: r.notes.join('\n') })),
       })),
       // A template that was deleted since is simply Classic again.
       formatId: (d.formats.some((f) => f.id === q.formatId) ? q.formatId : '') as string,
@@ -83,7 +84,7 @@ function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): 
     endDate: '',
     location: '',
     title: 'Photography and videography',
-    descriptions: ['Traditional photography', 'Traditional videography', 'Candid photography', 'Drone'].map((label) => ({ id: '', label, quantity: 1, icon: '' as unknown as CqIcon })),
+    descriptions: ['Traditional photography', 'Traditional videography', 'Candid photography', 'Drone'].map((label) => ({ id: '', label, quantity: 1, icon: '' as unknown as CqIcon, notes: '' })),
     extraEvents: [],
     // The studio's default template (Customize format), or Classic.
     formatId: d.formats.find((f) => f.isDefault)?.id ?? '',
@@ -148,26 +149,165 @@ function CustomerField({ form, name, onPick }: { form: Form; name: 'customerName
   )
 }
 
-type RowError = { label?: { message?: string }; quantity?: { message?: string } }
+type RowError = { label?: { message?: string }; quantity?: { message?: string }; notes?: { message?: string } }
 type ListError = { message?: string; root?: { message?: string } }
+type Loose = UseFormReturn<FieldValues>
+
+/** The legend of the first event's descriptions: names the event once there is more than one. Watches on its own, so typing does not redraw the form. */
+function FirstLegend({ form }: { form: Form }) {
+  const [extra, event] = useWatch({ control: (form as unknown as Loose).control, name: ['extraEvents', 'event'] }) as [unknown[] | undefined, string | undefined]
+  return <>{(extra?.length ?? 0) > 0 ? `Descriptions for ${String(event ?? '').trim() || 'Event 1'}` : 'Descriptions'}</>
+}
+
+interface RowProps {
+  form: Loose
+  path: string
+  i: number
+  count: number
+  rowKey: string
+  who: string
+  w: string
+  idBase: string
+  rowErr: RowError | undefined
+  hasCategories: boolean
+  services: { id: string; serviceName: string }[]
+  dragging: boolean
+  panel: 'add' | 'manage' | null
+  onMove: (from: number, to: number) => void
+  onRemove: (i: number) => void
+  onDragStart: (i: number) => void
+  onDrop: (e: DragEvent, to: number) => void
+  onDragEnd: () => void
+  onPanel: (mode: 'add' | 'manage' | null) => void
+  onPick: (i: number, name: string) => void
+  categories: ReturnType<typeof useStudioCategories>['data']
+}
+
+/** One description: the name, its category, the quantity, and short points (notes) shown under it in the image. */
+function DescriptionRow(p: RowProps) {
+  const { form: f, path, i, who, w, idBase, rowErr } = p
+  // Only this row redraws while its own words are typed.
+  const label = useWatch({ control: f.control, name: `${path}.${i}.label` }) as string | undefined
+  const icon = useWatch({ control: f.control, name: `${path}.${i}.icon` }) as string | undefined
+  const [notesOpen, setNotesOpen] = useState(() => String(f.getValues(`${path}.${i}.notes`) ?? '').trim() !== '')
+  const glyph = (icon as CqIcon) || cqIconFor(String(label ?? ''))
+  return (
+    <li
+      className={`qt-row cq-row${p.dragging ? ' dragging' : ''}${rowErr ? ' has-error' : ''}`}
+      draggable
+      onDragStart={() => p.onDragStart(i)}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => p.onDrop(e, i)}
+      onDragEnd={p.onDragEnd}
+    >
+      <div className={`qt-row-main${p.hasCategories ? ' cq-cats' : ''}`}>
+        <span className="cq-handle" aria-hidden="true" title="Drag to reorder">
+          <i className="bi bi-grip-vertical" />
+        </span>
+        <span className="cq-tile" aria-hidden="true">
+          <CqIconGlyph icon={glyph} />
+        </span>
+        <label htmlFor={`${idBase}-d-${i}`} className="sr-only">
+          {who}Description {i + 1}
+        </label>
+        <input id={`${idBase}-d-${i}`} className="cq-desc" maxLength={120} placeholder="Description" aria-invalid={Boolean(rowErr?.label) || undefined} {...f.register(`${path}.${i}.label`)} />
+        {p.hasCategories && (
+          <select
+            className="cq-service"
+            aria-label={`${who}Category ${i + 1}`}
+            // Always shows "Category": picking one writes its name into the box beside it.
+            value=""
+            onChange={(e) => {
+              if (e.target.value === '__new') p.onPanel('add')
+              else if (e.target.value === '__manage') p.onPanel('manage')
+              else if (e.target.value) p.onPick(i, e.target.value)
+            }}
+          >
+            <option value="" disabled hidden>
+              Category
+            </option>
+            {p.services.map((x) => (
+              <option key={x.id} value={x.serviceName}>
+                {x.serviceName}
+              </option>
+            ))}
+            <option value="__new">+ Add new category</option>
+            <option value="__manage">Edit or delete categories…</option>
+          </select>
+        )}
+        <label htmlFor={`${idBase}-q-${i}`} className="sr-only">
+          {who}Quantity {i + 1}
+        </label>
+        <input id={`${idBase}-q-${i}`} className="cq-qty" type="number" inputMode="numeric" min={1} max={99} aria-invalid={Boolean(rowErr?.quantity) || undefined} {...f.register(`${path}.${i}.quantity`)} />
+        {/* The icon follows the words by itself; a choice made earlier on an older quotation is kept. */}
+        <input type="hidden" {...f.register(`${path}.${i}.icon`)} />
+        <input type="hidden" {...f.register(`${path}.${i}.id`)} />
+        <div className="qt-row-btns">
+          <button type="button" className={`icon-btn${notesOpen ? ' on' : ''}`} onClick={() => setNotesOpen((o) => !o)} aria-expanded={notesOpen} aria-label={`${notesOpen ? 'Hide' : 'Add'} ${w}notes for description ${i + 1}`} title="Notes (points under this description)">
+            <i className="bi bi-list-ul" />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => p.onMove(i, i - 1)} disabled={i === 0} aria-label={`Move ${w}description ${i + 1} up`}>
+            <i className="bi bi-arrow-up" />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => p.onMove(i, i + 1)} disabled={i === p.count - 1} aria-label={`Move ${w}description ${i + 1} down`}>
+            <i className="bi bi-arrow-down" />
+          </button>
+          <button type="button" className="icon-btn rm-danger" onClick={() => p.onRemove(i)} aria-label={`Remove ${w}description ${i + 1}`}>
+            <i className="bi bi-x-lg" />
+          </button>
+        </div>
+      </div>
+      {/* Kept in the form (hidden, not removed) so closing the box never loses the points. */}
+      <div className="cq-notes" hidden={!notesOpen}>
+        <label htmlFor={`${idBase}-n-${i}`} className="cq-notes-label">
+          Notes <small>(one point on each line, shown as points under the description)</small>
+        </label>
+        <textarea
+          id={`${idBase}-n-${i}`}
+          rows={3}
+          placeholder={'e.g. Both days\n2 photographers'}
+          aria-label={`${who}Notes ${i + 1}`}
+          aria-invalid={Boolean(rowErr?.notes) || undefined}
+          {...f.register(`${path}.${i}.notes`)}
+        />
+      </div>
+      {(rowErr?.label || rowErr?.quantity || rowErr?.notes) && (
+        <p className="field-error" role="alert">
+          <i className="bi bi-exclamation-circle" /> {rowErr.label?.message ?? (rowErr.quantity ? `Quantity: ${rowErr.quantity.message}` : rowErr.notes?.message)}
+        </p>
+      )}
+      {p.hasCategories && p.panel === 'add' && (
+        <NewServiceForm
+          idPrefix={`${idBase}-new-${i}`}
+          onCancel={() => p.onPanel(null)}
+          onSaved={(c) => {
+            if (c.serviceName) p.onPick(i, c.serviceName)
+            p.onPanel(null)
+          }}
+        />
+      )}
+      {p.hasCategories && p.panel === 'manage' && p.categories && <CategoryManager categories={p.categories} idPrefix={`${idBase}-cat`} onClose={() => p.onPanel(null)} />}
+    </li>
+  )
+}
 
 /**
  * The description rows of one event. The first event's list is the form's own "descriptions"; each extra event has
  * its own list at "extraEvents.N.descriptions". `who` makes the ids and screen-reader names unique ("" for the
  * first event, "Event 2 " for the next).
  */
-function Descriptions({ form, path = 'descriptions', who = '', idBase = 'cq', legend }: { form: Form; path?: string; who?: string; idBase?: string; legend?: string }) {
-  const f = form as unknown as UseFormReturn<FieldValues>
+const Descriptions = memo(function Descriptions({ form, path = 'descriptions', who = '', idBase = 'cq', legend }: { form: Form; path?: string; who?: string; idBase?: string; legend?: string }) {
+  const f = form as unknown as Loose
   const { fields, append, remove, move } = useFieldArray({ control: f.control, name: path, keyName: 'key' })
-  const values = useWatch({ control: f.control, name: path }) as { label?: string; icon?: string }[] | undefined
   const [dragging, setDragging] = useState<number | null>(null)
-  const errors = get(f.formState.errors, path) as (Record<number, RowError> & ListError) | undefined
+  // Its own subscription (not the form's), so the rest of the form can change without redrawing every row.
+  const errors = get(useFormState({ control: f.control, name: path }).errors, path) as (Record<number, RowError> & ListError) | undefined
   const listError = errors?.message ?? errors?.root?.message
   const w = who ? who.toLowerCase() : ''
   // SHARED_CATEGORIES_ENABLED: each row picks a service from the studio's shared list (also used by Assign
   // team). Nothing while it is off.
   const categories = useStudioCategories().data
-  const services = categories ? quotationServices(categories) : []
+  const services = useMemo(() => (categories ? quotationServices(categories) : []), [categories])
   /** The row whose dropdown opened "add" or "edit or delete", shown under it. */
   const [panel, setPanel] = useState<{ row: string; mode: 'add' | 'manage' } | null>(null)
   const pickService = (i: number, name: string) => f.setValue(`${path}.${i}.label`, name, { shouldDirty: true, shouldValidate: true })
@@ -176,114 +316,43 @@ function Descriptions({ form, path = 'descriptions', who = '', idBase = 'cq', le
     if (dragging !== null && dragging !== to) move(dragging, to)
     setDragging(null)
   }
-  const first = who === ''
   return (
     <fieldset className="qt-rows field full">
       <legend>
-        {legend ?? 'Descriptions'}{' '}
-        {first && (
+        {legend ?? <FirstLegend form={form} />}{' '}
+        {who === '' && (
           <span className="req" aria-hidden="true">
             *
           </span>
         )}
       </legend>
       <ol className="qt-row-list">
-        {fields.map((r, i) => {
-          const rowErr = errors?.[i]
-          const v = values?.[i]
-          const icon = (v?.icon as CqIcon) || cqIconFor(String(v?.label ?? ''))
-          return (
-            <li
-              key={r.key}
-              className={`qt-row cq-row${dragging === i ? ' dragging' : ''}${rowErr ? ' has-error' : ''}`}
-              draggable
-              onDragStart={() => setDragging(i)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => onDrop(e, i)}
-              onDragEnd={() => setDragging(null)}
-            >
-              <div className={`qt-row-main${categories ? ' cq-cats' : ''}`}>
-                <span className="cq-handle" aria-hidden="true" title="Drag to reorder">
-                  <i className="bi bi-grip-vertical" />
-                </span>
-                <span className="cq-tile" aria-hidden="true">
-                  <CqIconGlyph icon={icon} />
-                </span>
-                <label htmlFor={`${idBase}-d-${i}`} className="sr-only">
-                  {who}Description {i + 1}
-                </label>
-                <input id={`${idBase}-d-${i}`} className="cq-desc" maxLength={120} placeholder="Description" aria-invalid={Boolean(rowErr?.label) || undefined} {...f.register(`${path}.${i}.label`)} />
-                {categories && (
-                  <select
-                    className="cq-service"
-                    aria-label={`${who}Category ${i + 1}`}
-                    // Always shows "Category": picking one writes its name into the box beside it.
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value === '__new') setPanel({ row: r.key, mode: 'add' })
-                      else if (e.target.value === '__manage') setPanel({ row: r.key, mode: 'manage' })
-                      else if (e.target.value) pickService(i, e.target.value)
-                    }}
-                  >
-                    <option value="" disabled hidden>
-                      Category
-                    </option>
-                    {services.map((x) => (
-                      <option key={x.id} value={x.serviceName}>
-                        {x.serviceName}
-                      </option>
-                    ))}
-                    <option value="__new">+ Add new category</option>
-                    <option value="__manage">Edit or delete categories…</option>
-                  </select>
-                )}
-                <label htmlFor={`${idBase}-q-${i}`} className="sr-only">
-                  {who}Quantity {i + 1}
-                </label>
-                <input id={`${idBase}-q-${i}`} className="cq-qty" type="number" inputMode="numeric" min={1} max={99} aria-invalid={Boolean(rowErr?.quantity) || undefined} {...f.register(`${path}.${i}.quantity`)} />
-                <label htmlFor={`${idBase}-i-${i}`} className="sr-only">
-                  {who}Icon {i + 1}
-                </label>
-                <select id={`${idBase}-i-${i}`} className="cq-icon" {...f.register(`${path}.${i}.icon`)}>
-                  <option value="">Auto ({CQ_ICON_LABELS[cqIconFor(String(v?.label ?? ''))]})</option>
-                  {CQ_ICONS.map((k) => (
-                    <option key={k} value={k}>
-                      {CQ_ICON_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
-                <input type="hidden" {...f.register(`${path}.${i}.id`)} />
-                <div className="qt-row-btns">
-                  <button type="button" className="icon-btn" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move ${w}description ${i + 1} up`}>
-                    <i className="bi bi-arrow-up" />
-                  </button>
-                  <button type="button" className="icon-btn" onClick={() => move(i, i + 1)} disabled={i === fields.length - 1} aria-label={`Move ${w}description ${i + 1} down`}>
-                    <i className="bi bi-arrow-down" />
-                  </button>
-                  <button type="button" className="icon-btn rm-danger" onClick={() => remove(i)} aria-label={`Remove ${w}description ${i + 1}`}>
-                    <i className="bi bi-x-lg" />
-                  </button>
-                </div>
-              </div>
-              {(rowErr?.label || rowErr?.quantity) && (
-                <p className="field-error" role="alert">
-                  <i className="bi bi-exclamation-circle" /> {rowErr.label?.message ?? `Quantity: ${rowErr.quantity?.message}`}
-                </p>
-              )}
-              {categories && panel?.row === r.key && panel.mode === 'add' && (
-                <NewServiceForm
-                  idPrefix={`${idBase}-new-${i}`}
-                  onCancel={() => setPanel(null)}
-                  onSaved={(c) => {
-                    if (c.serviceName) pickService(i, c.serviceName)
-                    setPanel(null)
-                  }}
-                />
-              )}
-              {categories && panel?.row === r.key && panel.mode === 'manage' && <CategoryManager categories={categories} idPrefix={`${idBase}-cat`} onClose={() => setPanel(null)} />}
-            </li>
-          )
-        })}
+        {fields.map((r, i) => (
+          <DescriptionRow
+            key={r.key}
+            form={f}
+            path={path}
+            i={i}
+            count={fields.length}
+            rowKey={r.key}
+            who={who}
+            w={w}
+            idBase={idBase}
+            rowErr={errors?.[i]}
+            hasCategories={Boolean(categories)}
+            services={services}
+            categories={categories}
+            dragging={dragging === i}
+            panel={panel?.row === r.key ? panel.mode : null}
+            onMove={move}
+            onRemove={remove}
+            onDragStart={setDragging}
+            onDrop={onDrop}
+            onDragEnd={() => setDragging(null)}
+            onPanel={(mode) => setPanel(mode ? { row: r.key, mode } : null)}
+            onPick={pickService}
+          />
+        ))}
       </ol>
       {listError && (
         <p className="field-error" role="alert">
@@ -291,19 +360,24 @@ function Descriptions({ form, path = 'descriptions', who = '', idBase = 'cq', le
         </p>
       )}
       {fields.length < CQ_DESCRIPTIONS_MAX && (
-        <button type="button" className="btn btn-ghost btn-sm qt-add" onClick={() => append({ id: '', label: '', quantity: 1, icon: '' })}>
+        <button type="button" className="btn btn-ghost btn-sm qt-add" onClick={() => append({ id: '', label: '', quantity: 1, icon: '', notes: '' })}>
           <i className="bi bi-plus-lg" /> Add {w}description
         </button>
       )}
     </fieldset>
   )
+})
+
+/** The end date of an extra event: cannot be before its own date. Watches on its own. */
+function ExtraEndDate({ form, i }: { form: Form; i: number }) {
+  const date = useWatch({ control: (form as unknown as Loose).control, name: `extraEvents.${i}.eventDate` }) as string | undefined
+  return <TextField form={form} name={`extraEvents.${i}.endDate` as never} label="End date" type="date" min={date || undefined} idPrefix="cq" hint="Optional" />
 }
 
 /** The events after the first: each has its own name, place, dates and descriptions. */
 function ExtraEvents({ form }: { form: Form }) {
-  const f = form as unknown as UseFormReturn<FieldValues>
+  const f = form as unknown as Loose
   const { fields, append, remove } = useFieldArray({ control: f.control, name: 'extraEvents', keyName: 'key' })
-  const events = useWatch({ control: f.control, name: 'extraEvents' }) as { eventDate?: string }[] | undefined
   const confirm = useConfirm()
   const listError = (get(f.formState.errors, 'extraEvents') as ListError | undefined)?.message
   const ask = async (i: number) => {
@@ -326,7 +400,7 @@ function ExtraEvents({ form }: { form: Form }) {
             <TextField form={form} name={`extraEvents.${i}.event` as never} label="Event" required maxLength={80} idPrefix="cq" placeholder="e.g. Reception" />
             <TextField form={form} name={`extraEvents.${i}.location` as never} label="Event location" required maxLength={120} idPrefix="cq" />
             <TextField form={form} name={`extraEvents.${i}.eventDate` as never} label="Event date" required type="date" idPrefix="cq" />
-            <TextField form={form} name={`extraEvents.${i}.endDate` as never} label="End date" type="date" min={events?.[i]?.eventDate || undefined} idPrefix="cq" hint="Optional" />
+            <ExtraEndDate form={form} i={i} />
             <Descriptions form={form} path={`extraEvents.${i}.descriptions`} who={`Event ${i + 2} `} idBase={`cq-e${i + 2}`} legend={`Descriptions for Event ${i + 2}`} />
           </div>
         </fieldset>
@@ -349,7 +423,7 @@ function ExtraEvents({ form }: { form: Form }) {
                 endDate: '',
                 // Most events are at one place; change it when this one is not.
                 location: String(f.getValues('location') ?? ''),
-                descriptions: [{ id: '', label: '', quantity: 1, icon: '' }],
+                descriptions: [{ id: '', label: '', quantity: 1, icon: '', notes: '' }],
               })
             }
           >
@@ -357,6 +431,49 @@ function ExtraEvents({ form }: { form: Form }) {
           </button>
           <p className="field-hint">For a quotation that covers more than one event (for example Engagement and Wedding), each with its own descriptions.</p>
         </div>
+      )}
+    </>
+  )
+}
+
+/** The end date of the first event: cannot be before the event date. Watches on its own. */
+function EndDateField({ form }: { form: Form }) {
+  const eventDate = useWatch({ control: form.control, name: 'eventDate' })
+  return <TextField form={form} name="endDate" label="End date" type="date" min={eventDate || undefined} idPrefix="cq" hint="Optional" />
+}
+
+/** "Discount (%)" / "Discount (₹)": only while a discount is chosen. Watches on its own. */
+function DiscountValueField({ form }: { form: Form }) {
+  const discountType = useWatch({ control: form.control, name: 'discountType' })
+  if (!discountType || discountType === 'NONE') return null
+  return <TextField form={form} name="discountValue" label={discountType === 'PERCENT' ? 'Discount (%)' : 'Discount (₹)'} required type="number" inputMode="decimal" min={0} step={discountType === 'PERCENT' ? '1' : '0.01'} idPrefix="cq" />
+}
+
+/** What the offer comes to, and its warnings. Watches the price and offer on its own, so typing in them does not redraw the whole form. */
+function OfferSummary({ form }: { form: Form }) {
+  const [price, discountType, discountValue, offerText, offerValidTill, eventDate] = useWatch({ control: form.control, name: ['price', 'discountType', 'discountValue', 'offerText', 'offerValidTill', 'eventDate'] })
+  const pricePaise = Math.round(Number(price) * 100) || 0
+  const dv = Number(discountValue) || 0
+  const offer = pricePaise
+    ? cqOfferLines(pricePaise, { offerText: String(offerText ?? '').trim() || null, discountType: discountType ?? 'NONE', discountValue: cqStoredDiscount({ discountType: discountType ?? 'NONE', discountValue: dv }), offerValidTill: String(offerValidTill ?? '') || null }, todayIST())
+    : null
+  const validTill = String(offerValidTill ?? '')
+  const expired = Boolean(validTill && validTill < todayIST() && (dv > 0 || String(offerText ?? '').trim()))
+  // A warning only (saving still works): an offer valid after the event is usually a typo.
+  const lateOffer = Boolean(validTill && eventDate && validTill > String(eventDate))
+  return (
+    <>
+      {offer && (
+        <p className="qt-final" aria-live="polite">
+          Offer: <strong>{offer.headline}</strong>
+          {offer.detail ? ` / ${offer.detail}` : ''}
+        </p>
+      )}
+      {expired && <p className="field-hint">This offer has expired, so it won’t be shown and the full price ({formatINR(pricePaise)}) is used.</p>}
+      {lateOffer && !expired && (
+        <p className="field-hint cq-warn" role="status" data-testid="cq-late-offer">
+          <i className="bi bi-exclamation-triangle" aria-hidden="true" /> “Offer valid till” is after the event date. You can still save.
+        </p>
       )}
     </>
   )
@@ -404,23 +521,15 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
   const qc = useQueryClient()
   const [saved, setSaved] = useState(quotation)
   const form = useZodForm(customerQuotationSchema, { defaultValues: initialValues(quotation, defaults) })
-  const [price, discountType, discountValue, offerText, offerValidTill, eventDate, extraEvents, firstEvent] = useWatch({ control: form.control, name: ['price', 'discountType', 'discountValue', 'offerText', 'offerValidTill', 'eventDate', 'extraEvents', 'event'] })
-  const moreEvents = (extraEvents?.length ?? 0) > 0
   const [preview, setPreview] = useState<string | null>(null)
   const [busy, setBusy] = useState<'save' | 'preview' | 'generate' | null>(null)
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
 
-  const pricePaise = Math.round(Number(price) * 100) || 0
-  const dv = Number(discountValue) || 0
-  const offer = pricePaise
-    ? cqOfferLines(pricePaise, { offerText: String(offerText ?? '').trim() || null, discountType: discountType ?? 'NONE', discountValue: cqStoredDiscount({ discountType: discountType ?? 'NONE', discountValue: dv }), offerValidTill: String(offerValidTill ?? '') || null }, todayIST())
-    : null
-  const validTill = String(offerValidTill ?? '')
-  const expired = Boolean(validTill && validTill < todayIST() && (dv > 0 || String(offerText ?? '').trim()))
   // A warning only (saving still works): an offer valid after the event is usually a typo.
-  const lateOffer = Boolean(validTill && eventDate && validTill > String(eventDate))
   const warnLate = () => {
-    if (lateOffer) toast.warning('“Offer valid till” is after the event date. Saved anyway; check the dates.')
+    const v = form.getValues()
+    const till = String(v.offerValidTill ?? '')
+    if (till && v.eventDate && till > String(v.eventDate)) toast.warning('“Offer valid till” is after the event date. Saved anyway; check the dates.')
   }
 
   const save = async (v: unknown) => {
@@ -526,7 +635,7 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
             <TextField form={form} name="event" label="Event" required maxLength={80} idPrefix="cq" placeholder="e.g. Wedding" />
             <TextField form={form} name="location" label="Event location" required maxLength={120} idPrefix="cq" />
             <TextField form={form} name="eventDate" label="Event date" required type="date" idPrefix="cq" />
-            <TextField form={form} name="endDate" label="End date" type="date" min={eventDate || undefined} idPrefix="cq" hint="Optional" />
+            <EndDateField form={form} />
           </div>
         </fieldset>
 
@@ -534,7 +643,7 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
           <legend>Quotation</legend>
           <div className="form-grid">
             <TextField form={form} name="title" label="Title (the “Quotation for” line)" required maxLength={120} idPrefix="cq" full />
-            <Descriptions form={form} legend={moreEvents ? `Descriptions for ${String(firstEvent ?? '').trim() || 'Event 1'}` : undefined} />
+            <Descriptions form={form} />
             <ExtraEvents form={form} />
             <Items form={form} />
             <TextField form={form} name="price" label="Total price (₹, package price)" required type="number" inputMode="decimal" min={0} step="0.01" idPrefix="cq" />
@@ -552,23 +661,10 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
                 <option value="AMOUNT">₹</option>
               </select>
             </FieldShell>
-            {discountType !== 'NONE' && (
-              <TextField form={form} name="discountValue" label={discountType === 'PERCENT' ? 'Discount (%)' : 'Discount (₹)'} required type="number" inputMode="decimal" min={0} step={discountType === 'PERCENT' ? '1' : '0.01'} idPrefix="cq" />
-            )}
+            <DiscountValueField form={form} />
             <TextField form={form} name="offerValidTill" label="Offer valid till" type="date" idPrefix="cq" hint="Optional. After this date the offer is not shown." />
           </div>
-          {offer && (
-            <p className="qt-final" aria-live="polite">
-              Offer: <strong>{offer.headline}</strong>
-              {offer.detail ? ` / ${offer.detail}` : ''}
-            </p>
-          )}
-          {expired && <p className="field-hint">This offer has expired, so it won’t be shown and the full price ({formatINR(pricePaise)}) is used.</p>}
-          {lateOffer && !expired && (
-            <p className="field-hint cq-warn" role="status" data-testid="cq-late-offer">
-              <i className="bi bi-exclamation-triangle" aria-hidden="true" /> “Offer valid till” is after the event date. You can still save.
-            </p>
-          )}
+          <OfferSummary form={form} />
         </fieldset>
 
         <fieldset className="qt-group">

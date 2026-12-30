@@ -17,7 +17,7 @@ export function cqSampleData(d: CqDefaultsDto | undefined, format: CqFormatInput
     location: 'Chennai',
     dateLabel: '22 – 23 Feb 2027',
     descriptions: [
-      { label: 'Traditional photography', quantity: 2, icon: 'camera' },
+      { label: 'Traditional photography', quantity: 2, icon: 'camera', notes: ['Both days', 'Two photographers'] },
       { label: 'Traditional videography', quantity: 2, icon: 'video' },
       { label: 'Candid photography', quantity: 1, icon: 'aperture' },
       { label: 'Drone', quantity: 1, icon: 'drone' },

@@ -79,7 +79,22 @@ test('Customize format sits before New customer quotation; a template is made, s
   await d.locator('footer').getByRole('button', { name: 'Close' }).click()
   // Nothing was added: Classic and the one template.
   await page.getByRole('button', { name: 'Customize format' }).click()
-  await expect(designer(page).getByLabel('Template', { exact: true }).locator('option')).toHaveCount(2)
+  const pick = designer(page).getByLabel('Template', { exact: true })
+  await expect(pick.locator('option')).toHaveCount(2)
+
+  // Changing the name of an open template renames it (and says so); "Save as new template" keeps it and adds another.
+  const name = designer(page).getByLabel('Template name')
+  await name.fill(`${template} B`)
+  await expect(designer(page).getByTestId('cqd-rename-hint')).toContainText(`This renames “${template}”`)
+  await designer(page).getByRole('button', { name: /Save as new template/ }).click()
+  await expect(page.getByText(`Saved as a new template “${template} B”`)).toBeVisible()
+  await expect(pick.locator('option')).toHaveCount(3)
+  await pick.selectOption({ label: `${template} · default` })
+  await expect(name).toHaveValue(template) // the first one is untouched
+  await pick.selectOption({ label: `${template} B` })
+  await designer(page).getByRole('button', { name: /Delete template/ }).click()
+  await page.getByRole('dialog', { name: new RegExp(`Delete “${template} B”`) }).getByRole('button', { name: 'Delete' }).click()
+  await expect(pick.locator('option')).toHaveCount(2)
 })
 
 test('the form footer has the Template box (the default preselected); two events with their own descriptions make the image and the list line', async ({ page }) => {
@@ -98,6 +113,13 @@ test('the form footer has the Template box (the default preselected); two events
   await page.locator('#cq-eventDate').fill(iso(50))
   await page.locator('#cq-title').fill('Photography and videography')
   await page.locator('#cq-price').fill('120000')
+  // The icon follows the words by itself: no "Auto (…)" box on a row.
+  await expect(form.locator('select.cq-icon')).toHaveCount(0)
+  await expect(form.getByText(/Auto \(/)).toHaveCount(0)
+  // Notes: points under a description, one on each line (closed until asked for).
+  await expect(page.locator('#cq-n-0')).toBeHidden()
+  await form.getByRole('button', { name: 'Add notes for description 1', exact: true }).click()
+  await page.locator('#cq-n-0').fill('Both days\n\n2 photographers')
 
   // A second event: a blank card (its place starts as the first event's) with one empty description.
   await form.getByRole('button', { name: 'Add another event' }).click()
@@ -116,6 +138,8 @@ test('the form footer has the Template box (the default preselected); two events
   await form.getByRole('button', { name: 'Add event 2 description' }).click()
   await form.getByLabel('Event 2 Description 2', { exact: true }).fill('Candid photography')
   await form.getByLabel('Event 2 Quantity 2', { exact: true }).fill('2')
+  await form.getByRole('button', { name: 'Add event 2 notes for description 2', exact: true }).click()
+  await page.locator('#cq-e2-n-1').fill('Evening only')
 
   await form.getByRole('button', { name: 'Preview' }).click()
   const prev = page.getByTestId('cq-preview')
@@ -123,7 +147,11 @@ test('the form footer has the Template box (the default preselected); two events
   expect(await prev.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2400)
   await page.getByRole('dialog', { name: 'Preview' }).getByRole('button', { name: 'Close' }).click()
 
+  const created = page.waitForResponse((r) => r.url().endsWith('/api/v1/customer-quotations') && r.request().method() === 'POST')
   await form.getByRole('button', { name: 'Generate & send' }).click()
+  const saved = await (await created).json()
+  expect(saved.descriptions[0].notes).toEqual(['Both days', '2 photographers']) // blank lines dropped
+  expect(saved.extraEvents[0].descriptions[1].notes).toEqual(['Evening only'])
   const img = page.getByTestId('cq-image')
   await expect(img).toBeVisible({ timeout: 30_000 })
   expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(2400)
@@ -143,6 +171,9 @@ test('editing keeps both events and the template; removing an event asks first; 
   const second = page.getByTestId('cq-event-2')
   await expect(page.locator('#cq-extraEvents-0-event')).toHaveValue('Wedding')
   await expect(form.getByLabel('Event 2 Description 2', { exact: true })).toHaveValue('Candid photography')
+  // The notes come back in their boxes (open, because they have points), one point on each line.
+  await expect(page.locator('#cq-n-0')).toHaveValue('Both days\n2 photographers')
+  await expect(page.locator('#cq-e2-n-1')).toHaveValue('Evening only')
 
   // Another template for just this quotation: Classic.
   await form.getByLabel('Template', { exact: true }).selectOption('')
