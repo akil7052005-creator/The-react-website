@@ -39,6 +39,11 @@ const invoiceBase = z.object({
   items: z.array(invoiceItemSchema).min(1, 'Add at least one line item').max(50, 'At most 50 line items'),
   milestones: z.array(milestoneSchema).max(10, 'At most 10 milestones').default([]),
   notes: optionalText(1000),
+  /**
+   * The Create Invoice form's "Charge GST on this invoice" switch, for this one invoice only. Absent: the studio's
+   * Billing setting decides, as always. It never changes the studio's saved setting.
+   */
+  taxEnabled: z.boolean().optional(),
 })
 
 /**

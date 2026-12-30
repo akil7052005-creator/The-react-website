@@ -47,7 +47,8 @@ async function createForm(page: Page) {
   const settled = page.waitForResponse((r) => r.url().includes('/api/v1/settings/tax'))
   await page.goto('/billing?create=1')
   await settled
-  const dialog = page.getByRole('dialog', { name: 'Create GST Invoice' })
+  // "Create GST Invoice" while GST is on for the invoice, "Create Invoice" while it is off.
+  const dialog = page.getByRole('dialog', { name: /^Create (GST )?Invoice$/ })
   await dialog.getByLabel(/^Rate/).fill('100000')
   await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,18,000') // the amount is the same with tax on or off
   return dialog
@@ -146,7 +147,8 @@ test('tax off: new invoices show only the total; invoices already made are not c
   const dialog = await createForm(page)
   await expect(dialog.getByText('Taxable value')).toHaveCount(0)
   for (const id of ['cgst', 'sgst', 'igst']) await expect(dialog.getByTestId(id)).toHaveCount(0)
-  await expect(dialog.getByText('Where the service is provided')).toBeVisible()
+  await expect(dialog.getByText('Where the service is provided')).toHaveCount(0) // no Tax section, no Place of supply
+  await expect(dialog.getByText('3 · Line items')).toBeVisible() // numbered 3 because the Tax section is hidden
   await shot(dialog, '8-create-form-tax-off.png')
 
   // The invoices made while it was on still show what they showed.

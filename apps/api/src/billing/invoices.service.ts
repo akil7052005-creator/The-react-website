@@ -256,6 +256,9 @@ export class InvoicesService {
     const lines = body.items.map((i) => ({ qty: i.qty, ratePaise: toPaise(i.rate), gstRate: i.gstRate }))
     const totals = computeInvoiceTotals(lines, studio.stateCode, body.placeOfSupply)
     const fy = financialYearStart(body.issueDate)
+    // This invoice only: the form's "Charge GST on this invoice" switch wins over the studio's Billing setting (which it never changes).
+    if (body.taxEnabled === true && !studio.gstin) throw badRequest('Add your GSTIN to charge GST on this invoice', { taxEnabled: 'Enter your GSTIN to charge GST on this invoice' })
+    const supplierGstin = body.taxEnabled === undefined ? supplierGstinFor(studio) : body.taxEnabled ? studio.gstin : null
 
     const created = await this.prisma.$transaction(async (tx: Tx) => {
       const seq = await nextSequence(tx, studioId, `INV-${fy}`, 1)
@@ -269,8 +272,8 @@ export class InvoicesService {
           dueDate: toDate(body.dueDate),
           placeOfSupply: body.placeOfSupply,
           supplierState: studio.stateCode,
-          // Tax lines show on this invoice only if tax is on for the studio right now; saved here, so it never changes later.
-          supplierGstin: supplierGstinFor(studio),
+          // Tax lines show on this invoice only if tax is on for it (the form's switch, else the studio's setting right now); saved here, so it never changes later.
+          supplierGstin,
           subtotal: totals.subtotalPaise,
           cgst: totals.cgstPaise,
           sgst: totals.sgstPaise,

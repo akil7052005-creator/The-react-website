@@ -67,10 +67,10 @@ function Billing() {
         subtitle="Professional GST-ready photography invoices for every wedding. Send on WhatsApp and collect payments faster."
         actions={
           <FeatureTooltip
-            title="Create GST Invoice"
+            title={taxOn ? 'Create GST Invoice' : 'Create Invoice'}
             badge="Quick Bill"
             icon="plus-circle"
-            summary="Create a printable invoice with automated GST breakdown and milestone payments."
+            summary={taxOn ? 'Create a printable invoice with automated GST breakdown and milestone payments.' : 'Create a printable invoice with milestone payments.'}
             position="bottom"
             width={280}
           >

@@ -11,7 +11,7 @@ import {
   type ClientDto,
   type InvoiceDto,
 } from '@weddyzone/shared'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useFieldArray, useWatch } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -22,10 +22,33 @@ import { ClientSelectField } from '../ClientSelect'
 import { EventSelectField } from '../EventSelect'
 import { applyApiErrors, SelectField, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
-import { useShowTaxLines } from './useTaxLines'
+import { Toggle } from '../ui'
+import { GstinModal } from './TaxSettings'
+import { TAX_SETTINGS_KEY, useTaxSettings } from './useTaxLines'
 
 const stateOptions = INDIAN_STATES.map((s) => ({ value: s.code, label: s.name, sub: `GST code ${s.code}` }))
 const gstOptions = GST_RATES.map((r) => ({ value: r, label: `${r}%` }))
+
+/** "Net 15" / "Net 30": the due date is the issue date plus that many days. */
+type Terms = '15' | '30' | 'custom'
+const termsOptions: { value: Terms; label: string }[] = [
+  { value: '15', label: 'Net 15' },
+  { value: '30', label: 'Net 30' },
+  { value: 'custom', label: 'Custom' },
+]
+const isoDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+
+/** A numbered part of the form: "1 · Who's this for". */
+function FormSection({ n, title, children, className = '' }: { n: number; title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`invoice-section ${className}`.trim()} aria-label={title}>
+      <h3 className="invoice-section-title">
+        {n} · {title}
+      </h3>
+      {children}
+    </section>
+  )
+}
 
 function addDays(iso: string, n: number) {
   const d = new Date(`${iso}T00:00:00`)
@@ -38,8 +61,18 @@ const emptyItem = { description: '', sac: DEFAULT_SAC, qty: 1, rate: '' as unkno
 export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { studio } = useMe()
   const qc = useQueryClient()
-  // Settings → Billing & tax. Tax off: the form shows only the total, like the invoice the customer gets.
-  const showTax = useShowTaxLines(open)
+  // Settings → Billing & tax is only the starting point: "Charge GST on this invoice" below decides this one invoice and
+  // never changes that setting. Tax off: the form shows only the total, like the invoice the customer gets.
+  const taxSettings = useTaxSettings(open)
+  /** The switch as the user set it for this invoice; null until they touch it (then the studio's setting applies). */
+  const [taxChoice, setTaxChoice] = useState<boolean | null>(null)
+  const [askGstin, setAskGstin] = useState(false)
+  const showTax = taxChoice ?? taxSettings.data?.enabled === true
+  const [terms, setTerms] = useState<Terms>('15')
+  const termsRef = useRef<Terms>('15')
+  useEffect(() => {
+    termsRef.current = terms
+  }, [terms])
   const schema = useMemo(() => makeInvoiceSchema(studio.stateCode), [studio.stateCode])
   const today = todayIST()
   const form = useZodForm(schema, {
@@ -75,20 +108,51 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
   const milestoneSum = (wMilestones ?? []).reduce((s, m) => s + (Number(m.amount) > 0 ? toPaise(Number(m.amount)) : 0), 0)
 
   const create = useMutation({
-    mutationFn: (body: object) => api.post<InvoiceDto>('/invoices', body),
+    // The switch is sent only when the user set it for this invoice; otherwise the server follows the studio's setting.
+    mutationFn: (body: object) => api.post<InvoiceDto>('/invoices', taxChoice === null ? body : { ...body, taxEnabled: taxChoice }),
     onSuccess: (inv) => {
       toast.success(`Invoice ${inv.number} created`)
       qc.invalidateQueries({ queryKey: ['invoices'] })
       qc.invalidateQueries({ queryKey: ['invoices-summary'] })
-      form.reset()
+      reset()
       onClose()
     },
     onError: (e) => applyApiErrors(form, e),
   })
-  const close = useGuardedClose(form.formState.isDirty, () => {
+  /** Back to a fresh form: dates, due-date terms and the tax switch as they start. */
+  const reset = () => {
     form.reset()
+    setTerms('15')
+    setTaxChoice(null)
+    setAskGstin(false)
+  }
+  const close = useGuardedClose(form.formState.isDirty || taxChoice !== null || terms !== '15', () => {
+    reset()
     onClose()
   })
+
+  // Net 15 / Net 30 follow the issue date until the due date is typed in by hand: a manual edit always wins and is never overwritten.
+  useEffect(() => {
+    const sub = form.watch((v, { name, type }) => {
+      if (type !== 'change') return
+      if (name === 'dueDate') setTerms('custom')
+      else if (name === 'issueDate' && termsRef.current !== 'custom' && isoDate(v.issueDate)) {
+        form.setValue('dueDate', addDays(v.issueDate, Number(termsRef.current)), { shouldDirty: true, shouldValidate: true })
+      }
+    })
+    return () => sub.unsubscribe()
+  }, [form])
+  const pickTerms = (t: Terms) => {
+    setTerms(t)
+    const issue = form.getValues('issueDate')
+    if (t !== 'custom' && isoDate(issue)) form.setValue('dueDate', addDays(issue, Number(t)), { shouldDirty: true, shouldValidate: true })
+  }
+  /** Turning GST on without a GSTIN on file asks for it right here; turning it off needs nothing. */
+  const flipTax = () => {
+    if (showTax) return setTaxChoice(false)
+    if (taxSettings.data && !taxSettings.data.gstin) return setAskGstin(true)
+    setTaxChoice(true)
+  }
 
   const splitMilestones = () => {
     if (totals.totalPaise <= 0) return toast.info('Add line items first — milestones split the invoice total')
@@ -113,7 +177,7 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     <Modal
       open={open}
       onClose={close}
-      title="Create GST Invoice"
+      title={showTax ? 'Create GST Invoice' : 'Create Invoice'}
       subtitle={`${studio.name} · ${stateName(studio.stateCode) || 'State not set'}`}
       icon="receipt"
       size="xl"
@@ -121,7 +185,10 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
       footer={
         <>
           <span className="invoice-foot-total">
-            Total <strong>{formatMoney(totals.totalPaise)}</strong>
+            <span>
+              Total <strong>{formatMoney(totals.totalPaise)}</strong>
+            </span>
+            {showTax && <small data-testid="foot-tax-note">{totals.supplyType === 'INTRA' ? 'incl. CGST + SGST (intra-state)' : 'incl. IGST (inter-state)'}</small>}
           </span>
           <button className="btn btn-ghost" onClick={close} disabled={create.isPending}>
             Cancel
@@ -141,30 +208,61 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
         </p>
       )}
       <form id="invoice-form" onSubmit={form.handleSubmit((v) => create.mutate(v))} noValidate data-testid="invoice-form">
-        <div className="form-grid">
-          <ClientSelectField form={form} name="clientId" />
-          <EventSelectField form={form} name="eventId" label="Event (optional)" required={false} hint="Links the invoice to a wedding event" />
-          <TextField form={form} name="issueDate" label="Issue date" type="date" required />
-          <TextField form={form} name="dueDate" label="Due date" type="date" required min={form.watch('issueDate')} />
-          <SelectField
-            form={form}
-            name="placeOfSupply"
-            label="Place of supply"
-            required
-            options={stateOptions}
-            hint={
-              pos && showTax
-                ? totals.supplyType === 'INTRA'
-                  ? 'Same state as your studio → CGST + SGST'
-                  : 'Different state from your studio → IGST'
-                : 'Where the service is provided'
-            }
-          />
-        </div>
+        <FormSection n={1} title="Who's this for" className="first">
+          <div className="form-grid">
+            <ClientSelectField form={form} name="clientId" />
+            <EventSelectField form={form} name="eventId" label="Event (optional)" required={false} hint="Links the invoice to a wedding event" />
+          </div>
+        </FormSection>
+
+        <FormSection n={2} title="When it's due">
+          <div className="terms-pick" role="radiogroup" aria-label="Payment terms">
+            {termsOptions.map((o) => (
+              <button key={o.value} type="button" role="radio" aria-checked={terms === o.value} className={terms === o.value ? 'on' : ''} onClick={() => pickTerms(o.value)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <div className="form-grid">
+            <TextField form={form} name="issueDate" label="Issue date" type="date" required />
+            <TextField
+              form={form}
+              name="dueDate"
+              label="Due date"
+              type="date"
+              required
+              min={form.watch('issueDate')}
+              hint={terms !== 'custom' ? `Auto-set from 'Net ${terms}' above — edit the date directly to override` : undefined}
+            />
+          </div>
+        </FormSection>
+
+        {showTax ? (
+          <FormSection n={3} title="Tax">
+            <div className="invoice-tax-switch">
+              <Toggle checked onChange={flipTax} label="Charge GST on this invoice" />
+            </div>
+            <div className="form-grid">
+              <SelectField
+                form={form}
+                name="placeOfSupply"
+                label="Place of supply"
+                required
+                options={stateOptions}
+                hint={pos ? (totals.supplyType === 'INTRA' ? 'Same state as your studio → CGST + SGST' : 'Different state from your studio → IGST') : 'Where the service is provided'}
+              />
+            </div>
+          </FormSection>
+        ) : (
+          // GST off for this invoice: no Tax section and no Place of supply. Only the switch stays, so it can be turned on.
+          <div className="invoice-tax-switch off">
+            <Toggle checked={false} onChange={flipTax} label="Charge GST on this invoice" />
+          </div>
+        )}
 
         <div className="invoice-items">
           <div className="row-between" style={{ alignItems: 'center' }}>
-            <strong>Line items</strong>
+            <strong className="invoice-section-title">{showTax ? 4 : 3} · Line items</strong>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => items.append(emptyItem)} disabled={items.fields.length >= 50}>
               <i className="bi bi-plus-lg" /> Add row
             </button>
@@ -270,6 +368,19 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
           </dl>
         </div>
       </form>
+      {askGstin && (
+        <GstinModal
+          mode="invoice"
+          onClose={() => setAskGstin(false)}
+          onSaved={(d) => {
+            // The GSTIN is saved; the studio's own setting stays as it was. Only this invoice charges GST.
+            qc.setQueryData(TAX_SETTINGS_KEY, d)
+            setAskGstin(false)
+            setTaxChoice(true)
+            toast.success('GSTIN saved. GST will be charged on this invoice')
+          }}
+        />
+      )}
     </Modal>
   )
 }

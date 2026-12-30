@@ -17,8 +17,10 @@ const KEY = TAX_SETTINGS_KEY
 /**
  * The small form that opens when a studio with no GSTIN tries to turn tax on (or taps Change on the one it has):
  * just the GSTIN. With "enable" it is saved and tax turns on in the same step; closing it changes nothing.
+ * With "invoice" (the Create Invoice form's "Charge GST on this invoice") only the GSTIN is saved and the studio's
+ * Billing setting is kept OFF, so that one invoice carries GST and the setting is not changed.
  */
-function GstinModal({ mode, onClose, onSaved }: { mode: 'enable' | 'change'; onClose: () => void; onSaved: (d: TaxSettingsDto) => void }) {
+export function GstinModal({ mode, onClose, onSaved }: { mode: 'enable' | 'change' | 'invoice'; onClose: () => void; onSaved: (d: TaxSettingsDto) => void }) {
   const { studio } = useMe()
   const stateCode = studio?.stateCode
   // The GSTIN must be registered in the state set in Studio details: that state decides CGST + SGST or IGST.
@@ -32,7 +34,7 @@ function GstinModal({ mode, onClose, onSaved }: { mode: 'enable' | 'change'; onC
   )
   const form = useZodForm(schema, { defaultValues: { gstin: '' } })
   const save = useMutation({
-    mutationFn: (gstin: string) => api.put<TaxSettingsDto>('/settings/tax', mode === 'enable' ? { enabled: true, gstin } : { gstin }),
+    mutationFn: (gstin: string) => api.put<TaxSettingsDto>('/settings/tax', mode === 'enable' ? { enabled: true, gstin } : mode === 'invoice' ? { enabled: false, gstin } : { gstin }),
     onSuccess: onSaved,
     onError: (e) => {
       if (!applyApiErrors(form, e)) toastError(e)
@@ -43,8 +45,14 @@ function GstinModal({ mode, onClose, onSaved }: { mode: 'enable' | 'change'; onC
     <Modal
       open
       onClose={onClose}
-      title={mode === 'enable' ? 'Add your GSTIN' : 'Change your GSTIN'}
-      subtitle={mode === 'enable' ? 'Tax can only be turned on with a GSTIN. Enter it once and tax turns on.' : 'It is printed on the invoices you make from now on.'}
+      title={mode === 'change' ? 'Change your GSTIN' : 'Add your GSTIN'}
+      subtitle={
+        mode === 'enable'
+          ? 'Tax can only be turned on with a GSTIN. Enter it once and tax turns on.'
+          : mode === 'invoice'
+            ? 'GST can only be charged with a GSTIN. Enter it once. Your Billing settings stay as they are.'
+            : 'It is printed on the invoices you make from now on.'
+      }
       icon="receipt"
       size="sm"
       busy={save.isPending}
@@ -54,7 +62,7 @@ function GstinModal({ mode, onClose, onSaved }: { mode: 'enable' | 'change'; onC
             Cancel
           </button>
           <SubmitButton busy={save.isPending} form="tax-gstin-form" icon="check2">
-            {mode === 'enable' ? 'Save and turn tax on' : 'Save GSTIN'}
+            {mode === 'enable' ? 'Save and turn tax on' : mode === 'invoice' ? 'Save and charge GST on this invoice' : 'Save GSTIN'}
           </SubmitButton>
         </>
       }
