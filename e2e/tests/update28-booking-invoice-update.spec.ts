@@ -102,8 +102,11 @@ test('Create, then View | Update: each update adds a payment and makes the next 
   // Fully paid: View stays, Update is off.
   await expect(row.getByRole('button', { name: `Update invoice for ${customer}` })).toBeDisabled()
   await expect(row.getByRole('button', { name: `View invoice ${thirdNumber} for ${customer}` })).toBeVisible()
-  // Billing shows the newest version as the invoice, and the earlier ones as replaced.
+  // Billing shows the newest version as the invoice; the earlier ones are not rows, they sit under "View history".
   await page.goto('/billing')
-  await expect(page.getByRole('row', { name: new RegExp('^' + thirdNumber) })).toContainText(customer)
-  await expect(page.getByRole('row', { name: new RegExp('^' + firstNumber) })).toContainText('Replaced by')
+  const newest = page.getByRole('row', { name: new RegExp('^' + thirdNumber) })
+  await expect(newest).toContainText(customer)
+  await expect(page.getByRole('row', { name: new RegExp('^' + firstNumber) })).toHaveCount(0)
+  await newest.getByRole('button', { name: /^View history \(2 earlier\)$/ }).click()
+  await expect(page.getByTestId('invoice-earlier').filter({ hasText: firstNumber })).toContainText('Earlier version')
 })

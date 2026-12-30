@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { INVOICE_STATUS_LABELS, type InvoiceDto, type InvoiceSummaryDto, type Paginated } from '@weddyzone/shared'
-import { useState } from 'react'
+import { INVOICE_STATUS_LABELS, taxWasOffWhenMade, type InvoiceDto, type InvoiceSummaryDto, type Paginated } from '@weddyzone/shared'
+import { Fragment, useState } from 'react'
 import {
   PageHeader,
   Card,
@@ -14,6 +14,7 @@ import {
   Pagination,
 } from '../components/ui'
 import { CreateInvoiceModal } from '../components/billing/CreateInvoiceModal'
+import { useShowTaxLines } from '../components/billing/useTaxLines'
 import { InvoiceDetailModal, RecordPaymentModal, useInvoiceActions } from '../components/billing/InvoiceDialogs'
 import { formatDate, formatMoney } from '../utils/format'
 import { featureInfo } from '../data/featureInfo'
@@ -31,6 +32,17 @@ function Billing() {
   const [url, setUrl] = useUrlState({ status: '', search: '', page: '1', invoice: '', create: '' })
   const [search, setSearch] = useDebouncedUrlSearch(url.search, (v) => setUrl({ search: v }))
   const [paying, setPaying] = useState<InvoiceDto | null>(null)
+  /** Invoices whose "View history" is open. */
+  const [history, setHistory] = useState<Set<string>>(new Set())
+  const toggleHistory = (id: string) =>
+    setHistory((cur) => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  // Settings → Billing & tax: the "GST Ready" badge and "(incl. GST)" only while tax is on.
+  const taxOn = useShowTaxLines()
   const page = Math.max(1, Number(url.page) || 1)
   const actions = useInvoiceActions(setPaying)
 
@@ -43,12 +55,14 @@ function Billing() {
   const s = summary.data
   const rows = list.data?.data ?? []
   const money = (paise: number | undefined) => (paise === undefined ? '—' : formatMoney(paise))
+  // Outstanding is everything still owed: what is not yet due plus what is already overdue (the API keeps them apart).
+  const owedPaise = s ? s.outstandingPaise + s.overduePaise : undefined
 
   return (
     <div className="stack">
       <PageHeader
         eyebrow="Business Suite"
-        featureBadge="GST Ready · SAC Code 9983"
+        featureBadge={taxOn ? 'GST Ready · SAC Code 9983' : undefined}
         title="Billing & Invoicing"
         subtitle="Professional GST-ready photography invoices for every wedding. Send on WhatsApp and collect payments faster."
         actions={
@@ -68,32 +82,20 @@ function Billing() {
         }
       />
 
-      <div className="grid grid-3">
+      <div className="grid grid-2">
         <StatCard
           icon="hourglass-split"
           label="Outstanding"
-          value={money(s?.outstandingPaise)}
-          tone="gold"
+          value={money(owedPaise)}
+          sub={s && s.overduePaise > 0 ? `of which ${money(s.overduePaise)} overdue` : undefined}
+          tone={s && s.overduePaise > 0 ? 'wine' : 'gold'}
           tooltip={{
-            title: 'Pending Balances Awaiting Payment',
-            badge: `${money(s?.outstandingPaise)} Pending`,
+            title: 'Balances Awaiting Payment',
+            badge: `${money(owedPaise)} Outstanding`,
             icon: 'hourglass-split',
-            summary: 'Invoices currently within their due date period; milestone balances pending delivery.',
-            highlights: [`${s?.counts.pending ?? 0} invoice(s) not yet due`],
-          }}
-        />
-        <StatCard
-          icon="exclamation-triangle"
-          label="Overdue"
-          value={money(s?.overduePaise)}
-          tone="wine"
-          tooltip={{
-            title: 'Overdue Invoices Requiring Follow-Up',
-            badge: `${money(s?.overduePaise)} Overdue`,
-            icon: 'exclamation-triangle',
-            summary: 'Invoices whose payment due date has elapsed without settlement.',
-            highlights: [`${s?.counts.overdue ?? 0} overdue invoice(s)`, 'One-click WhatsApp payment nudge available'],
-            tip: 'Send a gentle WhatsApp nudge with the invoice details.',
+            summary: 'Everything still owed on your invoices, including any that are past their due date.',
+            highlights: [`${s?.counts.pending ?? 0} invoice(s) not yet due`, `${s?.counts.overdue ?? 0} overdue invoice(s)`],
+            tip: 'Send a gentle WhatsApp nudge on an overdue invoice.',
           }}
         />
         <StatCard
@@ -162,9 +164,9 @@ function Billing() {
                   <th>Issued</th>
                   <th>Due</th>
                   <th className="num">
-                    <FeatureTooltip title="Invoice Amount" summary="Total amount including GST (SAC 998386, photography services)." position="top" width={240}>
+                    <FeatureTooltip title="Invoice Amount" summary={taxOn ? 'Total amount including GST (SAC 998386, photography services).' : 'Total amount of the invoice.'} position="top" width={240}>
                       <span className="table-th-interactive">
-                        Amount (incl. GST) <i className="bi bi-info-circle" />
+                        {taxOn ? 'Amount (incl. GST)' : 'Amount'} <i className="bi bi-info-circle" />
                       </span>
                     </FeatureTooltip>
                   </th>
@@ -175,13 +177,23 @@ function Billing() {
               <tbody>
                 {rows.map((inv) => {
                   const open = !inv.replacedBy && (inv.status === 'PENDING' || inv.status === 'OVERDUE')
+                  const earlier = inv.earlier ?? []
+                  const showHistory = history.has(inv.id)
+                  // Tax lines in the hover only for an invoice that was made with tax on (or from before the toggle existed).
+                  const taxLines = !taxWasOffWhenMade(inv)
                   return (
-                    <tr key={inv.id}>
+                    <Fragment key={inv.id}>
+                    <tr>
                       <td className="mono">
                         <button className="table-th-interactive link-plain" onClick={() => setUrl({ invoice: inv.id })} title="Open invoice">
                           {inv.number}
                         </button>
                         {inv.replacedBy && <div className="muted">Replaced by {inv.replacedBy.number}</div>}
+                        {earlier.length > 0 && (
+                          <button type="button" className="link inv-history-link" aria-expanded={showHistory} onClick={() => toggleHistory(inv.id)}>
+                            {showHistory ? 'Hide history' : `View history (${earlier.length} earlier)`}
+                          </button>
+                        )}
                       </td>
                       <td>
                         <div className="person">
@@ -194,7 +206,7 @@ function Billing() {
                       <td className="num cell-main">
                         <FeatureTooltip
                           title={inv.number}
-                          summary={`Taxable ${formatMoney(inv.subtotalPaise)} + ${inv.supplyType === 'INTRA' ? `CGST ${formatMoney(inv.cgstPaise)} + SGST ${formatMoney(inv.sgstPaise)}` : `IGST ${formatMoney(inv.igstPaise)}`}. Paid ${formatMoney(inv.amountPaidPaise)}, balance ${formatMoney(inv.balancePaise)}.`}
+                          summary={`${taxLines ? `Taxable ${formatMoney(inv.subtotalPaise)} + ${inv.supplyType === 'INTRA' ? `CGST ${formatMoney(inv.cgstPaise)} + SGST ${formatMoney(inv.sgstPaise)}` : `IGST ${formatMoney(inv.igstPaise)}`}. ` : ''}Paid ${formatMoney(inv.amountPaidPaise)}, balance ${formatMoney(inv.balancePaise)}.`}
                           position="top"
                           width={260}
                         >
@@ -225,6 +237,29 @@ function Billing() {
                         </div>
                       </td>
                     </tr>
+                    {showHistory &&
+                      earlier.map((e) => (
+                        <tr key={e.id} className="inv-earlier" data-testid="invoice-earlier">
+                          <td className="mono">
+                            <button className="table-th-interactive link-plain" onClick={() => setUrl({ invoice: e.id })} title="Open this earlier version">
+                              ↳ {e.number}
+                            </button>
+                          </td>
+                          <td className="muted">Earlier version, kept as it was</td>
+                          <td>{formatDate(e.issueDate)}</td>
+                          <td>{formatDate(e.dueDate)}</td>
+                          <td className="num">{formatMoney(e.totalPaise)}</td>
+                          <td>
+                            <StatusPill status={INVOICE_STATUS_LABELS[e.status]} />
+                          </td>
+                          <td className="num">
+                            <button className="icon-btn" aria-label={`View earlier version ${e.number}`} title="View" onClick={() => setUrl({ invoice: e.id })}>
+                              <i className="bi bi-eye" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </Fragment>
                   )
                 })}
               </tbody>

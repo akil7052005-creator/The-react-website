@@ -563,6 +563,18 @@ export interface InvoiceDto {
   createdAt: string
   /** A booking's invoice that has a newer version: that version. It is kept as it was. */
   replacedBy?: { id: string; number: string } | null
+  /** Billing's list only: the earlier versions this invoice replaced (newest first), kept as they were. Shown under "View history", never as rows of their own. */
+  earlier?: InvoiceEarlierDto[]
+}
+
+/** An earlier version of a booking's invoice, as Billing's "View history" lists it (read only). */
+export interface InvoiceEarlierDto {
+  id: string
+  number: string
+  issueDate: string
+  dueDate: string
+  totalPaise: number
+  status: InvoiceEffectiveStatus
 }
 
 /** One version of a booking's invoice (newest first in the list). */

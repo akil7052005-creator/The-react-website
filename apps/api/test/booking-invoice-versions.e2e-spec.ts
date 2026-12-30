@@ -70,6 +70,25 @@ describe('Booking invoice versions', () => {
     expect(await count()).toBe(3)
   })
 
+  it("Billing's list shows one row per booking: the older versions are 'earlier' on the newest row, a search for an old number finds it, nothing is changed", async () => {
+    const latest = await current()
+    const all = (await A.agent.get('/api/v1/invoices').query({ limit: 50 }).expect(200)).body
+    expect(all.data).toHaveLength(1)
+    expect(all.meta.total).toBe(1)
+    expect(all.data[0]).toMatchObject({ id: latest.invoiceId, replacedBy: null })
+    expect(all.data[0].earlier).toHaveLength(2)
+    expect(all.data[0].earlier.map((e: { number: string }) => e.number)).toContain(first.number)
+    expect(all.data[0].earlier[0]).toEqual(expect.objectContaining({ id: expect.any(String), number: expect.any(String), issueDate: expect.any(String), dueDate: expect.any(String), totalPaise: expect.any(Number), status: expect.any(String) }))
+    // The tab counts match the rows now: older versions are not counted or listed.
+    expect((await A.agent.get('/api/v1/invoices/summary').expect(200)).body.counts.all).toBe(1)
+    // An old number still finds the booking's invoice (its newest version).
+    const found = (await A.agent.get('/api/v1/invoices').query({ search: first.number }).expect(200)).body
+    expect(found.data.map((r: { id: string }) => r.id)).toEqual([latest.invoiceId])
+    // Reading the list changes nothing: all three invoices are still there, untouched.
+    expect(await count()).toBe(3)
+    expect(await prisma.invoice.count({ where: { studioId: A.studioId, deletedAt: null } })).toBe(3)
+  })
+
   it('a booking without an invoice gets none', async () => {
     const other = (await A.agent.post('/api/v1/bookings').send({ ...details, phone: '98400 99999' }).expect(201)).body
     expect((await save({ phone: '98400 99999', orderPrice: 150000 }, other.id)).newInvoice).toBeNull()

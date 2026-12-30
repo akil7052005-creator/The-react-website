@@ -41,6 +41,23 @@ export function supplierGstinFor(studio: { gstin: string | null; taxEnabled: boo
   return taxIsOn(studio) ? studio.gstin : null
 }
 
+/**
+ * When "Enable tax on invoices" went live (25 Dec 2026, a little after its deploy finished). `supplierGstin` did not
+ * exist before: an invoice made earlier has nothing saved about tax, so it is shown as it always was. From this
+ * moment an empty `supplierGstin` really means "tax was off when this invoice was made".
+ */
+export const TAX_TOGGLE_LIVE_AT = '2026-12-25T07:30:00.000Z'
+
+/**
+ * True for an invoice that was made with tax OFF: it shows no CGST / SGST / IGST, Taxable value, SAC or "Tax type"
+ * lines. Decided only from what was saved on the invoice when it was made, so a later change to the studio's
+ * toggle never changes how an invoice already made looks. Invoices from before the toggle existed are not "off":
+ * they keep the look they always had.
+ */
+export function taxWasOffWhenMade(inv: { supplierGstin?: string | null; createdAt: string }): boolean {
+  return !inv.supplierGstin && inv.createdAt >= TAX_TOGGLE_LIVE_AT
+}
+
 export interface InvoiceTaxRow {
   label: string
   amountPaise: number

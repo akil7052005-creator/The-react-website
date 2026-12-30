@@ -13,6 +13,17 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Billing list: an invoice's earlier versions, opened from "View history". */
+.inv-history-link {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.inv-earlier td {
+  background: var(--surface);
+  font-size: 13px;
+}
 .invoice-items {
   margin-top: 20px;
   padding-top: 16px;

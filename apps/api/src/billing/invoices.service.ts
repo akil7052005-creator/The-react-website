@@ -10,6 +10,7 @@ import {
   todayIST,
   type InvoiceDetailDto,
   type InvoiceDto,
+  type InvoiceEarlierDto,
   type InvoiceEffectiveStatus,
   type InvoiceOutput,
   type InvoiceSummaryDto,
@@ -91,24 +92,43 @@ export class InvoicesService {
     }
   }
 
+  /**
+   * Billing's list: one row per booking's invoice (its newest version). The older versions it replaced are not rows;
+   * each row carries them as `earlier` for "View history". Display only: nothing is changed, merged or deleted. A search
+   * that matches an older version's number (or client / event) shows the row of the newest version.
+   */
   async list(studioId: string, q: ListQuery) {
     const text = q.search ? { contains: q.search, mode: 'insensitive' as const } : undefined
+    const replaced = await replacedInvoices(this.prisma, studioId)
+    const olderIds = [...replaced.keys()]
+    const textWhere = (t: NonNullable<typeof text>): Prisma.InvoiceWhereInput[] => [{ number: t }, { client: { name: t } }, { event: { title: t } }]
+    const newestOfMatchingOlder =
+      text && olderIds.length
+        ? (await this.prisma.invoice.findMany({ where: { studioId, deletedAt: null, id: { in: olderIds }, OR: textWhere(text) }, select: { id: true } })).map((r) => replaced.get(r.id)!.id)
+        : []
     const where: Prisma.InvoiceWhereInput = {
       studioId,
       deletedAt: null,
       ...this.statusWhere(q.status),
-      ...(text ? { OR: [{ number: text }, { client: { name: text } }, { event: { title: text } }] } : {}),
+      ...(olderIds.length ? { id: { notIn: olderIds } } : {}),
+      ...(text ? { OR: [...textWhere(text), ...(newestOfMatchingOlder.length ? [{ id: { in: newestOfMatchingOlder } }] : [])] } : {}),
     }
     const dir = q.sort?.startsWith('-') ? 'desc' : 'asc'
     const field = q.sort?.replace('-', '')
     const orderBy: Prisma.InvoiceOrderByWithRelationInput[] =
       field === 'dueDate' ? [{ dueDate: dir }] : field === 'total' ? [{ total: dir }] : [{ issueDate: 'desc' }, { number: 'desc' }]
-    const [rows, total, replaced] = await Promise.all([
-      this.prisma.invoice.findMany({ where, include, orderBy, ...skipTake(q) }),
-      this.prisma.invoice.count({ where }),
-      replacedInvoices(this.prisma, studioId),
-    ])
-    return paginate(rows.map((r) => ({ ...this.toDto(r), replacedBy: replaced.get(r.id) ?? null })), total, q)
+    const [rows, total] = await Promise.all([this.prisma.invoice.findMany({ where, include, orderBy, ...skipTake(q) }), this.prisma.invoice.count({ where })])
+    const onPage = new Set(rows.map((r) => r.id))
+    const earlierIds = olderIds.filter((id) => onPage.has(replaced.get(id)!.id))
+    const earlierRows = earlierIds.length ? await this.prisma.invoice.findMany({ where: { id: { in: earlierIds }, studioId, deletedAt: null }, orderBy: [{ issueDate: 'desc' }, { number: 'desc' }] }) : []
+    const earlier = new Map<string, InvoiceEarlierDto[]>()
+    for (const e of earlierRows) {
+      const newest = replaced.get(e.id)!.id
+      const list = earlier.get(newest) ?? []
+      list.push({ id: e.id, number: e.number, issueDate: toIso(e.issueDate), dueDate: toIso(e.dueDate), totalPaise: e.total, status: invoiceStatus(e) })
+      earlier.set(newest, list)
+    }
+    return paginate(rows.map((r) => ({ ...this.toDto(r), replacedBy: null, earlier: earlier.get(r.id) ?? [] })), total, q)
   }
 
   /** `issued`: only invoices issued in these dates (the Reports page). Billing gives none and counts all. */

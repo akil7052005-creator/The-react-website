@@ -98,6 +98,7 @@ export function StatCard({
   icon,
   label,
   value,
+  sub,
   trend,
   tone = 'wine',
   tooltip,
@@ -106,6 +107,8 @@ export function StatCard({
   icon: string
   label: string
   value: ReactNode
+  /** A small line under the value (e.g. "of which ₹X overdue"). */
+  sub?: ReactNode
   trend?: number
   tone?: string
   tooltip?: FeatureInfo
@@ -128,6 +131,7 @@ export function StatCard({
           </span>
         </div>
         <div className="stat-value">{value}</div>
+        {sub && <p className="stat-sub">{sub}</p>}
         {trend !== undefined && (
           <p className={`stat-trend ${trend >= 0 ? 'up' : 'down'}`}>
             <i className={`bi bi-arrow-${trend >= 0 ? 'up' : 'down'}-right`} />
