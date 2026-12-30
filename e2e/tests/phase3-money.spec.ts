@@ -29,7 +29,6 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   await expect(dialog.getByLabel(/^SAC/)).toHaveCount(0)
   await expect(dialog.getByLabel(/^GST\b/)).toHaveCount(0)
   await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,00,000')
-  await dialog.getByRole('button', { name: 'Split 30/30/40' }).click()
   await dialog.getByRole('button', { name: 'Create invoice' }).click()
 
   const created = page.getByText(/Invoice INV-\d{4}-\d{4} created/)

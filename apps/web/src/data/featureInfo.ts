@@ -120,7 +120,7 @@ export const featureInfo = {
     title: 'GST Invoicing & Payments',
     badge: 'GST Compliant',
     icon: 'receipt',
-    summary: 'Create professional, GST-compliant photography invoices and track milestone payments.',
+    summary: 'Create professional, GST-compliant photography invoices and track payments.',
     highlights: [
       'Automated CGST, SGST and IGST rate breakdown based on your state',
       'Send invoices to clients on WhatsApp and print them',

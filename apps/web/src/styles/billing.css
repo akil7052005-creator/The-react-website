@@ -59,29 +59,10 @@
   gap: 24px;
   margin-top: 18px;
 }
-.invoice-milestones {
+.invoice-extra {
   display: grid;
   gap: 12px;
   align-content: start;
-}
-.milestone-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) 140px 150px auto;
-  gap: 10px;
-  align-items: end;
-}
-.milestone-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.milestone-check.ok {
-  color: var(--success);
-}
-.milestone-check.off {
-  color: var(--warning);
 }
 .invoice-totals {
   align-self: start;
@@ -131,28 +112,6 @@
   font-size: 14px;
   font-weight: 700;
   color: var(--wine-900);
-}
-.pay-method p {
-  margin: 2px 0 8px;
-}
-.pay-pick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pay-pick button {
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-2);
-}
-.pay-pick button.on {
-  border-color: var(--wine);
-  background: var(--wine);
-  color: #fff;
 }
 .terms-pick {
   display: inline-flex;
@@ -435,12 +394,6 @@
   }
   .invoice-meta-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .milestone-row {
-    grid-template-columns: 1fr 1fr auto;
-  }
-  .milestone-row .field:first-child {
-    grid-column: 1 / -1;
   }
   .invoice-sheet {
     padding: 24px 18px;

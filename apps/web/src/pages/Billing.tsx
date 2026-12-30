@@ -70,7 +70,7 @@ function Billing() {
             title={taxOn ? 'Create GST Invoice' : 'Create Invoice'}
             badge="Quick Bill"
             icon="plus-circle"
-            summary={taxOn ? 'Create a printable invoice with automated GST breakdown and milestone payments.' : 'Create a printable invoice with milestone payments.'}
+            summary={taxOn ? 'Create a printable invoice with automated GST breakdown and payment tracking.' : 'Create a printable invoice and track its payments.'}
             position="bottom"
             width={280}
           >

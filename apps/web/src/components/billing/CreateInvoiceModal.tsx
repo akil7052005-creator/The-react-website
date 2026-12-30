@@ -23,8 +23,9 @@ import { api } from '../../lib/api'
 import { formatMoney } from '../../utils/format'
 import { ClientSelectField } from '../ClientSelect'
 import { EventSelectField } from '../EventSelect'
-import { applyApiErrors, SelectField, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from '../form/form'
+import { applyApiErrors, FieldShell, SelectField, SubmitButton, TextAreaField, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { Modal } from '../Modal'
+import { Select } from '../Select'
 import { Toggle } from '../ui'
 import { composeNotes } from './invoiceNotes'
 import { GstinModal } from './TaxSettings'
@@ -32,6 +33,7 @@ import { TAX_SETTINGS_KEY, useTaxSettings } from './useTaxLines'
 
 const stateOptions = INDIAN_STATES.map((s) => ({ value: s.code, label: s.name, sub: `GST code ${s.code}` }))
 const gstOptions = GST_RATES.map((r) => ({ value: r, label: `${r}%` }))
+const methodOptions = PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))
 
 /** "Net 15" / "Net 30": the due date is the issue date plus that many days. */
 type Terms = '15' | '30' | 'custom'
@@ -73,8 +75,8 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
   const [askGstin, setAskGstin] = useState(false)
   const showTax = taxChoice ?? taxSettings.data?.enabled === true
   const [terms, setTerms] = useState<Terms>('15')
-  /** How the customer can pay (optional, any number). It prints on the invoice as one "Pay by: …" line at the top of the note. */
-  const [payBy, setPayBy] = useState<PaymentMethod[]>([])
+  /** How the customer can pay (optional, one pick from the dropdown). It prints on the invoice as a "Pay by: …" line at the top of the note. */
+  const [payBy, setPayBy] = useState<PaymentMethod | null>(null)
   const termsRef = useRef<Terms>('15')
   useEffect(() => {
     termsRef.current = terms
@@ -94,13 +96,8 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     },
   })
   const items = useFieldArray({ control: form.control, name: 'items' })
-  const milestones = useFieldArray({ control: form.control, name: 'milestones' })
-  const watched = useWatch({ control: form.control, name: ['items', 'placeOfSupply', 'milestones'] })
-  const [wItems, pos, wMilestones] = watched as [
-    { qty: unknown; rate: unknown; gstRate: unknown }[],
-    string,
-    { amount: unknown }[],
-  ]
+  const watched = useWatch({ control: form.control, name: ['items', 'placeOfSupply'] })
+  const [wItems, pos] = watched as [{ qty: unknown; rate: unknown; gstRate: unknown }[], string]
 
   // Live totals with the exact maths the API uses to store the invoice.
   const totals = useMemo(() => {
@@ -112,7 +109,6 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     }))
     return computeInvoiceTotals(lines, studio.stateCode, pos || studio.stateCode || '')
   }, [wItems, pos, studio.stateCode, showTax])
-  const milestoneSum = (wMilestones ?? []).reduce((s, m) => s + (Number(m.amount) > 0 ? toPaise(Number(m.amount)) : 0), 0)
 
   const create = useMutation({
     // What is saved is what the form shows: with GST off the lines carry no GST and the invoice has no tax lines; with GST on
@@ -139,9 +135,9 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     setTerms('15')
     setTaxChoice(null)
     setAskGstin(false)
-    setPayBy([])
+    setPayBy(null)
   }
-  const close = useGuardedClose(form.formState.isDirty || taxChoice !== null || terms !== '15' || payBy.length > 0, () => {
+  const close = useGuardedClose(form.formState.isDirty || taxChoice !== null || terms !== '15' || payBy !== null, () => {
     reset()
     onClose()
   })
@@ -175,23 +171,7 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     setTaxChoice(true)
   }
 
-  const splitMilestones = () => {
-    if (totals.totalPaise <= 0) return toast.info('Add line items first — milestones split the invoice total')
-    const total = totals.totalPaise
-    const a = Math.round(total * 0.3)
-    const b = Math.round(total * 0.3)
-    const c = total - a - b
-    const issue = form.getValues('issueDate')
-    const due = form.getValues('dueDate')
-    milestones.replace([
-      { label: 'Booking advance', amount: a / 100, dueDate: issue },
-      { label: 'Pre-shoot', amount: b / 100, dueDate: due },
-      { label: 'Final delivery', amount: c / 100, dueDate: due },
-    ])
-  }
-
   const itemsError = form.formState.errors.items?.message as string | undefined
-  const milestonesError = (form.formState.errors.milestones?.message ?? form.formState.errors.milestones?.root?.message) as string | undefined
   const missingState = !studio.stateCode
 
   return (
@@ -312,65 +292,18 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
         </div>
 
         <div className="invoice-summary">
-          <div className="invoice-milestones">
-            <div className="pay-method">
-              <strong>Payment method</strong>
-              <p className="muted">Optional — how the customer can pay you.</p>
-              <div className="pay-pick" role="group" aria-label="Payment method">
-                {PAYMENT_METHODS.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={payBy.includes(m)}
-                    className={payBy.includes(m) ? 'on' : ''}
-                    onClick={() => setPayBy((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]))}
-                  >
-                    {PAYMENT_METHOD_LABELS[m]}
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div className="invoice-extra">
+            <FieldShell label="Payment method" htmlFor="f-payBy" hint="Optional — how the customer can pay you">
+              <Select<PaymentMethod>
+                inputId="f-payBy"
+                options={methodOptions}
+                value={methodOptions.find((o) => o.value === payBy) ?? null}
+                onChange={(o) => setPayBy(o ? o.value : null)}
+                isClearable
+                placeholder="Select…"
+              />
+            </FieldShell>
             <TextAreaField form={form} name="notes" label="Note" maxLength={500} rows={2} placeholder="Anything the customer should know (optional)" />
-            <div className="row-between" style={{ alignItems: 'center' }}>
-              <div>
-                <strong>Payment milestones</strong>
-                <p className="muted">Optional — let the customer pay in parts. The parts must add up to the total.</p>
-              </div>
-              <div className="share-actions">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={splitMilestones}>
-                  Split 30/30/40
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => milestones.append({ label: '', amount: '' as unknown as number, dueDate: form.getValues('dueDate') })}
-                  disabled={milestones.fields.length >= 10}
-                >
-                  <i className="bi bi-plus-lg" /> Add
-                </button>
-              </div>
-            </div>
-            {milestones.fields.map((f, i) => (
-              <div className="milestone-row" key={f.id}>
-                <TextField form={form} name={`milestones.${i}.label`} label="Milestone" required maxLength={80} />
-                <TextField form={form} name={`milestones.${i}.amount`} label="Amount (₹)" type="number" step="0.01" required />
-                <TextField form={form} name={`milestones.${i}.dueDate`} label="Due" type="date" required />
-                <button type="button" className="icon-btn" onClick={() => milestones.remove(i)} aria-label={`Remove milestone ${i + 1}`}>
-                  <i className="bi bi-trash" />
-                </button>
-              </div>
-            ))}
-            {milestones.fields.length > 0 && (
-              <p className={`milestone-check ${milestoneSum === totals.totalPaise ? 'ok' : 'off'}`}>
-                <i className={`bi bi-${milestoneSum === totals.totalPaise ? 'check-circle-fill' : 'exclamation-circle'}`} /> Milestones {formatMoney(milestoneSum)} of{' '}
-                {formatMoney(totals.totalPaise)}
-              </p>
-            )}
-            {milestonesError && (
-              <p className="field-error" role="alert">
-                <i className="bi bi-exclamation-circle" /> {milestonesError}
-              </p>
-            )}
           </div>
 
           <dl className="invoice-totals" aria-live="polite">

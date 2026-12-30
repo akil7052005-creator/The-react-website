@@ -1,8 +1,7 @@
-import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '@weddyzone/shared'
+import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '@weddyzone/shared'
 
-/** The note as saved: a "Pay by: UPI, Bank transfer" line (when any method is ticked) above what was typed. Nothing ticked or typed = no note. */
-export function composeNotes(payBy: PaymentMethod[], typed?: string) {
-  const methods = PAYMENT_METHODS.filter((m) => payBy.includes(m)).map((m) => PAYMENT_METHOD_LABELS[m])
-  const text = [methods.length ? `Pay by: ${methods.join(', ')}` : '', typed?.trim() ?? ''].filter(Boolean).join('\n')
+/** The note as saved: a "Pay by: UPI" line (when a payment method is picked) above what was typed. Nothing picked or typed = no note. */
+export function composeNotes(payBy: PaymentMethod | null, typed?: string) {
+  const text = [payBy ? `Pay by: ${PAYMENT_METHOD_LABELS[payBy]}` : '', typed?.trim() ?? ''].filter(Boolean).join('\n')
   return text || undefined
 }
