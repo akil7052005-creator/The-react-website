@@ -11,6 +11,7 @@ import { useConfirm } from '../Modal'
 import { BookingFormModal } from '../reminders/BookingModals'
 import { Card, EmptyState, ErrorState, Pagination, Spinner, TableSkeleton } from '../ui'
 import { generateCq, useCqList, useRefreshCq } from './cqApi'
+import { CqFormatDesigner } from './CqFormatDesigner'
 import { CqFormModal } from './CqForm'
 import { CqSendModal } from './CqSendModal'
 
@@ -38,6 +39,7 @@ export function CqTab() {
   const [form, setForm] = useState<CustomerQuotationDetailDto | 'new' | null>(null)
   const [sending, setSending] = useState<CustomerQuotationDetailDto | null>(null)
   const [booking, setBooking] = useState<CustomerQuotationDto | null>(null)
+  const [designing, setDesigning] = useState(false)
   // Create booking: the new booking's first invoice pops up, as after Add booking on the Bookings page.
   const newInvoice = useNewBookingInvoice()
   const [working, setWorking] = useState<string | null>(null)
@@ -110,9 +112,14 @@ export function CqTab() {
       title="Customer quotations"
       flush
       action={
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setForm('new')}>
-          <i className="bi bi-plus-lg" aria-hidden="true" /> New customer quotation
-        </button>
+        <div className="cq-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDesigning(true)}>
+            <i className="bi bi-palette" aria-hidden="true" /> Customize format
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setForm('new')}>
+            <i className="bi bi-plus-lg" aria-hidden="true" /> New customer quotation
+          </button>
+        </div>
       }
     >
       <div className="list-toolbar qt-toolbar">
@@ -214,7 +221,10 @@ export function CqTab() {
                       <strong className="pl-name">{q.customerName}</strong>
                     </td>
                     <td className="qt-nowrap">{phone(q.phone)}</td>
-                    <td>{q.event}</td>
+                    <td>
+                      {q.event}
+                      {q.extraEvents.length > 0 && <span className="qt-sub">+{q.extraEvents.length} more {q.extraEvents.length === 1 ? 'event' : 'events'}</span>}
+                    </td>
                     <td className="qt-nowrap">{formatDate(q.eventDate)}</td>
                     <td className="qt-num">{formatINR(q.finalPricePaise)}</td>
                     <td>
@@ -277,6 +287,7 @@ export function CqTab() {
         />
       )}
       {sending && <CqSendModal quotation={sending} onClose={() => setSending(null)} />}
+      {designing && <CqFormatDesigner onClose={() => setDesigning(false)} />}
       {booking && (
         <BookingFormModal
           bookingId={null}

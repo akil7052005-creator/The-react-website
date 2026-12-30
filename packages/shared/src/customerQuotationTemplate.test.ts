@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CqRenderData } from './customerQuotations'
+import { cqFormatSchema } from './customerQuotationFormat'
 import { cqTint, quoteHtml } from './customerQuotationTemplate'
 
 // The quotation image's HTML: what shows and what hides, escaping, and a snapshot of the whole page.
@@ -88,5 +89,123 @@ describe('quotation image template', () => {
     expect(cqTint('#0C447C', 0)).toBe('#0c447c')
     expect(cqTint('#0C447C', 1)).toBe('#ffffff')
     expect(cqTint('#000000', 0.5)).toBe('#808080')
+  })
+})
+
+describe('quotation image: templates (Customize format)', () => {
+  const fmt = (config: object): Partial<CqRenderData> => ({ format: cqFormatSchema.parse(config) })
+
+  it('an explicit built-in format draws exactly the original design', () => {
+    expect(quoteHtml(data(fmt({})))).toBe(quoteHtml(data()))
+    expect(quoteHtml(data(fmt({})))).toBe(quoteHtml(data({ format: undefined })))
+  })
+
+  it('colours: the main colour for the dark parts, the accent for the light tints and icons, plus background, text and muted', () => {
+    const h = quoteHtml(data(fmt({ colours: { brand: '#1F1B16', accent: '#B8892B', background: '#FBF6EA', text: '#111111', muted: '#444444' } })))
+    expect(h).toContain('.th{display:flex;background:#1F1B16')
+    expect(h).toContain('.price{background:#1F1B16')
+    expect(h).toContain('.foot{position:relative;margin-top:20px;background:#1F1B16')
+    expect(h).toContain('.ico{flex:none;width:46px;height:46px;border-radius:12px;background:#fff;display:grid;place-items:center;color:#B8892B}')
+    expect(h).toContain('.tile{flex:none;width:46px;height:46px;border-radius:12px;background:' + cqTint('#B8892B', 0.85) + ';color:#B8892B')
+    expect(h).toContain('html,body{width:1200px;background:#FBF6EA}')
+    expect(h).toContain('color:#111111')
+    expect(h).toContain('color:#444444')
+    expect(h).not.toContain('#0C447C')
+  })
+
+  it('only a main colour: everything light follows it, as before', () => {
+    const h = quoteHtml(data(fmt({ colours: { brand: '#7B1E3A' } })))
+    expect(h).toContain('.th{display:flex;background:#7B1E3A')
+    expect(h).toContain('background:' + cqTint('#7B1E3A', 0.975))
+    expect(h).not.toContain('#0C447C')
+  })
+
+  it('arrangement: the four sections follow the chosen order', () => {
+    const h = quoteHtml(data(fmt({ order: ['bottom', 'table', 'details', 'title'] })))
+    const at = (s: string) => h.indexOf(s)
+    expect(at('<section class="bottom')).toBeLessThan(at('<section class="table'))
+    expect(at('<section class="table')).toBeLessThan(at('<section class="card'))
+    expect(at('<section class="card')).toBeLessThan(at('<section class="title'))
+    expect(at('<header')).toBeLessThan(at('<main'))
+    expect(at('</main>')).toBeLessThan(at('<footer'))
+  })
+
+  it('hide: title, details, header and footer go; the descriptions and the Total stay', () => {
+    const h = quoteHtml(data(fmt({ hidden: ['header', 'title', 'details', 'footer'] })))
+    for (const gone of ['<header', '<section class="title"', '<section class="card"', '<footer', 'Divya Raman']) expect(h).not.toContain(gone)
+    for (const kept of ['<section class="table', '<section class="bottom', '₹1,00,000/-', 'Traditional photography']) expect(h).toContain(kept)
+    expect(h).toContain('<main class="main nohead nofoot">')
+    expect(h).toContain('.main.nohead{padding-top:40px}')
+  })
+
+  it('options: no thank-you note, no quantity column, no GST line, centred header', () => {
+    const h = quoteHtml(data(fmt({ showThanks: false, showQuantity: false, showGstNote: false, headerAlign: 'center' })))
+    expect(h).not.toContain('<div class="c3">')
+    expect(h).not.toContain('<div class="q">')
+    expect(h).not.toContain('QUANTITY')
+    expect(h).not.toContain('Price includes GST')
+    expect(h).toContain('<header class="head center">')
+    expect(h).toContain('.head.center{')
+  })
+
+  it('titles: every heading can be reworded; table headings and Total are capitals; the original wording is the fallback', () => {
+    const h = quoteHtml(data(fmt({ labels: { quotation: 'Proposal', preparedFor: 'For', description: 'Services', quantity: 'Nos', items: 'What you get', total: 'Package price', gstNote: 'GST extra', thanks: 'See you soon!', location: 'Venue', phone: 'Mobile', date: 'When', event: 'Function' } })))
+    for (const s of ['<h2>Proposal</h2>', '>For<', '>SERVICES<', '>NOS<', '>What you get<', '<div class="k">PACKAGE PRICE</div>', '<div class="gst">GST extra</div>', '<div>See you soon!</div>', '>Venue<', '>Mobile<', '>When<', '>Function<']) expect(h, s).toContain(s)
+    for (const s of ['<h2>Quotation</h2>', 'Prepared for', 'DESCRIPTION', 'Items to be delivered', 'TOTAL', 'Price includes GST', 'Thank you for<br>']) expect(h, s).not.toContain(s)
+  })
+
+  it('titles are escaped: nothing typed can add markup', () => {
+    const h = quoteHtml(data(fmt({ labels: { quotation: '<img src=x onerror=alert(1)>', items: '"><script>1</script>', thanks: '</div><b>x</b>' } })))
+    expect(h).not.toContain('<img')
+    expect(h).not.toContain('<script>')
+    expect(h).not.toContain('<b>x</b>')
+    expect(h).toContain('&lt;img src=x onerror=alert(1)&gt;')
+  })
+
+  const two = (over: Partial<CqRenderData> = {}) =>
+    data({
+      dateLabel: '30 Jan – 2 Feb 2027',
+      events: [
+        { event: 'Engagement', dateLabel: '30 Jan 2027', location: 'Madurai', descriptions: [{ label: 'Candid photography', quantity: 1, icon: 'aperture' }, { label: 'Drone', quantity: 1, icon: 'drone' }] },
+        { event: 'Wedding', dateLabel: '1 – 2 Feb 2027', location: 'Chennai', descriptions: [{ label: 'Traditional photography', quantity: 2, icon: 'camera' }] },
+      ],
+      ...over,
+    })
+
+  it('more than one event: each event is a band with its date and place, followed by its own descriptions', () => {
+    const h = quoteHtml(two())
+    expect(h).toContain('<div class="evband"><strong>Engagement</strong><span>30 Jan 2027 · Madurai</span></div>')
+    expect(h).toContain('<div class="evband"><strong>Wedding</strong><span>1 – 2 Feb 2027 · Chennai</span></div>')
+    const at = (s: string) => h.indexOf(s)
+    expect(at('Engagement</strong>')).toBeLessThan(at('Candid photography'))
+    expect(at('Drone')).toBeLessThan(at('Wedding</strong>'))
+    expect(at('Wedding</strong>')).toBeLessThan(at('Traditional photography'))
+    expect(h.match(/class="th"/g)).toHaveLength(1)
+    expect(h).toContain('<section class="table multi">')
+  })
+
+  it('more than one event: the details card lists the events and the whole span; location moves to the bands', () => {
+    const h = quoteHtml(two())
+    expect(h).toContain('Events')
+    expect(h).toContain('Engagement · Wedding')
+    expect(h).toContain('Dates')
+    expect(h).toContain('30 Jan – 2 Feb 2027')
+    expect(h).toContain('Divya Raman')
+    expect(h).not.toContain('<div class="lbl">Location</div>')
+  })
+
+  it('more than one event: the event headings can be reworded too, and the band text is escaped', () => {
+    const h = quoteHtml(two({ events: [{ event: '<b>A</b>', dateLabel: '1 Feb 2027', location: 'X', descriptions: [{ label: 'Drone', quantity: 1, icon: 'drone' }] }, { event: 'B', dateLabel: '2 Feb 2027', location: 'Y', descriptions: [{ label: 'Drone', quantity: 1, icon: 'drone' }] }], format: cqFormatSchema.parse({ labels: { events: 'Functions', dates: 'Days' } }) }))
+    expect(h).toContain('Functions')
+    expect(h).toContain('Days')
+    expect(h).not.toContain('<b>A</b>')
+    expect(h).toContain('&lt;b&gt;A&lt;/b&gt;')
+  })
+
+  it('one event in the list is an ordinary quotation (no bands)', () => {
+    const one = quoteHtml(data({ events: [{ event: 'Wedding', dateLabel: '1 – 2 Feb 2027', location: 'Chennai', descriptions: [{ label: 'Drone', quantity: 1, icon: 'drone' }] }] }))
+    expect(one).toBe(quoteHtml(data({ events: [{ event: 'Wedding', dateLabel: '1 – 2 Feb 2027', location: 'Chennai', descriptions: [] }] })))
+    expect(one).not.toContain('class="evband"')
+    expect(one).toBe(quoteHtml(data()))
   })
 })

@@ -3,12 +3,17 @@
 // No public link, nothing for the customer to fill.
 
 import { z } from 'zod'
+import type { CqFormatConfig, CqFormatOption } from './customerQuotationFormat'
 import { quotationFinalPaise, type QuotationDiscountType } from './quotations'
 import { amountSchema, dateSchema, emailSchema, phoneSchema } from './validators'
 
 export const CQ_DESCRIPTIONS_MAX = 40
 export const CQ_ITEMS_MAX = 30
 export const CQ_QUANTITY_MAX = 99
+/** The first event plus the extra ones added with "Add another event". */
+export const CQ_EVENTS_MAX = 6
+/** Descriptions across all the events of one quotation (the image's height follows them). */
+export const CQ_ALL_DESCRIPTIONS_MAX = 60
 export const CQ_PAGE_SIZES = [10, 25, 50, 100] as const
 export const CQ_DEFAULT_BRAND = '#0C447C'
 
@@ -214,6 +219,16 @@ export const cqDescriptionSchema = z.object({
 })
 export const cqItemSchema = z.object({ id: optionalId, label: text('Item', 120) })
 
+/** One more event of the same quotation (the first event is the quotation's own Event / date / location fields). */
+export const cqExtraEventSchema = z.object({
+  id: optionalId,
+  event: text('Event', 80),
+  eventDate: dateSchema,
+  endDate: z.preprocess(blank, dateSchema.optional()),
+  location: text('Event location', 120),
+  descriptions: z.array(cqDescriptionSchema).min(1, 'Add at least one description').max(CQ_DESCRIPTIONS_MAX, `At most ${CQ_DESCRIPTIONS_MAX} descriptions`),
+})
+
 export const customerQuotationSchema = z
   .object({
     customerName: text('Customer name', 80),
@@ -224,7 +239,11 @@ export const customerQuotationSchema = z
     location: text('Event location', 120),
     title: text('Title', 120),
     descriptions: z.array(cqDescriptionSchema).min(1, 'Add at least one description').max(CQ_DESCRIPTIONS_MAX, `At most ${CQ_DESCRIPTIONS_MAX} descriptions`),
+    /** More events with their own descriptions (none = a single-event quotation, as always). */
+    extraEvents: z.array(cqExtraEventSchema).max(CQ_EVENTS_MAX - 1, `At most ${CQ_EVENTS_MAX} events`).default([]),
     items: z.array(cqItemSchema).max(CQ_ITEMS_MAX, `At most ${CQ_ITEMS_MAX} items`).default([]),
+    /** The template (Customize format) the image uses; empty = the built-in Classic design. */
+    formatId: z.preprocess(blank, z.uuid().optional()),
     /** ₹ (package price). */
     price: amountSchema,
     offerText: optionalText(200),
@@ -240,6 +259,11 @@ export const customerQuotationSchema = z
   })
   .superRefine((q, ctx) => {
     if (q.endDate && q.endDate < q.eventDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after the event date' })
+    q.extraEvents.forEach((e, i) => {
+      if (e.endDate && e.endDate < e.eventDate) ctx.addIssue({ code: 'custom', path: ['extraEvents', i, 'endDate'], message: 'End date must be on or after the event date' })
+    })
+    if (q.descriptions.length + q.extraEvents.reduce((n, e) => n + e.descriptions.length, 0) > CQ_ALL_DESCRIPTIONS_MAX)
+      ctx.addIssue({ code: 'custom', path: ['descriptions'], message: `At most ${CQ_ALL_DESCRIPTIONS_MAX} descriptions in all the events together` })
     if (q.discountType === 'NONE') return
     const v = q.discountValue
     if (v === undefined || !Number.isFinite(v) || v <= 0) return void ctx.addIssue({ code: 'custom', path: ['discountValue'], message: 'Enter the discount' })
@@ -307,6 +331,17 @@ export interface CqDefaultsDto {
   hasLogo: boolean
   branding: CqBrandingDto
   contact: CqContactDto
+  /** The studio's own templates (Customize format), for the Template box. The built-in Classic is always there too. */
+  formats: CqFormatOption[]
+}
+
+export interface CqExtraEventDto {
+  id: string
+  event: string
+  eventDate: string
+  endDate: string | null
+  location: string
+  descriptions: CqDescriptionDto[]
 }
 
 export interface CqDescriptionDto {
@@ -336,7 +371,11 @@ export interface CustomerQuotationDto {
   offerActive: boolean
   contact: CqContactDto
   descriptions: CqDescriptionDto[]
+  /** More events after the first (empty for an ordinary one-event quotation). */
+  extraEvents: CqExtraEventDto[]
   items: { id: string; label: string }[]
+  /** The template used, or null = the built-in Classic design. */
+  formatId: string | null
   status: CqStatus
   bookingId: string | null
   currentVersion: number
@@ -358,6 +397,13 @@ export interface CustomerQuotationDetailDto extends CustomerQuotationDto {
   versions: CqVersionDto[]
 }
 
+export interface CqRenderEvent {
+  event: string
+  dateLabel: string
+  location: string
+  descriptions: { label: string; quantity: number; icon: CqIcon }[]
+}
+
 /** Everything the image shows (and the snapshot kept with each version). */
 export interface CqRenderData {
   studioName: string
@@ -371,6 +417,10 @@ export interface CqRenderData {
   location: string
   dateLabel: string
   descriptions: { label: string; quantity: number; icon: CqIcon }[]
+  /** Only with more than one event: every event (the first too) with its own descriptions; `dateLabel` is then the whole span. */
+  events?: CqRenderEvent[]
+  /** Only for a non-Classic template; absent = the original design. */
+  format?: CqFormatConfig
   items: string[]
   /** The big TOTAL: what the customer pays (the price after an active discount). */
   totalLabel: string

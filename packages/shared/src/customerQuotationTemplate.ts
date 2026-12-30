@@ -1,3 +1,4 @@
+import { CQ_LABEL_DEFAULTS, cqFormatOf, type CqLabelKey } from './customerQuotationFormat'
 import { CQ_ICON_SVG, type CqRenderData } from './customerQuotations'
 
 // The customer quotation image, as one HTML page (1200px wide, no photos). The browser draws it into the
@@ -50,15 +51,24 @@ function nameSize(name: string) {
 }
 
 export function quoteHtml(d: CqRenderData, fontCss = ''): string {
-  const brand = d.brandColour
-  const t05 = cqTint(brand, 0.95)
-  const t08 = cqTint(brand, 0.92)
-  const t15 = cqTint(brand, 0.85)
-  const t30 = cqTint(brand, 0.7)
-  const t55 = cqTint(brand, 0.45)
-  const bg = cqTint(brand, 0.975)
-  const ink = '#1d2733'
-  const muted = '#5b6675'
+  // A template (Customize format) changes colours, order, what shows and the headings. No template = the original design.
+  const fmt = cqFormatOf(d.format)
+  const brand = fmt.colours.brand ?? d.brandColour
+  // Dark parts use the main colour; the light tints and the icons use the accent (the main colour unless one is chosen).
+  const accent = fmt.colours.accent ?? brand
+  const t05 = cqTint(accent, 0.95)
+  const t08 = cqTint(accent, 0.92)
+  const t15 = cqTint(accent, 0.85)
+  const t30 = cqTint(accent, 0.7)
+  const t55 = cqTint(accent, 0.45)
+  const bg = fmt.colours.background ?? cqTint(accent, 0.975)
+  const ink = fmt.colours.text ?? '#1d2733'
+  const muted = fmt.colours.muted ?? '#5b6675'
+  const lbl = (k: CqLabelKey) => esc(fmt.labels[k] || CQ_LABEL_DEFAULTS[k])
+  const lblUp = (k: CqLabelKey) => esc((fmt.labels[k] || CQ_LABEL_DEFAULTS[k]).toUpperCase())
+  const hide = (p: (typeof fmt.hidden)[number]) => fmt.hidden.includes(p)
+  const events = d.events && d.events.length > 1 ? d.events : null
+  const center = fmt.headerAlign === 'center'
   // "Golden Hour Studio(s)": no STUDIO line, the name on one line.
   const showStudio = !/\bstudios?\s*$/i.test(d.studioName.trim())
   const size = nameSize(d.studioName)
@@ -73,7 +83,7 @@ export function quoteHtml(d: CqRenderData, fontCss = ''): string {
   const detail = (icon: string, label: string, value: string) =>
     `<div class="row"><div class="ico">${svg(icon, 24)}</div><div class="txt"><div class="lbl">${label}</div><div class="val">${esc(value)}</div></div></div>`
 
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  const css = `
 ${fontCss}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:${QUOTE_WIDTH}px;background:${bg}}
@@ -99,11 +109,11 @@ body{font-family:'Noto Sans','Noto Sans Tamil',sans-serif;color:${ink};-webkit-f
 .vdiv{flex:none;width:2px;border-radius:1px;background:${t30}}
 .c3{flex:none;width:290px;display:flex;align-items:center;justify-content:center}
 .row{display:flex;gap:14px;align-items:center}
-.ico{flex:none;width:46px;height:46px;border-radius:12px;background:#fff;display:grid;place-items:center;color:${brand}}
+.ico{flex:none;width:46px;height:46px;border-radius:12px;background:#fff;display:grid;place-items:center;color:${accent}}
 .txt{min-width:0}
 .lbl{font-size:14px;line-height:1.3;color:${muted};text-transform:uppercase;letter-spacing:1.5px;font-weight:600}
 .val{font-size:23px;line-height:1.25;font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.thanks{transform:rotate(-6deg);text-align:center;color:${brand}}
+.thanks{transform:rotate(-6deg);text-align:center;color:${accent}}
 .thanks div{font-family:'Dancing Script',cursive;font-weight:700;font-size:44px;line-height:1.08}
 .thanks svg{display:block;margin:4px auto 0}
 .table{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 18px ${t15}}
@@ -114,8 +124,8 @@ body{font-family:'Noto Sans','Noto Sans Tamil',sans-serif;color:${ink};-webkit-f
 .tr{display:flex;align-items:stretch;min-height:64px}
 .tr:nth-child(odd){background:${t05}}
 .tr .d{display:flex;align-items:center;gap:18px;padding:9px 28px;font-size:26px;font-weight:500;line-height:1.25}
-.tr .q{display:grid;place-items:center;font-size:28px;font-weight:700;color:${brand};border-left-color:${t15}}
-.tile{flex:none;width:46px;height:46px;border-radius:12px;background:${t15};color:${brand};display:grid;place-items:center}
+.tr .q{display:grid;place-items:center;font-size:28px;font-weight:700;color:${accent};border-left-color:${t15}}
+.tile{flex:none;width:46px;height:46px;border-radius:12px;background:${t15};color:${accent};display:grid;place-items:center}
 .bottom{background:#fff;border:2px solid ${t15};border-radius:16px;display:flex;align-items:stretch;gap:28px;padding:18px 26px}
 .bottom.solo{justify-content:center}
 .items{flex:6;min-width:0}
@@ -129,7 +139,7 @@ body{font-family:'Noto Sans','Noto Sans Tamil',sans-serif;color:${ink};-webkit-f
 .solo .total{flex:0 1 560px}
 .k{font-size:20px;font-weight:700;letter-spacing:6px;color:${muted}}
 .price{background:${brand};color:#fff;border-radius:14px;padding:16px 18px;font-size:48px;font-weight:700;line-height:1.1;white-space:nowrap}
-.offer{background:${t08};border-radius:12px;padding:13px 16px;display:flex;gap:12px;align-items:flex-start;text-align:left;color:${brand}}
+.offer{background:${t08};border-radius:12px;padding:13px 16px;display:flex;gap:12px;align-items:flex-start;text-align:left;color:${accent}}
 .offer svg{flex:none;margin-top:2px}
 .offer strong{display:block;font-size:22px;line-height:1.3}
 .offer span{display:block;margin-top:2px;font-size:19px;line-height:1.3;color:${muted}}
@@ -141,33 +151,82 @@ body{font-family:'Noto Sans','Noto Sans Tamil',sans-serif;color:${ink};-webkit-f
 .f-person span{display:block;font-size:17px;line-height:1.3;opacity:.85}
 .f-div{flex:none;align-self:stretch;width:2px;background:rgba(255,255,255,.35)}
 .f-item{display:flex;align-items:center;gap:10px;font-size:20px;white-space:nowrap}
-.f-item svg{flex:none}
-</style></head><body><div class="page">
-<header class="head">
-<div class="logo">${d.logoDataUri ? `<img src="${esc(d.logoDataUri)}" alt="">` : logoFallback(brand)}</div>
+.f-item svg{flex:none}`
+  // Only what a template or a multi-event quotation needs is added: the original design's CSS is never touched.
+  const extra = [
+    center ? '.head.center{flex-direction:column;justify-content:center;text-align:center;gap:18px}.head.center .sub{justify-content:center}' : '',
+    hide('header') ? '.main.nohead{padding-top:40px}' : '',
+    hide('footer') ? '.main.nofoot{padding-bottom:40px}' : '',
+    events
+      ? `.table.multi .tr:nth-child(odd){background:transparent}.table.multi .tr.alt{background:${t05}}.evband{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:13px 28px;background:${t15};border-top:2px solid ${t30}}.evband strong{font-size:26px;font-weight:700;color:${ink}}.evband span{font-size:20px;font-weight:600;color:${muted}}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  const logoBox = `<div class="logo">${d.logoDataUri ? `<img src="${esc(d.logoDataUri)}" alt="">` : logoFallback(brand)}</div>`
+  const header = hide('header')
+    ? ''
+    : `<header class="head${center ? ' center' : ''}">
+${logoBox}
 <div class="brand"><h1>${esc(d.studioName)}</h1>${showStudio ? '<div class="sub">S T U D I O</div>' : ''}${d.tagline ? `<div class="tag">${esc(d.tagline)}</div>` : ''}</div>
 <svg class="wave" viewBox="0 0 1200 34" preserveAspectRatio="none" aria-hidden="true"><path d="M0 24 C 200 4, 400 4, 600 20 S 1000 34, 1200 10" fill="none" stroke="${t30}" stroke-width="3"/></svg>
 </header>
-<main class="main">
-<section class="title"><h2>Quotation</h2><div class="bar"></div><p>for <strong>${esc(d.title)}</strong></p></section>
-<section class="card">
-<div class="c1">${detail(UI.user, 'Prepared for', d.customerName)}${detail(UI.party, 'Event', d.event)}${detail(UI.pin, 'Location', d.location)}</div>
+`
+
+  const thanks = fmt.labels.thanks
+    ? `<div class="thanks"><div>${esc(fmt.labels.thanks)}</div>`
+    : `<div class="thanks"><div>Thank you for<br>choosing us!</div>`
+  const thanksBox = fmt.showThanks
+    ? `<div class="c3">${thanks}<svg width="190" height="18" viewBox="0 0 190 18" aria-hidden="true"><path d="M4 13 C 50 3, 120 2, 186 9" fill="none" stroke="${accent}" stroke-width="3" stroke-linecap="round"/></svg></div></div>`
+    : ''
+  const detailRows = events
+    ? `<div class="c1">${detail(UI.user, lbl('preparedFor'), d.customerName)}${detail(UI.phone, lbl('phone'), d.phone)}</div>
 <div class="vdiv"></div>
-<div class="c2">${detail(UI.phone, 'Phone', d.phone)}${detail(UI.calendar, 'Date', d.dateLabel)}</div>
-<div class="c3"><div class="thanks"><div>Thank you for<br>choosing us!</div><svg width="190" height="18" viewBox="0 0 190 18" aria-hidden="true"><path d="M4 13 C 50 3, 120 2, 186 9" fill="none" stroke="${brand}" stroke-width="3" stroke-linecap="round"/></svg></div></div>
-</section>
-<section class="table">
-<div class="th"><div class="d">DESCRIPTION</div><div class="q">QUANTITY</div></div>
-${d.descriptions.map((r) => `<div class="tr"><div class="d"><span class="tile">${svg(CQ_ICON_SVG[r.icon], 26)}</span><span>${esc(r.label)}</span></div><div class="q">${r.quantity}</div></div>`).join('\n')}
-</section>
-<section class="bottom${hasItems ? '' : ' solo'}">
-${hasItems ? `<div class="items"><div class="tab">${svg(UI.gift, 26, '#fff')}Items to be delivered</div><ul>${d.items.map((i) => `<li>${filledCheck(brand)}<span>${esc(i)}</span></li>`).join('')}</ul></div><div class="bdiv"></div>` : ''}
-<div class="total"><div class="k">TOTAL</div><div class="price">${esc(d.totalLabel)}</div>${d.offer ? `<div class="offer">${svg(UI.tag, 26)}<div><strong>${d.offer.applied ? '' : 'Offer: '}${esc(d.offer.headline)}</strong>${d.offer.applied ? `<strong>${esc(d.offer.applied)}</strong>` : ''}${d.offer.detail ? `<span>${esc(d.offer.detail)}</span>` : ''}</div></div>` : ''}<div class="gst">Price includes GST</div></div>
-</section>
-</main>
-<footer class="foot">
+<div class="c2">${detail(UI.party, lbl('events'), events.map((e) => e.event).join(' · '))}${detail(UI.calendar, lbl('dates'), d.dateLabel)}</div>`
+    : `<div class="c1">${detail(UI.user, lbl('preparedFor'), d.customerName)}${detail(UI.party, lbl('event'), d.event)}${detail(UI.pin, lbl('location'), d.location)}</div>
+<div class="vdiv"></div>
+<div class="c2">${detail(UI.phone, lbl('phone'), d.phone)}${detail(UI.calendar, lbl('date'), d.dateLabel)}</div>`
+
+  const descRow = (r: { label: string; quantity: number; icon: keyof typeof CQ_ICON_SVG }, alt = false) =>
+    `<div class="tr${alt ? ' alt' : ''}"><div class="d"><span class="tile">${svg(CQ_ICON_SVG[r.icon], 26)}</span><span>${esc(r.label)}</span></div>${fmt.showQuantity ? `<div class="q">${r.quantity}</div>` : ''}</div>`
+  const tableRows = events
+    ? events
+        .map((e) => `<div class="evband"><strong>${esc(e.event)}</strong><span>${esc([e.dateLabel, e.location].filter(Boolean).join(' · '))}</span></div>
+${e.descriptions.map((r, i) => descRow(r, i % 2 === 1)).join('\n')}`)
+        .join('\n')
+    : d.descriptions.map((r) => descRow(r)).join('\n')
+
+  const sections = {
+    title: `<section class="title"><h2>${lbl('quotation')}</h2><div class="bar"></div><p>for <strong>${esc(d.title)}</strong></p></section>`,
+    details: `<section class="card">
+${detailRows}
+${thanksBox}
+</section>`,
+    table: `<section class="table${events ? ' multi' : ''}">
+<div class="th"><div class="d">${lblUp('description')}</div>${fmt.showQuantity ? `<div class="q">${lblUp('quantity')}</div>` : ''}</div>
+${tableRows}
+</section>`,
+    bottom: `<section class="bottom${hasItems ? '' : ' solo'}">
+${hasItems ? `<div class="items"><div class="tab">${svg(UI.gift, 26, '#fff')}${lbl('items')}</div><ul>${d.items.map((i) => `<li>${filledCheck(accent)}<span>${esc(i)}</span></li>`).join('')}</ul></div><div class="bdiv"></div>` : ''}
+<div class="total"><div class="k">${lblUp('total')}</div><div class="price">${esc(d.totalLabel)}</div>${d.offer ? `<div class="offer">${svg(UI.tag, 26)}<div><strong>${d.offer.applied ? '' : 'Offer: '}${esc(d.offer.headline)}</strong>${d.offer.applied ? `<strong>${esc(d.offer.applied)}</strong>` : ''}${d.offer.detail ? `<span>${esc(d.offer.detail)}</span>` : ''}</div></div>` : ''}${fmt.showGstNote ? `<div class="gst">${lbl('gstNote')}</div>` : ''}</div>
+</section>`,
+  }
+  const middle = fmt.order.filter((id) => !(id === 'title' || id === 'details' ? hide(id) : false)).map((id) => sections[id])
+
+  const footer = hide('footer')
+    ? ''
+    : `<footer class="foot">
 <svg class="top" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 H1200 V14 C 1000 40, 780 2, 600 18 S 200 38, 0 12 Z" fill="${bg}"/><path d="M0 22 C 200 46, 400 8, 600 28 S 1000 46, 1200 22" fill="none" stroke="${t55}" stroke-width="3"/></svg>
 ${person}${person && contacts ? '<div class="f-div"></div>' : ''}${contacts}
 </footer>
-</div></body></html>`
+`
+  const mainClass = ['main', hide('header') ? 'nohead' : '', hide('footer') ? 'nofoot' : ''].filter(Boolean).join(' ')
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${css}${extra ? '\n' + extra : ''}
+</style></head><body><div class="page">
+${header}<main class="${mainClass}">
+${middle.join('\n')}
+</main>
+${footer}</div></body></html>`
 }

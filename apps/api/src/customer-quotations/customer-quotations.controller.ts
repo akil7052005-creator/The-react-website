@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { FileInterceptor } from '@nestjs/platform-express'
 import { ApiConsumes, ApiTags } from '@nestjs/swagger'
 import { Throttle } from '@nestjs/throttler'
-import { cqBrandingSchema, cqLinkSchema, cqListQuerySchema, cqStatusSchema, cqSuggestQuerySchema, customerQuotationSchema } from '@weddyzone/shared'
+import { cqBrandingSchema, cqFormatBodySchema, cqFormatDefaultSchema, cqLinkSchema, cqListQuerySchema, cqStatusSchema, cqSuggestQuerySchema, customerQuotationSchema } from '@weddyzone/shared'
 import type { Response } from 'express'
 import { z } from 'zod'
 import { Public, StudioId } from '../auth/auth.decorators'
@@ -52,6 +52,38 @@ export class CustomerQuotationsController {
   @ApiZodBody(cqBrandingSchema)
   saveBranding(@StudioId() studioId: string, @Body(zod(cqBrandingSchema)) body: z.output<typeof cqBrandingSchema>) {
     return this.cq.saveBranding(studioId, body)
+  }
+
+  // ---------------------------------------------------------------- templates (Customize format). Declared before ':id' routes.
+
+  @Get('formats')
+  formats(@StudioId() studioId: string) {
+    return this.cq.formats(studioId)
+  }
+
+  @Post('formats')
+  @ApiZodBody(cqFormatBodySchema)
+  createFormat(@StudioId() studioId: string, @Body(zod(cqFormatBodySchema)) body: z.output<typeof cqFormatBodySchema>) {
+    return this.cq.createFormat(studioId, body)
+  }
+
+  /** The template new quotations start with (`formatId` null = the built-in Classic design). */
+  @Put('formats/default')
+  @ApiZodBody(cqFormatDefaultSchema)
+  setDefaultFormat(@StudioId() studioId: string, @Body(zod(cqFormatDefaultSchema)) body: z.output<typeof cqFormatDefaultSchema>) {
+    return this.cq.setDefaultFormat(studioId, body.formatId ?? null)
+  }
+
+  @Put('formats/:id')
+  @ApiZodBody(cqFormatBodySchema)
+  updateFormat(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string, @Body(zod(cqFormatBodySchema)) body: z.output<typeof cqFormatBodySchema>) {
+    return this.cq.updateFormat(studioId, id, body)
+  }
+
+  @Delete('formats/:id')
+  @HttpCode(204)
+  async removeFormat(@StudioId() studioId: string, @Param('id', ParseUUIDPipe) id: string) {
+    await this.cq.deleteFormat(studioId, id)
   }
 
   /** What the image of the form as it is now (not saved) shows: the app draws it. */

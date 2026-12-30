@@ -1,5 +1,6 @@
 import {
   CQ_DESCRIPTIONS_MAX,
+  CQ_EVENTS_MAX,
   CQ_ICON_LABELS,
   CQ_ICON_SVG,
   CQ_ICONS,
@@ -18,14 +19,14 @@ import {
 } from '@weddyzone/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState, type DragEvent } from 'react'
-import { useFieldArray, useWatch, type FieldErrors } from 'react-hook-form'
+import { get, useFieldArray, useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
 import { formatDate } from '../../utils/format'
 import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { SuggestField } from '../form/SuggestField'
-import { Modal } from '../Modal'
+import { Modal, useConfirm } from '../Modal'
 import { categoryKeys, useStudioCategories } from '../categories/categoriesApi'
 import { CategoryManager, NewServiceForm } from '../categories/ServiceCategories'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
@@ -52,6 +53,16 @@ function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): 
       location: q.location,
       title: q.title,
       descriptions: q.descriptions.map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, icon: r.icon })),
+      extraEvents: q.extraEvents.map((e) => ({
+        id: e.id,
+        event: e.event,
+        eventDate: e.eventDate,
+        endDate: e.endDate ?? '',
+        location: e.location,
+        descriptions: e.descriptions.map((r) => ({ id: r.id, label: r.label, quantity: r.quantity, icon: r.icon })),
+      })),
+      // A template that was deleted since is simply Classic again.
+      formatId: (d.formats.some((f) => f.id === q.formatId) ? q.formatId : '') as string,
       items: q.items.map((i) => ({ id: i.id, label: i.label })),
       price: rupees(q.pricePaise) as unknown as number,
       offerText: q.offerText ?? '',
@@ -73,6 +84,9 @@ function initialValues(q: CustomerQuotationDetailDto | null, d: CqDefaultsDto): 
     location: '',
     title: 'Photography and videography',
     descriptions: ['Traditional photography', 'Traditional videography', 'Candid photography', 'Drone'].map((label) => ({ id: '', label, quantity: 1, icon: '' as unknown as CqIcon })),
+    extraEvents: [],
+    // The studio's default template (Customize format), or Classic.
+    formatId: d.formats.find((f) => f.isDefault)?.id ?? '',
     items: [],
     price: '' as unknown as number,
     offerText: '',
@@ -134,40 +148,53 @@ function CustomerField({ form, name, onPick }: { form: Form; name: 'customerName
   )
 }
 
-function Descriptions({ form }: { form: Form }) {
-  const { fields, append, remove, move } = useFieldArray({ control: form.control, name: 'descriptions', keyName: 'key' })
-  const values = useWatch({ control: form.control, name: 'descriptions' })
+type RowError = { label?: { message?: string }; quantity?: { message?: string } }
+type ListError = { message?: string; root?: { message?: string } }
+
+/**
+ * The description rows of one event. The first event's list is the form's own "descriptions"; each extra event has
+ * its own list at "extraEvents.N.descriptions". `who` makes the ids and screen-reader names unique ("" for the
+ * first event, "Event 2 " for the next).
+ */
+function Descriptions({ form, path = 'descriptions', who = '', idBase = 'cq', legend }: { form: Form; path?: string; who?: string; idBase?: string; legend?: string }) {
+  const f = form as unknown as UseFormReturn<FieldValues>
+  const { fields, append, remove, move } = useFieldArray({ control: f.control, name: path, keyName: 'key' })
+  const values = useWatch({ control: f.control, name: path }) as { label?: string; icon?: string }[] | undefined
   const [dragging, setDragging] = useState<number | null>(null)
-  const errors = form.formState.errors.descriptions as (FieldErrors & { message?: string; root?: { message?: string } }) | undefined
+  const errors = get(f.formState.errors, path) as (Record<number, RowError> & ListError) | undefined
   const listError = errors?.message ?? errors?.root?.message
+  const w = who ? who.toLowerCase() : ''
   // SHARED_CATEGORIES_ENABLED: each row picks a service from the studio's shared list (also used by Assign
   // team). Nothing while it is off.
   const categories = useStudioCategories().data
   const services = categories ? quotationServices(categories) : []
   /** The row whose dropdown opened "add" or "edit or delete", shown under it. */
   const [panel, setPanel] = useState<{ row: string; mode: 'add' | 'manage' } | null>(null)
-  const pickService = (i: number, name: string) => form.setValue(`descriptions.${i}.label` as const, name, { shouldDirty: true, shouldValidate: true })
+  const pickService = (i: number, name: string) => f.setValue(`${path}.${i}.label`, name, { shouldDirty: true, shouldValidate: true })
   const onDrop = (e: DragEvent, to: number) => {
     e.preventDefault()
     if (dragging !== null && dragging !== to) move(dragging, to)
     setDragging(null)
   }
+  const first = who === ''
   return (
     <fieldset className="qt-rows field full">
       <legend>
-        Descriptions{' '}
-        <span className="req" aria-hidden="true">
-          *
-        </span>
+        {legend ?? 'Descriptions'}{' '}
+        {first && (
+          <span className="req" aria-hidden="true">
+            *
+          </span>
+        )}
       </legend>
       <ol className="qt-row-list">
-        {fields.map((f, i) => {
-          const rowErr = (errors as Record<number, { label?: { message?: string }; quantity?: { message?: string } }> | undefined)?.[i]
+        {fields.map((r, i) => {
+          const rowErr = errors?.[i]
           const v = values?.[i]
           const icon = (v?.icon as CqIcon) || cqIconFor(String(v?.label ?? ''))
           return (
             <li
-              key={f.key}
+              key={r.key}
               className={`qt-row cq-row${dragging === i ? ' dragging' : ''}${rowErr ? ' has-error' : ''}`}
               draggable
               onDragStart={() => setDragging(i)}
@@ -182,42 +209,42 @@ function Descriptions({ form }: { form: Form }) {
                 <span className="cq-tile" aria-hidden="true">
                   <CqIconGlyph icon={icon} />
                 </span>
-                <label htmlFor={`cq-d-${i}`} className="sr-only">
-                  Description {i + 1}
+                <label htmlFor={`${idBase}-d-${i}`} className="sr-only">
+                  {who}Description {i + 1}
                 </label>
-                <input id={`cq-d-${i}`} className="cq-desc" maxLength={120} placeholder="Description" aria-invalid={Boolean(rowErr?.label) || undefined} {...form.register(`descriptions.${i}.label` as const)} />
+                <input id={`${idBase}-d-${i}`} className="cq-desc" maxLength={120} placeholder="Description" aria-invalid={Boolean(rowErr?.label) || undefined} {...f.register(`${path}.${i}.label`)} />
                 {categories && (
                   <select
                     className="cq-service"
-                    aria-label={`Category ${i + 1}`}
+                    aria-label={`${who}Category ${i + 1}`}
                     // Always shows "Category": picking one writes its name into the box beside it.
                     value=""
                     onChange={(e) => {
-                      if (e.target.value === '__new') setPanel({ row: f.key, mode: 'add' })
-                      else if (e.target.value === '__manage') setPanel({ row: f.key, mode: 'manage' })
+                      if (e.target.value === '__new') setPanel({ row: r.key, mode: 'add' })
+                      else if (e.target.value === '__manage') setPanel({ row: r.key, mode: 'manage' })
                       else if (e.target.value) pickService(i, e.target.value)
                     }}
                   >
                     <option value="" disabled hidden>
                       Category
                     </option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.serviceName}>
-                        {s.serviceName}
+                    {services.map((x) => (
+                      <option key={x.id} value={x.serviceName}>
+                        {x.serviceName}
                       </option>
                     ))}
                     <option value="__new">+ Add new category</option>
                     <option value="__manage">Edit or delete categories…</option>
                   </select>
                 )}
-                <label htmlFor={`cq-q-${i}`} className="sr-only">
-                  Quantity {i + 1}
+                <label htmlFor={`${idBase}-q-${i}`} className="sr-only">
+                  {who}Quantity {i + 1}
                 </label>
-                <input id={`cq-q-${i}`} className="cq-qty" type="number" inputMode="numeric" min={1} max={99} aria-invalid={Boolean(rowErr?.quantity) || undefined} {...form.register(`descriptions.${i}.quantity` as const)} />
-                <label htmlFor={`cq-i-${i}`} className="sr-only">
-                  Icon {i + 1}
+                <input id={`${idBase}-q-${i}`} className="cq-qty" type="number" inputMode="numeric" min={1} max={99} aria-invalid={Boolean(rowErr?.quantity) || undefined} {...f.register(`${path}.${i}.quantity`)} />
+                <label htmlFor={`${idBase}-i-${i}`} className="sr-only">
+                  {who}Icon {i + 1}
                 </label>
-                <select id={`cq-i-${i}`} className="cq-icon" {...form.register(`descriptions.${i}.icon` as const)}>
+                <select id={`${idBase}-i-${i}`} className="cq-icon" {...f.register(`${path}.${i}.icon`)}>
                   <option value="">Auto ({CQ_ICON_LABELS[cqIconFor(String(v?.label ?? ''))]})</option>
                   {CQ_ICONS.map((k) => (
                     <option key={k} value={k}>
@@ -225,15 +252,15 @@ function Descriptions({ form }: { form: Form }) {
                     </option>
                   ))}
                 </select>
-                <input type="hidden" {...form.register(`descriptions.${i}.id` as const)} />
+                <input type="hidden" {...f.register(`${path}.${i}.id`)} />
                 <div className="qt-row-btns">
-                  <button type="button" className="icon-btn" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move description ${i + 1} up`}>
+                  <button type="button" className="icon-btn" onClick={() => move(i, i - 1)} disabled={i === 0} aria-label={`Move ${w}description ${i + 1} up`}>
                     <i className="bi bi-arrow-up" />
                   </button>
-                  <button type="button" className="icon-btn" onClick={() => move(i, i + 1)} disabled={i === fields.length - 1} aria-label={`Move description ${i + 1} down`}>
+                  <button type="button" className="icon-btn" onClick={() => move(i, i + 1)} disabled={i === fields.length - 1} aria-label={`Move ${w}description ${i + 1} down`}>
                     <i className="bi bi-arrow-down" />
                   </button>
-                  <button type="button" className="icon-btn rm-danger" onClick={() => remove(i)} aria-label={`Remove description ${i + 1}`}>
+                  <button type="button" className="icon-btn rm-danger" onClick={() => remove(i)} aria-label={`Remove ${w}description ${i + 1}`}>
                     <i className="bi bi-x-lg" />
                   </button>
                 </div>
@@ -243,9 +270,9 @@ function Descriptions({ form }: { form: Form }) {
                   <i className="bi bi-exclamation-circle" /> {rowErr.label?.message ?? `Quantity: ${rowErr.quantity?.message}`}
                 </p>
               )}
-              {categories && panel?.row === f.key && panel.mode === 'add' && (
+              {categories && panel?.row === r.key && panel.mode === 'add' && (
                 <NewServiceForm
-                  idPrefix={`cq-new-${i}`}
+                  idPrefix={`${idBase}-new-${i}`}
                   onCancel={() => setPanel(null)}
                   onSaved={(c) => {
                     if (c.serviceName) pickService(i, c.serviceName)
@@ -253,7 +280,7 @@ function Descriptions({ form }: { form: Form }) {
                   }}
                 />
               )}
-              {categories && panel?.row === f.key && panel.mode === 'manage' && <CategoryManager categories={categories} idPrefix="cq-cat" onClose={() => setPanel(null)} />}
+              {categories && panel?.row === r.key && panel.mode === 'manage' && <CategoryManager categories={categories} idPrefix={`${idBase}-cat`} onClose={() => setPanel(null)} />}
             </li>
           )
         })}
@@ -264,11 +291,74 @@ function Descriptions({ form }: { form: Form }) {
         </p>
       )}
       {fields.length < CQ_DESCRIPTIONS_MAX && (
-        <button type="button" className="btn btn-ghost btn-sm qt-add" onClick={() => append({ id: '', label: '', quantity: 1, icon: '' as unknown as CqIcon })}>
-          <i className="bi bi-plus-lg" /> Add description
+        <button type="button" className="btn btn-ghost btn-sm qt-add" onClick={() => append({ id: '', label: '', quantity: 1, icon: '' })}>
+          <i className="bi bi-plus-lg" /> Add {w}description
         </button>
       )}
     </fieldset>
+  )
+}
+
+/** The events after the first: each has its own name, place, dates and descriptions. */
+function ExtraEvents({ form }: { form: Form }) {
+  const f = form as unknown as UseFormReturn<FieldValues>
+  const { fields, append, remove } = useFieldArray({ control: f.control, name: 'extraEvents', keyName: 'key' })
+  const events = useWatch({ control: f.control, name: 'extraEvents' }) as { eventDate?: string }[] | undefined
+  const confirm = useConfirm()
+  const listError = (get(f.formState.errors, 'extraEvents') as ListError | undefined)?.message
+  const ask = async (i: number) => {
+    const e = f.getValues(`extraEvents.${i}`) as { event?: string; descriptions?: { label?: string }[] }
+    const typed = Boolean(e.event?.trim() || e.descriptions?.some((d) => d.label?.trim()))
+    if (typed && !(await confirm({ title: `Remove Event ${i + 2}?`, message: 'Its name, dates and descriptions will be removed from this quotation.', confirmLabel: 'Remove', tone: 'danger', icon: 'trash' }))) return
+    remove(i)
+  }
+  return (
+    <>
+      {fields.map((r, i) => (
+        <fieldset key={r.key} className="qt-group cq-event" data-testid={`cq-event-${i + 2}`}>
+          <legend>Event {i + 2}</legend>
+          <div className="cq-event-head">
+            <button type="button" className="btn btn-ghost btn-sm rm-danger" onClick={() => void ask(i)} aria-label={`Remove event ${i + 2}`}>
+              <i className="bi bi-trash" /> Remove event
+            </button>
+          </div>
+          <div className="form-grid">
+            <TextField form={form} name={`extraEvents.${i}.event` as never} label="Event" required maxLength={80} idPrefix="cq" placeholder="e.g. Reception" />
+            <TextField form={form} name={`extraEvents.${i}.location` as never} label="Event location" required maxLength={120} idPrefix="cq" />
+            <TextField form={form} name={`extraEvents.${i}.eventDate` as never} label="Event date" required type="date" idPrefix="cq" />
+            <TextField form={form} name={`extraEvents.${i}.endDate` as never} label="End date" type="date" min={events?.[i]?.eventDate || undefined} idPrefix="cq" hint="Optional" />
+            <Descriptions form={form} path={`extraEvents.${i}.descriptions`} who={`Event ${i + 2} `} idBase={`cq-e${i + 2}`} legend={`Descriptions for Event ${i + 2}`} />
+          </div>
+        </fieldset>
+      ))}
+      {listError && (
+        <p className="field-error" role="alert">
+          <i className="bi bi-exclamation-circle" /> {listError}
+        </p>
+      )}
+      {fields.length < CQ_EVENTS_MAX - 1 && (
+        <div className="field full">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm qt-add"
+            onClick={() =>
+              append({
+                id: '',
+                event: '',
+                eventDate: '',
+                endDate: '',
+                // Most events are at one place; change it when this one is not.
+                location: String(f.getValues('location') ?? ''),
+                descriptions: [{ id: '', label: '', quantity: 1, icon: '' }],
+              })
+            }
+          >
+            <i className="bi bi-plus-lg" /> Add another event
+          </button>
+          <p className="field-hint">For a quotation that covers more than one event (for example Engagement and Wedding), each with its own descriptions.</p>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -314,7 +404,8 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
   const qc = useQueryClient()
   const [saved, setSaved] = useState(quotation)
   const form = useZodForm(customerQuotationSchema, { defaultValues: initialValues(quotation, defaults) })
-  const [price, discountType, discountValue, offerText, offerValidTill, eventDate] = useWatch({ control: form.control, name: ['price', 'discountType', 'discountValue', 'offerText', 'offerValidTill', 'eventDate'] })
+  const [price, discountType, discountValue, offerText, offerValidTill, eventDate, extraEvents, firstEvent] = useWatch({ control: form.control, name: ['price', 'discountType', 'discountValue', 'offerText', 'offerValidTill', 'eventDate', 'extraEvents', 'event'] })
+  const moreEvents = (extraEvents?.length ?? 0) > 0
   const [preview, setPreview] = useState<string | null>(null)
   const [busy, setBusy] = useState<'save' | 'preview' | 'generate' | null>(null)
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
@@ -398,6 +489,17 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
       className="qt-modal cq-modal"
       footer={
         <>
+          <label className="cq-tpl">
+            <span>Template</span>
+            <select aria-label="Template" {...form.register('formatId')} disabled={busy !== null}>
+              <option value="">Classic</option>
+              {defaults.formats.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <button type="button" className="btn btn-ghost" onClick={() => void run('save')} disabled={busy !== null}>
             {busy === 'save' ? <Spinner size={14} /> : <i className="bi bi-save" />} Save draft
           </button>
@@ -432,7 +534,8 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
           <legend>Quotation</legend>
           <div className="form-grid">
             <TextField form={form} name="title" label="Title (the “Quotation for” line)" required maxLength={120} idPrefix="cq" full />
-            <Descriptions form={form} />
+            <Descriptions form={form} legend={moreEvents ? `Descriptions for ${String(firstEvent ?? '').trim() || 'Event 1'}` : undefined} />
+            <ExtraEvents form={form} />
             <Items form={form} />
             <TextField form={form} name="price" label="Total price (₹, package price)" required type="number" inputMode="decimal" min={0} step="0.01" idPrefix="cq" />
           </div>

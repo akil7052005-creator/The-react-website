@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { BookingDto, CqBrandingDto, CqDefaultsDto, CqRenderData, CqRenderInfoDto, CqSuggestionDto, CustomerQuotationDetailDto, CustomerQuotationDto, Paginated } from '@weddyzone/shared'
+import type { BookingDto, CqBrandingDto, CqDefaultsDto, CqFormatDto, CqRenderData, CqRenderInfoDto, CqSuggestionDto, CustomerQuotationDetailDto, CustomerQuotationDto, Paginated } from '@weddyzone/shared'
 import { useMeQuery } from '../../auth/AuthProvider'
 import { api } from '../../lib/api'
 import { API_BASE } from '../../lib/env'
@@ -59,6 +59,7 @@ export const cqKeys = {
   one: (id: string) => ['customer-quotations', 'one', id] as const,
   defaults: ['customer-quotations', 'defaults'] as const,
   branding: ['customer-quotations', 'branding'] as const,
+  formats: ['customer-quotations', 'formats'] as const,
 }
 
 export interface CqQuery {
@@ -84,6 +85,11 @@ export function useCqDefaults() {
 
 export function useCqBranding(enabled: boolean) {
   return useQuery({ queryKey: cqKeys.branding, queryFn: () => api.get<CqBrandingDto>('/customer-quotations/branding'), enabled })
+}
+
+/** The studio's templates (Customize format), with their settings. */
+export function useCqFormats(enabled = true) {
+  return useQuery({ queryKey: cqKeys.formats, queryFn: () => api.get<CqFormatDto[]>('/customer-quotations/formats'), enabled })
 }
 
 export function useRefreshCq() {

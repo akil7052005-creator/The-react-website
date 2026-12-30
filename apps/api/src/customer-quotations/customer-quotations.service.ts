@@ -1,12 +1,15 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { Injectable, Logger, type CanActivate } from '@nestjs/common'
-import { Prisma, type CustomerQuotation, type CustomerQuotationItem } from '@prisma/client'
+import { Prisma, type CustomerQuotation, type CustomerQuotationEvent, type CustomerQuotationItem } from '@prisma/client'
 import {
   CQ_DEFAULT_BRAND,
+  CQ_FORMATS_MAX,
   cleanCqText,
   cqDateRange,
   cqFinalPaise,
+  cqFormatOf,
   cqIconFor,
+  cqIsDefaultFormat,
   cqNumber,
   cqOfferActive,
   cqRupees,
@@ -19,10 +22,15 @@ import {
   type CqBrandingDto,
   type CqContactDto,
   type CqDefaultsDto,
+  type CqExtraEventDto,
+  type CqFormatBody,
+  type CqFormatConfig,
+  type CqFormatDto,
   type CqIcon,
   type CqListQuery,
   type CqOffer,
   type CqRenderData,
+  type CqRenderEvent,
   type CqRenderInfoDto,
   type CqStatus,
   type CqSuggestionDto,
@@ -68,10 +76,29 @@ const isUnique = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestErr
 /** The hash of what a version's image shows (kept in its snapshot). */
 const snapHash = (s: Prisma.JsonValue) => String((s as { shownHash?: string } | null)?.shownHash ?? '')
 
-type WithItems = CustomerQuotation & { items: CustomerQuotationItem[] }
+type WithItems = CustomerQuotation & { items: CustomerQuotationItem[]; events: CustomerQuotationEvent[] }
+/** What the quotation fetches always include: its rows and the extra events in order. */
+const WITH_ROWS = { items: true, events: { orderBy: { position: 'asc' } } } satisfies Prisma.CustomerQuotationInclude
 
 const byPos = (a: CustomerQuotationItem, b: CustomerQuotationItem) => a.position - b.position
-const rows = (items: CustomerQuotationItem[], kind: string) => items.filter((i) => i.kind === kind).sort(byPos)
+/** The rows of one kind: of the first event (`eventId` null, the default) or of an extra event. */
+const rows = (items: CustomerQuotationItem[], kind: string, eventId: string | null = null) => items.filter((i) => i.kind === kind && i.eventId === eventId).sort(byPos)
+
+/** An extra event as the form sends it (dates as text) or as stored (dates as Date): what the image needs. */
+interface ExtraEventData {
+  event: string
+  eventDate: Date
+  endDate: Date | null
+  location: string
+  descriptions: { label: string; quantity: number | null; icon: string | null }[]
+}
+const toEventData = (e: CustomerQuotationEvent, items: CustomerQuotationItem[]): ExtraEventData => ({
+  event: e.event,
+  eventDate: e.eventDate,
+  endDate: e.endDate,
+  location: e.location,
+  descriptions: rows(items, DESC, e.id),
+})
 const phoneLabel = (p: string) => {
   const d = p.replace(/^\+91/, '')
   return d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : p
@@ -90,6 +117,9 @@ function sourceHash(q: WithItems, today: string) {
     k: [q.contactName, q.contactRole, q.contactPhone, q.contactEmail, q.contactWebsite],
     d: rows(q.items, DESC).map((i) => [i.label, i.quantity, i.icon]),
     i: rows(q.items, DELIVERABLE).map((i) => i.label),
+    // Only when used, so a quotation with none keeps the hash it always had.
+    ...(q.events.length ? { e: q.events.map((e) => [e.event, toIso(e.eventDate), toIso(e.endDate), e.location, rows(q.items, DESC, e.id).map((i) => [i.label, i.quantity, i.icon])]) } : {}),
+    ...(q.formatId ? { f: q.formatId } : {}),
   }
   return createHash('sha256').update(JSON.stringify(body)).digest('hex')
 }
@@ -114,6 +144,7 @@ function columns(input: CustomerQuotationOutput) {
     contactPhone: input.contactPhone ?? null,
     contactEmail: input.contactEmail ?? null,
     contactWebsite: input.contactWebsite ?? null,
+    formatId: input.formatId ?? null,
   }
 }
 
@@ -167,10 +198,11 @@ export class CustomerQuotationsService {
   }
 
   async defaults(studioId: string): Promise<CqDefaultsDto> {
-    const [s, branding, owner] = await Promise.all([
+    const [s, branding, owner, formats] = await Promise.all([
       this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true, phone: true, email: true, website: true, logoFileId: true } }),
       this.branding(studioId),
       this.prisma.user.findFirst({ where: { studioId, role: 'OWNER' }, orderBy: { createdAt: 'asc' }, select: { name: true, phone: true, email: true } }),
+      this.prisma.quotationFormat.findMany({ where: { studioId }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, isDefault: true } }),
     ])
     return {
       studioName: s.name,
@@ -183,7 +215,80 @@ export class CustomerQuotationsService {
         email: s.email ?? owner?.email ?? null,
         website: s.website ?? null,
       },
+      formats,
     }
+  }
+
+  // ---------------------------------------------------------------- templates (Customize format)
+
+  private formatDto(f: { id: string; name: string; isDefault: boolean; config: Prisma.JsonValue; updatedAt: Date }): CqFormatDto {
+    return { id: f.id, name: f.name, isDefault: f.isDefault, config: cqFormatOf(f.config), updatedAt: f.updatedAt.toISOString() }
+  }
+
+  async formats(studioId: string): Promise<CqFormatDto[]> {
+    const list = await this.prisma.quotationFormat.findMany({ where: { studioId }, orderBy: { createdAt: 'asc' } })
+    return list.map((f) => this.formatDto(f))
+  }
+
+  private async ownFormat(studioId: string, id: string) {
+    const f = await this.prisma.quotationFormat.findFirst({ where: { id, studioId } })
+    if (!f) throw notFound('Template')
+    return f
+  }
+
+  /** Template names are unique per studio (ignoring capitals), so the Template box never shows two alike. */
+  private async assertFreeName(studioId: string, name: string, exceptId?: string) {
+    const same = await this.prisma.quotationFormat.findFirst({ where: { studioId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } })
+    if (same) throw conflict('You already have a template with this name', { name: 'You already have a template with this name' })
+  }
+
+  async createFormat(studioId: string, body: CqFormatBody): Promise<CqFormatDto> {
+    await this.usage.assertWritable(studioId)
+    if ((await this.prisma.quotationFormat.count({ where: { studioId } })) >= CQ_FORMATS_MAX) throw badRequest(`You can have at most ${CQ_FORMATS_MAX} templates`)
+    await this.assertFreeName(studioId, body.name)
+    const f = await this.prisma.quotationFormat.create({ data: { studioId, name: body.name, config: body.config as unknown as Prisma.InputJsonValue } })
+    return this.formatDto(f)
+  }
+
+  async updateFormat(studioId: string, id: string, body: CqFormatBody): Promise<CqFormatDto> {
+    await this.usage.assertWritable(studioId)
+    await this.ownFormat(studioId, id)
+    await this.assertFreeName(studioId, body.name, id)
+    const f = await this.prisma.quotationFormat.update({ where: { id }, data: { name: body.name, config: body.config as unknown as Prisma.InputJsonValue } })
+    return this.formatDto(f)
+  }
+
+  /** Quotations that used it go back to the built-in design only when they are next drawn; the images already made stay. */
+  async deleteFormat(studioId: string, id: string) {
+    await this.ownFormat(studioId, id)
+    await this.prisma.quotationFormat.delete({ where: { id } })
+  }
+
+  /** The template new quotations start with; null = the built-in Classic design. */
+  async setDefaultFormat(studioId: string, formatId: string | null | undefined): Promise<CqFormatDto[]> {
+    await this.usage.assertWritable(studioId)
+    if (formatId) await this.ownFormat(studioId, formatId)
+    await this.prisma.$transaction([
+      this.prisma.quotationFormat.updateMany({ where: { studioId, isDefault: true }, data: { isDefault: false } }),
+      ...(formatId ? [this.prisma.quotationFormat.update({ where: { id: formatId }, data: { isDefault: true } })] : []),
+    ])
+    return this.formats(studioId)
+  }
+
+  /** The template's settings for drawing, or null for the built-in design (no template, a deleted one, or one that changes nothing). */
+  private async formatConfig(studioId: string, formatId: string | null | undefined): Promise<CqFormatConfig | null> {
+    if (!formatId) return null
+    const f = await this.prisma.quotationFormat.findFirst({ where: { id: formatId, studioId }, select: { config: true } })
+    if (!f) return null
+    const cfg = cqFormatOf(f.config)
+    return cqIsDefaultFormat(cfg) ? null : cfg
+  }
+
+  /** A quotation can only use one of this studio's own templates. */
+  private async assertFormat(studioId: string, formatId: string | null | undefined) {
+    if (!formatId) return
+    const f = await this.prisma.quotationFormat.findFirst({ where: { id: formatId, studioId }, select: { id: true } })
+    if (!f) throw badRequest('Pick one of your templates', { formatId: 'This template no longer exists' })
   }
 
   // ---------------------------------------------------------------- list / read
@@ -209,7 +314,16 @@ export class CustomerQuotationsService {
       offerActive: cqOfferActive(o, today),
       contact: { name: q.contactName, role: q.contactRole, phone: q.contactPhone, email: q.contactEmail, website: q.contactWebsite },
       descriptions: rows(q.items, DESC).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label) })),
+      extraEvents: q.events.map((e): CqExtraEventDto => ({
+        id: e.id,
+        event: e.event,
+        eventDate: toIso(e.eventDate),
+        endDate: toIso(e.endDate),
+        location: e.location,
+        descriptions: rows(q.items, DESC, e.id).map((i) => ({ id: i.id, label: i.label, quantity: i.quantity ?? 1, icon: (i.icon as CqIcon) ?? cqIconFor(i.label) })),
+      })),
       items: rows(q.items, DELIVERABLE).map((i) => ({ id: i.id, label: i.label })),
+      formatId: q.formatId,
       status: q.status as CqStatus,
       bookingId: q.bookingId,
       currentVersion: q.currentVersion,
@@ -266,7 +380,7 @@ export class CustomerQuotationsService {
       where.OR = [{ customerName: { contains: q.q, mode: 'insensitive' } }, { number: { contains: q.q, mode: 'insensitive' } }, ...(d.length >= 2 ? [{ phone: { contains: d } }] : [])]
     }
     const [list, total] = await Promise.all([
-      this.prisma.customerQuotation.findMany({ where, include: { items: true }, orderBy: { createdAt: 'desc' }, ...skipTake(q) }),
+      this.prisma.customerQuotation.findMany({ where, include: WITH_ROWS, orderBy: { createdAt: 'desc' }, ...skipTake(q) }),
       this.prisma.customerQuotation.count({ where }),
     ])
     const hashes = await this.latestHashes(list.map((x) => x.id))
@@ -279,7 +393,7 @@ export class CustomerQuotationsService {
   }
 
   private async quotation(studioId: string, id: string): Promise<WithItems> {
-    const q = await this.prisma.customerQuotation.findFirst({ where: { id, studioId, deletedAt: null }, include: { items: true } })
+    const q = await this.prisma.customerQuotation.findFirst({ where: { id, studioId, deletedAt: null }, include: WITH_ROWS })
     if (!q) throw notFound('Quotation')
     return q
   }
@@ -321,10 +435,24 @@ export class CustomerQuotationsService {
     }
   }
 
+  /** An extra event and its descriptions. */
+  private async addEvent(tx: Prisma.TransactionClient, quotationId: string, position: number, e: CustomerQuotationOutput['extraEvents'][number]) {
+    const ev = await tx.customerQuotationEvent.create({ data: { quotationId, position, event: e.event, eventDate: toDate(e.eventDate), endDate: e.endDate ? toDate(e.endDate) : null, location: e.location } })
+    await tx.customerQuotationItem.createMany({
+      data: e.descriptions.map((d, i) => ({ quotationId, eventId: ev.id, kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position: i })),
+    })
+    return ev
+  }
+
   async create(studioId: string, input: CustomerQuotationOutput): Promise<CustomerQuotationDetailDto> {
     await this.usage.assertWritable(studioId)
+    await this.assertFormat(studioId, input.formatId)
     const q = await this.withNextNumber(studioId, (seq, number) =>
-      this.prisma.customerQuotation.create({ data: { studioId, seq, number, ...columns(input), items: { create: this.itemRows(input) } } }),
+      this.prisma.$transaction(async (tx) => {
+        const c = await tx.customerQuotation.create({ data: { studioId, seq, number, ...columns(input), items: { create: this.itemRows(input) } } })
+        for (const [i, e] of input.extraEvents.entries()) await this.addEvent(tx, c.id, i + 1, e)
+        return c
+      }),
     )
     await this.categoriesFor(studioId, input)
     return this.detail(studioId, q.id)
@@ -338,7 +466,7 @@ export class CustomerQuotationsService {
   private async categoriesFor(studioId: string, input: CustomerQuotationOutput) {
     if (!config().SHARED_CATEGORIES_ENABLED) return
     try {
-      await this.categories.ensureServices(studioId, input.descriptions.map((d) => d.label))
+      await this.categories.ensureServices(studioId, [...input.descriptions, ...input.extraEvents.flatMap((e) => e.descriptions)].map((d) => d.label))
     } catch (e) {
       this.log.warn(`Categories for quotation services not added: ${(e as Error).message}`)
     }
@@ -347,19 +475,41 @@ export class CustomerQuotationsService {
   /** Saves the changes. For a quotation that already has an image, the app then makes the new version's image. */
   async update(studioId: string, id: string, input: CustomerQuotationOutput): Promise<CustomerQuotationDetailDto> {
     await this.usage.assertWritable(studioId)
+    await this.assertFormat(studioId, input.formatId)
     const q = await this.quotation(studioId, id)
     await this.prisma.$transaction(async (tx) => {
       await tx.customerQuotation.update({ where: { id }, data: columns(input) })
-      const keep = new Set<string>()
-      for (const r of this.itemRows(input)) {
-        const src = r.kind === DESC ? input.descriptions[r.position] : input.items[r.position]
-        const own = src?.id && q.items.some((i) => i.id === src.id && i.kind === r.kind) && !keep.has(src.id)
-        if (own) {
-          keep.add(src.id!)
-          await tx.customerQuotationItem.update({ where: { id: src.id }, data: { label: r.label, quantity: r.quantity, icon: r.icon, position: r.position } })
+
+      // The extra events: kept by id, new ones created, removed ones deleted (their descriptions go with them).
+      const eventIds: string[] = []
+      for (const [i, e] of input.extraEvents.entries()) {
+        const data = { position: i + 1, event: e.event, eventDate: toDate(e.eventDate), endDate: e.endDate ? toDate(e.endDate) : null, location: e.location }
+        if (e.id && q.events.some((x) => x.id === e.id) && !eventIds.includes(e.id)) {
+          await tx.customerQuotationEvent.update({ where: { id: e.id }, data })
+          eventIds.push(e.id)
         } else {
-          const c = await tx.customerQuotationItem.create({ data: { quotationId: id, ...r } })
-          keep.add(c.id)
+          eventIds.push((await tx.customerQuotationEvent.create({ data: { quotationId: id, ...data } })).id)
+        }
+      }
+      await tx.customerQuotationEvent.deleteMany({ where: { quotationId: id, id: { notIn: eventIds } } })
+
+      // The rows: the first event's descriptions and the items to be delivered, then each extra event's descriptions.
+      type Slot = { id?: string; eventId: string | null; row: { kind: string; label: string; quantity: number | null; icon: string | null; position: number } }
+      const slots: Slot[] = [
+        ...input.descriptions.map((d, position): Slot => ({ id: d.id, eventId: null, row: { kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position } })),
+        ...input.items.map((it, position): Slot => ({ id: it.id, eventId: null, row: { kind: DELIVERABLE, label: it.label, quantity: null, icon: null, position } })),
+        ...input.extraEvents.flatMap((e, i) =>
+          e.descriptions.map((d, position): Slot => ({ id: d.id, eventId: eventIds[i], row: { kind: DESC, label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label), position } })),
+        ),
+      ]
+      const keep = new Set<string>()
+      for (const { id: rowId, eventId, row } of slots) {
+        const own = rowId && !keep.has(rowId) && q.items.some((i) => i.id === rowId && i.kind === row.kind && i.eventId === eventId)
+        if (own) {
+          keep.add(rowId!)
+          await tx.customerQuotationItem.update({ where: { id: rowId }, data: row })
+        } else {
+          keep.add((await tx.customerQuotationItem.create({ data: { quotationId: id, eventId, ...row } })).id)
         }
       }
       await tx.customerQuotationItem.deleteMany({ where: { quotationId: id, id: { notIn: [...keep] } } })
@@ -371,10 +521,19 @@ export class CustomerQuotationsService {
   async duplicate(studioId: string, id: string): Promise<CustomerQuotationDetailDto> {
     await this.usage.assertWritable(studioId)
     const q = await this.quotation(studioId, id)
-    const { id: _i, seq: _s, number: _n, status: _st, bookingId: _b, currentVersion: _v, createdAt: _c, updatedAt: _u, deletedAt: _d, items, ...rest } = q
+    const { id: _i, seq: _s, number: _n, status: _st, bookingId: _b, currentVersion: _v, createdAt: _c, updatedAt: _u, deletedAt: _d, items, events, ...rest } = q
     const copy = await this.withNextNumber(studioId, (seq, number) =>
-      this.prisma.customerQuotation.create({
-        data: { ...rest, seq, number, items: { create: items.map((i) => ({ kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, position: i.position })) } },
+      this.prisma.$transaction(async (tx) => {
+        const c = await tx.customerQuotation.create({
+          data: { ...rest, seq, number, items: { create: items.filter((i) => i.eventId === null).map((i) => ({ kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, position: i.position })) } },
+        })
+        for (const e of events) {
+          const ne = await tx.customerQuotationEvent.create({ data: { quotationId: c.id, position: e.position, event: e.event, eventDate: e.eventDate, endDate: e.endDate, location: e.location } })
+          await tx.customerQuotationItem.createMany({
+            data: items.filter((i) => i.eventId === e.id).map((i) => ({ quotationId: c.id, eventId: ne.id, kind: i.kind, label: i.label, quantity: i.quantity, icon: i.icon, position: i.position })),
+          })
+        }
+        return c
       }),
     )
     return this.detail(studioId, copy.id)
@@ -429,8 +588,20 @@ export class CustomerQuotationsService {
    * quotations: "( 40 sheets)" → "(40 sheets)"). TOTAL is what the customer pays (after an active discount); the small
    * box has the amount before the discount, or the offer text.
    */
-  async renderData(studioId: string, q: Omit<CustomerQuotation, 'id' | 'studioId' | 'seq' | 'number' | 'status' | 'bookingId' | 'currentVersion' | 'createdAt' | 'updatedAt' | 'deletedAt'>, descriptions: { label: string; quantity: number | null; icon: string | null }[], items: string[], today: string): Promise<CqRenderData> {
-    const [s, branding, logo] = await Promise.all([this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }), this.branding(studioId), this.logoDataUri(studioId)])
+  async renderData(
+    studioId: string,
+    q: Omit<CustomerQuotation, 'id' | 'studioId' | 'seq' | 'number' | 'status' | 'bookingId' | 'currentVersion' | 'createdAt' | 'updatedAt' | 'deletedAt'>,
+    descriptions: { label: string; quantity: number | null; icon: string | null }[],
+    items: string[],
+    today: string,
+    extra: ExtraEventData[] = [],
+  ): Promise<CqRenderData> {
+    const [s, branding, logo, format] = await Promise.all([
+      this.prisma.studio.findUniqueOrThrow({ where: { id: studioId }, select: { name: true } }),
+      this.branding(studioId),
+      this.logoDataUri(studioId),
+      this.formatConfig(studioId, q.formatId),
+    ])
     const t = (v: string | null) => (v ? cleanCqText(v) || null : null)
     const o: CqOffer = { offerText: t(q.offerText), discountType: q.discountType as QuotationDiscountType, discountValue: q.discountValue, offerValidTill: toIso(q.offerValidTill) }
     const eventDate = toIso(q.eventDate)
@@ -442,6 +613,16 @@ export class CustomerQuotationsService {
       website: q.contactWebsite || null,
     }
     const box = cqTotalBox(q.pricePaise, o, today)
+    const describe = (ds: { label: string; quantity: number | null; icon: string | null }[]) => ds.map((d) => ({ label: cleanCqText(d.label), quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) }))
+    // More than one event: every event (the first too) with its own descriptions, and one span of dates for the details card.
+    const events: CqRenderEvent[] | null = extra.length
+      ? [
+          { event: cleanCqText(q.event), dateLabel: cqDateRange(eventDate, toIso(q.endDate)), location: cleanCqText(q.location), descriptions: describe(descriptions) },
+          ...extra.map((e) => ({ event: cleanCqText(e.event), dateLabel: cqDateRange(toIso(e.eventDate), toIso(e.endDate)), location: cleanCqText(e.location), descriptions: describe(e.descriptions) })),
+        ]
+      : null
+    const starts = [eventDate, ...extra.map((e) => toIso(e.eventDate))].sort()
+    const ends = [toIso(q.endDate) ?? eventDate, ...extra.map((e) => toIso(e.endDate) ?? toIso(e.eventDate))].sort()
     return {
       studioName: cleanCqText(s.name),
       tagline: t(branding.tagline),
@@ -452,8 +633,10 @@ export class CustomerQuotationsService {
       phone: phoneLabel(q.phone),
       event: cleanCqText(q.event),
       location: cleanCqText(q.location),
-      dateLabel: cqDateRange(eventDate, toIso(q.endDate)),
-      descriptions: descriptions.map((d) => ({ label: cleanCqText(d.label), quantity: d.quantity ?? 1, icon: (d.icon as CqIcon) ?? cqIconFor(d.label) })),
+      dateLabel: events ? cqDateRange(starts[0], ends[ends.length - 1]) : cqDateRange(eventDate, toIso(q.endDate)),
+      descriptions: describe(descriptions),
+      ...(events ? { events } : {}),
+      ...(format ? { format } : {}),
       items: items.map(cleanCqText),
       totalLabel: cqRupees(box.totalPaise),
       offer: box.offer,
@@ -469,6 +652,13 @@ export class CustomerQuotationsService {
       this.itemRows(input).filter((r) => r.kind === DESC),
       input.items.map((i) => i.label),
       todayIST(),
+      input.extraEvents.map((e) => ({
+        event: e.event,
+        eventDate: toDate(e.eventDate),
+        endDate: e.endDate ? toDate(e.endDate) : null,
+        location: e.location,
+        descriptions: e.descriptions.map((d) => ({ label: d.label, quantity: d.quantity, icon: d.icon ?? cqIconFor(d.label) })),
+      })),
     )
   }
 
@@ -480,6 +670,7 @@ export class CustomerQuotationsService {
       rows(q.items, DESC),
       rows(q.items, DELIVERABLE).map((i) => i.label),
       today,
+      q.events.map((e) => toEventData(e, q.items)),
     )
     const { logoDataUri, ...rest } = data
     // The design's version too: a new design makes a new version on the next Generate / Resend.

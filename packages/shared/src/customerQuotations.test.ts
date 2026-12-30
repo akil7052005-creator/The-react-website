@@ -138,3 +138,44 @@ describe('validation', () => {
     expect(cqStoredDiscount(ok)).toBe(500_050)
   })
 })
+
+describe('more than one event', () => {
+  const extra = { event: 'Reception', eventDate: '2027-02-02', location: 'Madurai', descriptions: [{ label: 'Drone', quantity: 1 }] }
+  const parse = (over: object) => customerQuotationSchema.safeParse({ ...base, ...over })
+  const issues = (r: ReturnType<typeof parse>) => Object.fromEntries((r.error?.issues ?? []).map((i) => [i.path.join('.'), i.message]))
+
+  it('a quotation with no extra events is as it always was', () => {
+    const r = parse({})
+    expect(r.success).toBe(true)
+    expect(r.data?.extraEvents).toEqual([])
+    expect(r.data?.formatId).toBeUndefined()
+  })
+
+  it('an extra event needs its own event name, date, location and at least one description', () => {
+    expect(parse({ extraEvents: [extra] }).success).toBe(true)
+    const e = issues(parse({ extraEvents: [{ event: '', eventDate: '', location: '', descriptions: [] }] }))
+    expect(e['extraEvents.0.event']).toMatch(/required/i)
+    expect(e['extraEvents.0.location']).toMatch(/required/i)
+    expect(e['extraEvents.0.descriptions']).toMatch(/at least one description/i)
+    expect(Object.keys(e).some((k) => k.startsWith('extraEvents.0.eventDate'))).toBe(true)
+  })
+
+  it('an extra event’s end date cannot be before its date', () => {
+    expect(issues(parse({ extraEvents: [{ ...extra, endDate: '2027-02-01' }] }))['extraEvents.0.endDate']).toMatch(/on or after/i)
+    expect(parse({ extraEvents: [{ ...extra, endDate: '2027-02-02' }] }).success).toBe(true)
+  })
+
+  it('at most 6 events in all (5 extra) and 60 descriptions across them', () => {
+    expect(parse({ extraEvents: Array.from({ length: 5 }, () => extra) }).success).toBe(true)
+    expect(parse({ extraEvents: Array.from({ length: 6 }, () => extra) }).success).toBe(false)
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `Item ${i}`, quantity: 1 }))
+    expect(parse({ descriptions: many(30), extraEvents: [{ ...extra, descriptions: many(30) }] }).success).toBe(true)
+    expect(issues(parse({ descriptions: many(31), extraEvents: [{ ...extra, descriptions: many(30) }] })).descriptions).toMatch(/at most 60/i)
+  })
+
+  it('the template is an optional id; empty means the built-in design', () => {
+    expect(parse({ formatId: '' }).data?.formatId).toBeUndefined()
+    expect(parse({ formatId: '8c1e0c2e-5a53-4a52-9a0e-3a3a3a3a3a3a' }).success).toBe(true)
+    expect(parse({ formatId: 'not-an-id' }).success).toBe(false)
+  })
+})
