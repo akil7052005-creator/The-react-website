@@ -58,11 +58,11 @@ describe('Create invoice form', () => {
     expect(screen.getByText('Different state from your studio → IGST')).toBeInTheDocument()
   })
 
-  it('tax off: no Taxable value, CGST, SGST or IGST, only the total (same amount)', async () => {
+  it('tax off: no Taxable value, CGST, SGST or IGST, only the total (no GST added)', async () => {
     stubApi(TAX_OFF)
     renderPage(<CreateInvoiceModal open onClose={() => {}} />)
     await userEvent.type(within(dialog()).getByLabelText(/^Rate/), '100000')
-    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,18,000')
+    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,00,000')
     expect(screen.queryByText('Taxable value')).toBeNull()
     expect(screen.queryByTestId('cgst')).toBeNull()
     expect(screen.queryByTestId('sgst')).toBeNull()
@@ -76,13 +76,37 @@ describe('Create invoice form', () => {
     expect(within(dialog()).queryByLabelText(/^Place of supply/)).toBeNull()
   })
 
-  it('tax off: the amount is the same as before (the line GST still decides the total), with no tax lines', async () => {
+  it('tax off: no GST is added to the lines (quantity × rate is the amount), with no tax lines', async () => {
     stubApi(TAX_OFF)
     renderPage(<CreateInvoiceModal open onClose={() => {}} />)
     await userEvent.type(within(dialog()).getByLabelText(/^Rate/), '50000')
-    expect(await screen.findByTestId('grand-total')).toHaveTextContent('₹59,000')
+    expect(await screen.findByTestId('grand-total')).toHaveTextContent('₹50,000')
     expect(screen.queryByTestId('igst')).toBeNull()
     expect(screen.queryByText('Taxable value')).toBeNull()
+  })
+
+  it('tax off: no SAC and no GST boxes on the line; tax on shows them (18% and the usual SAC)', async () => {
+    stubApi(TAX_OFF)
+    renderPage(<CreateInvoiceModal open onClose={() => {}} />)
+    await screen.findByRole('dialog', { name: 'Create Invoice' })
+    for (const label of [/^SAC/, /^GST\b/]) expect(within(dialog()).queryByLabelText(label)).toBeNull()
+    // The line still has what it needs: item, quantity, rate, amount.
+    for (const label of [/^Item 1/, /^Qty/, /^Rate/]) expect(within(dialog()).getByLabelText(label)).toBeInTheDocument()
+    // Switch GST on for this invoice: the boxes come back, with their usual values, and GST is added.
+    await userEvent.type(within(dialog()).getByLabelText(/^Rate/), '100000')
+    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,00,000')
+    await userEvent.click(within(dialog()).getByRole('checkbox', { name: 'Charge GST on this invoice' }))
+    await userEvent.type(await screen.findByLabelText(/^GSTIN/), '33AAAAA0000A1Z9')
+    await userEvent.click(screen.getByRole('button', { name: 'Save and charge GST on this invoice' }))
+    expect(await screen.findByRole('dialog', { name: 'Create GST Invoice' })).toBeInTheDocument()
+    expect((within(dialog()).getByLabelText(/^SAC/) as HTMLInputElement).value).toBe('998386')
+    expect(within(dialog()).getByLabelText(/^GST\b/)).toBeInTheDocument()
+    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,18,000')
+    // And off again: hidden again, the amount goes back to no GST.
+    await userEvent.click(within(dialog()).getByRole('checkbox', { name: 'Charge GST on this invoice' }))
+    expect(await screen.findByRole('dialog', { name: 'Create Invoice' })).toBeInTheDocument()
+    expect(within(dialog()).queryByLabelText(/^SAC/)).toBeNull()
+    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,00,000')
   })
 
   it('the box follows the setting: it appears once tax is on', async () => {
@@ -96,7 +120,7 @@ describe('Create invoice form', () => {
     stubApi({ status: 500 })
     renderPage(<CreateInvoiceModal open onClose={() => {}} />)
     await userEvent.type(within(dialog()).getByLabelText(/^Rate/), '100000')
-    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,18,000')
+    expect(screen.getByTestId('grand-total')).toHaveTextContent('₹1,00,000')
     expect(screen.queryByText('Taxable value')).toBeNull()
   })
 
@@ -120,13 +144,13 @@ describe('Create invoice form', () => {
     renderPage(<CreateInvoiceModal open onClose={() => {}} />)
     await userEvent.type(within(dialog()).getByLabelText(/^Rate/), '100000')
     await userEvent.click(screen.getByRole('button', { name: 'Split 30/30/40' }))
-    expect(screen.getByText(/Milestones ₹1,18,000 of ₹1,18,000/)).toBeInTheDocument()
+    expect(screen.getByText(/Milestones ₹1,00,000 of ₹1,00,000/)).toBeInTheDocument()
     const amounts = within(dialog()).getAllByLabelText(/^Amount \(₹\)/)
     await userEvent.clear(amounts[0])
     await userEvent.type(amounts[0], '1000')
-    await waitFor(() => expect(screen.getByText(/Milestones ₹83,600 of ₹1,18,000/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/Milestones ₹71,000 of ₹1,00,000/)).toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: /create invoice/i }))
-    expect(await screen.findByText(/invoice total is ₹1,18,000/)).toBeInTheDocument()
+    expect(await screen.findByText(/invoice total is ₹1,00,000/)).toBeInTheDocument()
   })
 })
 

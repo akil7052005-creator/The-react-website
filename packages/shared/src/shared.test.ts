@@ -167,6 +167,17 @@ describe('invoice schema', () => {
     })
     expect(good.success).toBe(true)
   })
+  it('with GST off for the invoice the milestones are checked against the total with no GST', () => {
+    const off = makeInvoiceSchema('33', false)
+    const split = [
+      { label: 'Advance', amount: 30000, dueDate: '2026-09-02' },
+      { label: 'Final', amount: 70000, dueDate: '2026-09-15' },
+    ]
+    expect(off.safeParse({ ...base, milestones: split }).success).toBe(true)
+    expect(errorsOf(off.safeParse({ ...base, milestones: [{ label: 'Advance', amount: 35400, dueDate: '2026-09-02' }] })).milestones).toMatch(/total is ₹1,00,000/)
+    // The default is unchanged: GST on.
+    expect(errorsOf(schema.safeParse({ ...base, milestones: split })).milestones).toMatch(/total is ₹1,18,000/)
+  })
 })
 
 describe('invoice numbering helpers', () => {

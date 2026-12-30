@@ -43,14 +43,15 @@ async function printed(page: Page, id: string) {
 }
 
 /** Opens the Create invoice form (Billing → Create Invoice) once it has heard the tax setting, with a ₹1,00,000 line filled in. */
-async function createForm(page: Page) {
+async function createForm(page: Page, total = '₹1,18,000') {
   const settled = page.waitForResponse((r) => r.url().includes('/api/v1/settings/tax'))
   await page.goto('/billing?create=1')
   await settled
   // "Create GST Invoice" while GST is on for the invoice, "Create Invoice" while it is off.
   const dialog = page.getByRole('dialog', { name: /^Create (GST )?Invoice$/ })
   await dialog.getByLabel(/^Rate/).fill('100000')
-  await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,18,000') // the amount is the same with tax on or off
+  // With tax on GST is added to the line (₹1,18,000); with tax off there is no GST on it (₹1,00,000).
+  await expect(dialog.getByTestId('grand-total')).toHaveText(total)
   return dialog
 }
 
@@ -144,7 +145,9 @@ test('tax off: new invoices show only the total; invoices already made are not c
   await shot(page.locator('.invoice-sheet'), '6-invoice-tax-off.png')
 
   // The Create invoice form follows the toggle: only the total, no Taxable value / CGST / SGST / IGST.
-  const dialog = await createForm(page)
+  const dialog = await createForm(page, '₹1,00,000')
+  await expect(dialog.getByLabel(/^SAC/)).toHaveCount(0)
+  await expect(dialog.getByLabel(/^GST\b/)).toHaveCount(0)
   await expect(dialog.getByText('Taxable value')).toHaveCount(0)
   for (const id of ['cgst', 'sgst', 'igst']) await expect(dialog.getByTestId(id)).toHaveCount(0)
   await expect(dialog.getByText('Where the service is provided')).toHaveCount(0) // no Tax section, no Place of supply

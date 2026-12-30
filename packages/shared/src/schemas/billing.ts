@@ -50,14 +50,15 @@ const invoiceBase = z.object({
  * The milestone check needs the invoice total, which depends on whether the
  * studio's state equals the place of supply — so the schema is built per studio.
  */
-export function makeInvoiceSchema(studioStateCode: string | null | undefined) {
+export function makeInvoiceSchema(studioStateCode: string | null | undefined, chargeGst = true) {
   return invoiceBase.superRefine((v, ctx) => {
     if (v.dueDate && v.issueDate && v.dueDate < v.issueDate) {
       ctx.addIssue({ code: 'custom', path: ['dueDate'], message: 'Due date must be on or after the issue date' })
     }
     if (v.milestones.length > 0 && v.items.length > 0) {
       const totals = computeInvoiceTotals(
-        v.items.map((i) => ({ qty: i.qty, ratePaise: toPaise(i.rate), gstRate: i.gstRate })),
+        // The form hides the GST box when GST is off for the invoice, and then the lines carry no GST.
+        v.items.map((i) => ({ qty: i.qty, ratePaise: toPaise(i.rate), gstRate: chargeGst ? i.gstRate : 0 })),
         studioStateCode,
         v.placeOfSupply,
       )

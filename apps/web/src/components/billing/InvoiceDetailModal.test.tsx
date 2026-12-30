@@ -50,9 +50,11 @@ async function open(inv: object) {
 }
 
 describe('invoice detail: the tax lines follow what was saved on the invoice', () => {
-  it('made with tax off: no SAC column, no Taxable value / CGST / SGST / IGST; the total, paid and balance stay', async () => {
+  it('made with tax off: no SAC or GST column, no Taxable value / CGST / SGST / IGST; the total, paid and balance stay', async () => {
     const dialog = await open(detail())
     expect(within(dialog).getByText('Wedding coverage')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('columnheader', { name: 'GST' })).toBeNull()
+    expect(within(dialog).queryByText('18%')).toBeNull()
     expect(within(dialog).queryByText('SAC')).toBeNull()
     expect(within(dialog).queryByText('998386')).toBeNull()
     for (const word of ['Taxable value', 'CGST', 'SGST', 'IGST']) expect(within(dialog).queryByText(word)).toBeNull()
@@ -63,6 +65,8 @@ describe('invoice detail: the tax lines follow what was saved on the invoice', (
 
   it('made with tax on, same state: SAC, Taxable value, CGST and SGST; no IGST', async () => {
     const dialog = await open(detail({ supplierGstin: '33AAAAA0000A1Z9' }))
+    expect(within(dialog).getByRole('columnheader', { name: 'GST' })).toBeInTheDocument()
+    expect(within(dialog).getByText('18%')).toBeInTheDocument()
     expect(within(dialog).getByText('SAC')).toBeInTheDocument()
     expect(within(dialog).getByText('998386')).toBeInTheDocument()
     for (const word of ['Taxable value', 'CGST', 'SGST']) expect(within(dialog).getByText(word)).toBeInTheDocument()

@@ -279,7 +279,7 @@ export function InvoiceDetailModal({ id, onClose, onPay, fresh = false }: { id: 
                     {!taxWasOffWhenMade(inv) && <th>SAC</th>}
                     <th className="num">Qty</th>
                     <th className="num">Rate</th>
-                    <th className="num">GST</th>
+                    {!taxWasOffWhenMade(inv) && <th className="num">GST</th>}
                     <th className="num">Amount</th>
                   </tr>
                 </thead>
@@ -290,7 +290,7 @@ export function InvoiceDetailModal({ id, onClose, onPay, fresh = false }: { id: 
                       {!taxWasOffWhenMade(inv) && <td className="mono">{it.sac}</td>}
                       <td className="num">{it.qty}</td>
                       <td className="num">{formatMoney(it.ratePaise)}</td>
-                      <td className="num">{it.gstRate}%</td>
+                      {!taxWasOffWhenMade(inv) && <td className="num">{it.gstRate}%</td>}
                       <td className="num cell-main">{formatMoney(it.totalPaise)}</td>
                     </tr>
                   ))}

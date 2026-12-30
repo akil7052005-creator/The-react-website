@@ -39,6 +39,10 @@
   padding-bottom: 12px;
   border-bottom: 1px dashed var(--border);
 }
+/* GST off: no SAC and no GST boxes on a line. */
+.invoice-item-row.no-tax {
+  grid-template-columns: minmax(0, 2.4fr) 80px 130px 120px auto;
+}
 .invoice-line-total {
   display: grid;
   gap: 6px;

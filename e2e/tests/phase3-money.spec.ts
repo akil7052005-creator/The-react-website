@@ -25,7 +25,10 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   // This studio has no GSTIN, so "Enable tax on invoices" is off: no Tax section, no Place of supply, only the total (update36 covers tax on).
   await expect(dialog.getByLabel('Place of supply')).toHaveCount(0)
   await expect(dialog.getByTestId('igst')).toHaveCount(0)
-  await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,18,000')
+  // GST off: no SAC and GST boxes on the line, and no GST added (₹1,00,000 is the amount).
+  await expect(dialog.getByLabel(/^SAC/)).toHaveCount(0)
+  await expect(dialog.getByLabel(/^GST\b/)).toHaveCount(0)
+  await expect(dialog.getByTestId('grand-total')).toHaveText('₹1,00,000')
   await dialog.getByRole('button', { name: 'Split 30/30/40' }).click()
   await dialog.getByRole('button', { name: 'Create invoice' }).click()
 
@@ -33,14 +36,14 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   await expect(created).toBeVisible()
   const number = (await created.innerText()).match(/INV-\d{4}-\d{4}/)![0]
   const row = page.getByRole('row', { name: new RegExp(number) })
-  await expect(row).toContainText('₹1,18,000')
+  await expect(row).toContainText('₹1,00,000')
   await expect(row).toContainText('Pending')
 
   await row.getByRole('button', { name: `Record payment for ${number}` }).click()
   const pay = page.getByRole('dialog', { name: `Record payment · ${number}` })
-  await pay.getByLabel(/^Amount received/).fill('35400')
+  await pay.getByLabel(/^Amount received/).fill('30000')
   await pay.getByRole('button', { name: 'Record payment' }).click()
-  await expect(page.getByText(`Payment recorded on ${number} · ₹82,600 still due`)).toBeVisible()
+  await expect(page.getByText(`Payment recorded on ${number} · ₹70,000 still due`)).toBeVisible()
 
   await row.getByRole('button', { name: `More actions for ${number}` }).click()
   const detail = page.getByRole('dialog', { name: `Invoice ${number}` })
@@ -56,7 +59,7 @@ test('create a GST invoice, record a payment, mark it paid and print it', async 
   // Made with GST off: no Tax type line and no tax lines on the printed invoice (update47 covers the detail view and tax on).
   await expect(print.getByText('Tax type:')).toHaveCount(0)
   await expect(print.getByText(/CGST|SGST|IGST/)).toHaveCount(0)
-  await expect(print.getByText('Rupees One Lakh Eighteen Thousand Only')).toBeVisible()
+  await expect(print.getByText('Rupees One Lakh Only')).toBeVisible()
 })
 
 test('buy WhatsApp credits in test mode', async ({ page }) => {

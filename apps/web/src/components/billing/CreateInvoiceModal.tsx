@@ -73,7 +73,7 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
   useEffect(() => {
     termsRef.current = terms
   }, [terms])
-  const schema = useMemo(() => makeInvoiceSchema(studio.stateCode), [studio.stateCode])
+  const schema = useMemo(() => makeInvoiceSchema(studio.stateCode, showTax), [studio.stateCode, showTax])
   const today = todayIST()
   const form = useZodForm(schema, {
     defaultValues: {
@@ -101,15 +101,18 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
     const lines = (wItems ?? []).map((i) => ({
       qty: Number(i.qty) > 0 ? Math.floor(Number(i.qty)) : 0,
       ratePaise: Number(i.rate) > 0 ? toPaise(Number(i.rate)) : 0,
-      gstRate: Number(i.gstRate) || 0,
+      // GST off for this invoice: the line is just quantity × rate, no GST added.
+      gstRate: showTax ? Number(i.gstRate) || 0 : 0,
     }))
     return computeInvoiceTotals(lines, studio.stateCode, pos || studio.stateCode || '')
-  }, [wItems, pos, studio.stateCode])
+  }, [wItems, pos, studio.stateCode, showTax])
   const milestoneSum = (wMilestones ?? []).reduce((s, m) => s + (Number(m.amount) > 0 ? toPaise(Number(m.amount)) : 0), 0)
 
   const create = useMutation({
-    // The switch is sent only when the user set it for this invoice; otherwise the server follows the studio's setting.
-    mutationFn: (body: object) => api.post<InvoiceDto>('/invoices', taxChoice === null ? body : { ...body, taxEnabled: taxChoice }),
+    // What is saved is what the form shows: with GST off the lines carry no GST and the invoice has no tax lines; with GST on
+    // the lines keep their SAC and GST rate. The switch only ever decides this one invoice (never the studio's setting).
+    mutationFn: (body: { items: { gstRate: number }[] }) =>
+      api.post<InvoiceDto>('/invoices', { ...body, taxEnabled: showTax, items: showTax ? body.items : body.items.map((it) => ({ ...it, gstRate: 0 })) }),
     onSuccess: (inv) => {
       toast.success(`Invoice ${inv.number} created`)
       qc.invalidateQueries({ queryKey: ['invoices'] })
@@ -149,7 +152,13 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
   }
   /** Turning GST on without a GSTIN on file asks for it right here; turning it off needs nothing. */
   const flipTax = () => {
-    if (showTax) return setTaxChoice(false)
+    if (showTax) {
+      // The SAC box is hidden while GST is off: put the usual SAC back if it was left empty, so a hidden box never blocks Create.
+      form.getValues('items').forEach((it, i) => {
+        if (!String(it.sac ?? '').trim()) form.setValue(`items.${i}.sac`, DEFAULT_SAC)
+      })
+      return setTaxChoice(false)
+    }
     if (taxSettings.data && !taxSettings.data.gstin) return setAskGstin(true)
     setTaxChoice(true)
   }
@@ -273,12 +282,12 @@ export function CreateInvoiceModal({ open, onClose }: { open: boolean; onClose: 
             </p>
           )}
           {items.fields.map((f, i) => (
-            <div className="invoice-item-row" key={f.id}>
+            <div className={`invoice-item-row${showTax ? '' : ' no-tax'}`} key={f.id}>
               <TextField form={form} name={`items.${i}.description`} label={`Item ${i + 1}`} required maxLength={200} placeholder="Wedding day coverage" />
-              <TextField form={form} name={`items.${i}.sac`} label="SAC" required inputMode="numeric" />
+              {showTax && <TextField form={form} name={`items.${i}.sac`} label="SAC" required inputMode="numeric" />}
               <TextField form={form} name={`items.${i}.qty`} label="Qty" type="number" min={1} required />
               <TextField form={form} name={`items.${i}.rate`} label="Rate (₹)" type="number" min={0} step="0.01" required placeholder="100000" />
-              <SelectField form={form} name={`items.${i}.gstRate`} label="GST" required options={gstOptions} />
+              {showTax && <SelectField form={form} name={`items.${i}.gstRate`} label="GST" required options={gstOptions} />}
               <div className="invoice-line-total">
                 <span className="muted">Amount</span>
                 <strong>{formatMoney(totals.lines[i]?.totalPaise ?? 0)}</strong>
