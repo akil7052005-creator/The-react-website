@@ -106,6 +106,16 @@ describe('Customer portal (/public/selection)', () => {
     await pub().get(`${base()}/items/${photo.id}/download?t=${token}`).expect(403)
   })
 
+  it("each photo carries its own shape (so the grid keeps its place while pictures load); a video has none; the heart's reply keeps it", async () => {
+    const list = (await items(photosFolder.id)).items
+    for (const p of list) expect(p).toMatchObject({ type: 'photo', width: 200, height: 200 })
+    const [video] = (await items(videosFolder.id)).items
+    expect(video).toMatchObject({ type: 'video', width: null, height: null })
+    const r = (await patchItem(list[1].id, { selected: true }).expect(200)).body
+    expect(r.item).toMatchObject({ id: list[1].id, selected: true, width: 200, height: 200 })
+    await patchItem(list[1].id, { selected: false }).expect(200)
+  })
+
   it('select, favourite and note save at once and persist; the limit is enforced', async () => {
     const list = (await items(photosFolder.id)).items
     const [video] = (await items(videosFolder.id)).items

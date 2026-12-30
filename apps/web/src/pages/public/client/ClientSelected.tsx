@@ -8,6 +8,7 @@ import { APP_NAME } from '../../../lib/env'
 import { toastError } from '../../../lib/query'
 import { Lightbox } from './ClientFolder'
 import { clientKey, ClientGate, ClientTabs, noSave, SubmitSelection, SubmittedBanner } from './ClientParts'
+import { StableGrid } from './StableGrid'
 
 const selectedKey = (id: string) => ['client-selected', id] as const
 
@@ -73,14 +74,14 @@ function SelectedPage({ selection }: { selection: ClientSelectionDto }) {
               <h3 id={`g-${g.folderId ?? 'other'}`}>
                 {g.folderName} <span>({g.items.length})</span>
               </h3>
-              <div className="cp-grid">
-                {g.items.map((it, i) => {
+              <StableGrid items={g.items}>
+                {(it, i) => {
                   const src = clientFileUrl(selection.id, it.thumbUrl)
                   return (
-                    <div key={it.id} className="cp-tile is-selected cp-sel-tile" data-testid="cp-sel-tile">
+                    <div className="cp-tile is-selected cp-sel-tile" data-testid="cp-sel-tile">
                       <button type="button" className="cp-tile-open" onClick={() => setViewId(it.id)} aria-label={`View ${g.folderName} ${it.type} ${i + 1}`}>
                         {it.type === 'photo' ? (
-                          <img src={src} alt="" loading="lazy" onLoad={(e) => e.currentTarget.classList.add('loaded')} {...noSave} />
+                          <img src={src} alt="" width={it.width ?? undefined} height={it.height ?? undefined} loading="lazy" onLoad={(e) => e.currentTarget.classList.add('loaded')} {...noSave} />
                         ) : (
                           <video src={`${src}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} {...noSave} />
                         )}
@@ -98,8 +99,8 @@ function SelectedPage({ selection }: { selection: ClientSelectionDto }) {
                       )}
                     </div>
                   )
-                })}
-              </div>
+                }}
+              </StableGrid>
             </section>
           ))
         )}

@@ -164,7 +164,7 @@ export class ClientSelectionService {
 
   private item(
     s: OpenGallery,
-    p: { id: string; folderId: string | null; clientFavorite: boolean; file: Pick<StoredFile, 'mimeType'> },
+    p: { id: string; folderId: string | null; clientFavorite: boolean; originalWidth?: number | null; originalHeight?: number | null; file: Pick<StoredFile, 'mimeType'> },
     selected: boolean,
     note: string | null,
   ): MediaItem {
@@ -177,8 +177,9 @@ export class ClientSelectionService {
       type: video ? 'video' : 'photo',
       url,
       thumbUrl: url,
-      width: null,
-      height: null,
+      // The photo's shape, so the page keeps its place while the picture is still coming (null: not known, e.g. a video).
+      width: video ? null : (p.originalWidth ?? null),
+      height: video ? null : (p.originalHeight ?? null),
       selected,
       selectable: canSelect(s, video),
       favorite: p.clientFavorite,
@@ -276,6 +277,8 @@ export class ClientSelectionService {
           id: true,
           folderId: true,
           clientFavorite: true,
+          originalWidth: true,
+          originalHeight: true,
           file: { select: { mimeType: true } },
           picks: { select: { id: true }, take: 1 },
           comments: { select: { text: true }, orderBy: { createdAt: 'desc' }, take: 1 },
@@ -300,7 +303,7 @@ export class ClientSelectionService {
     const [rows, folders] = await Promise.all([
       this.prisma.photo.findMany({
         where: { selectionId: s.id, deletedAt: null, picks: { some: {} } },
-        select: { id: true, folderId: true, clientFavorite: true, file: { select: { mimeType: true } }, comments: { select: { text: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
+        select: { id: true, folderId: true, clientFavorite: true, originalWidth: true, originalHeight: true, file: { select: { mimeType: true } }, comments: { select: { text: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
         orderBy: { position: 'asc' },
       }),
       this.prisma.selectionFolder.findMany({ where: { selectionId: s.id }, orderBy: [{ position: 'asc' }, { name: 'asc' }], select: { id: true, name: true } }),

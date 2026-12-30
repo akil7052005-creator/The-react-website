@@ -8,6 +8,7 @@ import { clientApi, clientFileUrl } from '../../../lib/clientSession'
 import { APP_NAME } from '../../../lib/env'
 import { toastError } from '../../../lib/query'
 import { clientKey, ClientGate, itemsKey, noSave, SelectedCounter, SubmitSelection, SubmittedBanner } from './ClientParts'
+import { StableGrid } from './StableGrid'
 
 type Change = Partial<Pick<MediaItem, 'selected' | 'note'>>
 
@@ -108,7 +109,8 @@ function Tile({ item, index, selection, onOpen, onPatch }: { item: MediaItem; in
     <div className={`cp-tile${item.selected ? ' is-selected' : ''}`} data-testid="cp-tile">
       <button type="button" className="cp-tile-open" onClick={onOpen} aria-label={`Open ${item.type === 'video' ? 'video' : 'photo'} ${index + 1}`}>
         {item.type === 'photo' ? (
-          <img src={src} alt="" loading="lazy" onLoad={(e) => e.currentTarget.classList.add('loaded')} {...noSave} />
+          // width and height (when known) let the browser keep the photo's exact space before the picture arrives.
+          <img src={src} alt="" width={item.width ?? undefined} height={item.height ?? undefined} loading="lazy" onLoad={(e) => e.currentTarget.classList.add('loaded')} {...noSave} />
         ) : (
           <>
             <video src={`${src}#t=0.1`} preload="metadata" muted playsInline tabIndex={-1} {...noSave} />
@@ -321,11 +323,9 @@ function FolderPage({ selection, folderId }: { selection: ClientSelectionDto; fo
         ) : list.length === 0 ? (
           <p className="cp-empty">This folder is empty.</p>
         ) : (
-          <div className="cp-grid">
-            {list.map((it, i) => (
-              <Tile key={it.id} item={it} index={i} selection={selection} onOpen={() => setOpen(i)} onPatch={(ch) => void patch(it, ch)} />
-            ))}
-          </div>
+          <StableGrid items={list}>
+            {(it, i) => <Tile item={it} index={i} selection={selection} onOpen={() => setOpen(i)} onPatch={(ch) => void patch(it, ch)} />}
+          </StableGrid>
         )}
         <div ref={sentinel} className="cp-sentinel" aria-hidden="true" />
         {isFetchingNextPage && (
