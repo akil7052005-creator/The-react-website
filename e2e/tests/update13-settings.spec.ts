@@ -22,7 +22,8 @@ test('sidebar: Dashboard alone, then Services, Business, Plans & Wallet (one ope
     await openNavGroup(page, group)
     return sidebar.locator(`#nav-group-${id} .nav-link > span:first-of-type`).allInnerTexts()
   }
-  expect(await items('Services', 'services')).toEqual(['Photo Selection'])
+  // "Face Recognition" sits under Services only while FACE_RECOGNITION_ENABLED is on (it is on for the live site).
+  expect((await items('Services', 'services')).filter((t) => t !== 'Face Recognition')).toEqual(['Photo Selection'])
   // "Reviews" sits between Reports and My Website only while REVIEWS_ENABLED is on.
   expect((await items('Business', 'business')).filter((t) => t !== 'Reviews')).toEqual(['Booking & Quotation', 'Billing', 'Expenses', 'Reminders', 'Team members', 'Reports', 'My Website'])
   expect(await items('Plans & Wallet', 'plans-wallet')).toEqual(['All Subscriptions', 'My Subscription', 'VIP', 'Refer & Earn', 'WhatsApp Credit'])

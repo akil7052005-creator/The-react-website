@@ -74,9 +74,13 @@ test('the sidebar keeps its size while the mouse moves over its links and while 
   }
   await page.mouse.move(700, 400)
   await expect(card).toHaveCount(0)
-  await sidebar.getByRole('link', { name: 'Go All-Access' }).hover().catch(() => undefined)
-  await page.waitForTimeout(500)
-  await check('upsell hovered')
+  // The upsell card is only there for a studio that is not on VIP (the seeded demo studio is on VIP, so it may be absent).
+  const upsell = sidebar.getByRole('link', { name: 'Go All-Access' })
+  if ((await upsell.count()) > 0) {
+    await upsell.hover()
+    await page.waitForTimeout(500)
+    await check('upsell hovered')
+  }
 
   // Pick pages from the groups: the size stays the same on every page.
   const picks: [string, string][] = [

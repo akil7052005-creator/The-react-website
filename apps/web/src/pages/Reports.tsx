@@ -31,7 +31,7 @@ const TABS = [
 const about = (title: string, icon: string, summary: string) => ({ title, icon, summary })
 const ABOUT = {
   collected: about('Revenue collected', 'check2-circle', 'Money received in the period, on the invoices the Billing page counts. Money noted on a booking with no invoice is not in it.'),
-  outstanding: about('Revenue outstanding', 'hourglass-split', 'Billing’s “Outstanding” for invoices issued in the period: unpaid and not yet due. Overdue is shown under Revenue.'),
+  outstanding: about('Revenue outstanding', 'hourglass-split', 'Billing’s “Outstanding” for invoices issued in the period: everything still owed, including any past its due date (shown as “of which … overdue”).'),
   expenses: about('Expenses', 'wallet2', 'The Expenses page’s total (paid and pending) for entries dated in the period.'),
   profit: about('Profit', 'graph-up-arrow', 'Revenue collected minus expenses, paid and pending.'),
   bookings: about('Bookings', 'journal-bookmark', 'Bookings whose event date is in the period.'),
@@ -96,7 +96,7 @@ function JobModal({ job, onClose }: { job: string; onClose: () => void }) {
         <div className="stack" data-testid="report-job">
           <div className="rp-figures">
             <Figure label="Revenue collected" value={formatMoney(d.collectedPaise)} />
-            <Figure label="Outstanding" value={formatMoney(d.outstandingPaise)} />
+            <Figure label="Not yet due" value={formatMoney(d.outstandingPaise)} />
             <Figure label="Overdue" value={formatMoney(d.overduePaise)} />
             <Figure label="Expenses" value={formatMoney(d.expensePaise)} />
             <Figure label="Profit" value={formatMoney(d.profitPaise)} />
@@ -288,7 +288,14 @@ function Reports() {
         <>
           <div className="grid grid-3" data-testid="report-kpis">
             <StatCard icon="check2-circle" label="Revenue collected" value={money(d?.revenue.collectedPaise)} tone="green" tooltip={ABOUT.collected} />
-            <StatCard icon="hourglass-split" label="Revenue outstanding" value={money(d?.revenue.outstandingPaise)} tone="gold" tooltip={ABOUT.outstanding} />
+            <StatCard
+              icon="hourglass-split"
+              label="Revenue outstanding"
+              value={money(d ? d.revenue.outstandingPaise + d.revenue.overduePaise : undefined)}
+              sub={d && d.revenue.overduePaise > 0 ? `of which ${money(d.revenue.overduePaise)} overdue` : undefined}
+              tone="gold"
+              tooltip={ABOUT.outstanding}
+            />
             <StatCard icon="wallet2" label="Expenses (paid + pending)" value={money(d?.expenses.totalPaise)} tone="wine" tooltip={ABOUT.expenses} />
             <StatCard icon="graph-up-arrow" label="Profit" value={money(d?.profitPaise)} tone="green" tooltip={ABOUT.profit} />
             <StatCard icon="journal-bookmark" label="Bookings" value={d ? d.bookings : '—'} tone="wine" tooltip={ABOUT.bookings} />
@@ -300,10 +307,10 @@ function Reports() {
           ) : (
             <div>
               <div {...panel('revenue')}>
-                <Card title="Revenue" subtitle="Collected counts money on the day it was received. Outstanding and overdue count invoices issued in the period.">
+                <Card title="Revenue" subtitle="Collected counts money on the day it was received. Not yet due and overdue count invoices issued in the period; together they are Outstanding.">
                   <div className="rp-figures">
                     <Figure label="Collected" value={formatMoney(d.revenue.collectedPaise)} />
-                    <Figure label="Outstanding" value={formatMoney(d.revenue.outstandingPaise)} />
+                    <Figure label="Not yet due" value={formatMoney(d.revenue.outstandingPaise)} />
                     <Figure label="Overdue" value={formatMoney(d.revenue.overduePaise)} />
                   </div>
                   <TrendChart label="Revenue collected" labels={labels} titles={titles} series={[{ ...revenue, name: 'Collected' }]} />
