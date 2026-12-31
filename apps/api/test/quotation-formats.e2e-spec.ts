@@ -140,11 +140,25 @@ describe('Quotation templates and more than one event', () => {
       await A.agent.put(`${api}/formats/default`).send({ formatId: '8c1e0c2e-5a53-4a52-9a0e-3a3a3a3a3a3a' }).expect(404)
     })
 
-    it('a studio can have at most 20 templates', async () => {
+    it('a studio can keep at most 3 templates besides Classic; deleting one makes room, the others stay', async () => {
       const have = ((await A.agent.get(`${api}/formats`).expect(200)).body as Format[]).length
-      for (let i = have; i < 20; i++) await A.agent.post(`${api}/formats`).send({ name: `Template ${i}`, config: {} }).expect(201)
+      expect(have).toBeLessThanOrEqual(3)
+      for (let i = have; i < 3; i++) await A.agent.post(`${api}/formats`).send({ name: `Template ${i}`, config: {} }).expect(201)
       const over = await A.agent.post(`${api}/formats`).send({ name: 'One too many', config: {} }).expect(400)
-      expect(over.body.error.message).toMatch(/at most 20/i)
+      expect(over.body.error.message).toMatch(/at most 3 templates besides Classic/i)
+      // The count is per studio: the other studio can still add its own.
+      const bExtra = (await B.agent.post(`${api}/formats`).send({ name: 'B second', config: {} }).expect(201)).body as Format
+      await B.agent.delete(`${api}/formats/${bExtra.id}`).expect(204)
+      // Editing a full set is still fine (it is not a new one).
+      const full = (await A.agent.get(`${api}/formats`).expect(200)).body as Format[]
+      expect(full).toHaveLength(3)
+      await A.agent.put(`${api}/formats/${full[0].id}`).send({ name: full[0].name, config: full[0].config }).expect(200)
+      // Deleting one makes room for exactly one more.
+      const spare = full.find((x) => /^Template \d+$/.test(x.name)) ?? full[2]
+      await A.agent.delete(`${api}/formats/${spare.id}`).expect(204)
+      const again = (await A.agent.post(`${api}/formats`).send({ name: 'Fits now', config: {} }).expect(201)).body as Format
+      await A.agent.post(`${api}/formats`).send({ name: 'Over again', config: {} }).expect(400)
+      await A.agent.delete(`${api}/formats/${again.id}`).expect(204)
       // Tidy: leave the two real ones.
       const all = (await A.agent.get(`${api}/formats`).expect(200)).body as Format[]
       for (const f of all.filter((x) => /^Template \d+$/.test(x.name))) await A.agent.delete(`${api}/formats/${f.id}`).expect(204)
@@ -163,6 +177,8 @@ describe('Quotation templates and more than one event', () => {
       expect(dSame).not.toHaveProperty('format')
       // And it hashes like the plain one made from the same words, so a template that changes nothing regenerates nothing.
       expect((await render(withSame.id)).hash).toBe((await render(plain.id)).hash)
+      // Tidy (a studio keeps at most 3 templates, and later tests make their own).
+      await A.agent.delete(`${api}/formats/${same.id}`).expect(204)
     })
 
     it('a quotation with a template: the image gets its settings; preview shows them too', async () => {

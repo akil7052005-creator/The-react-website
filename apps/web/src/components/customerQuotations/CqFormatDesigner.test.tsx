@@ -184,6 +184,49 @@ describe('Quotations → Customize format', () => {
     expect((vi.mocked(api.post).mock.calls[0] as [string, { name: string }])[1].name).toBe('Wine premium copy')
   })
 
+  it('a studio keeps at most 3 templates: the count shows, and at 3 nothing new can be added', async () => {
+    serve([fmt('f1', 'One', {}, true), fmt('f2', 'Two')])
+    const { unmount } = renderPage(<CqFormatDesigner onClose={() => undefined} />)
+    await screen.findByLabelText('Template name')
+    expect(screen.getByTestId('cqd-count')).toHaveTextContent('2 of 3 templates')
+    expect(screen.getByRole('button', { name: /Save as new template/ })).toBeEnabled()
+    unmount()
+
+    serve([fmt('f1', 'One', {}, true), fmt('f2', 'Two'), fmt('f3', 'Three')])
+    renderPage(<CqFormatDesigner onClose={() => undefined} />)
+    await screen.findByLabelText('Template name')
+    expect(screen.getByTestId('cqd-count')).toHaveTextContent('3 of 3 templates · delete one to add another')
+    expect(screen.getByRole('button', { name: /Save as new template/ })).toBeDisabled()
+    // New template says why it cannot, and stays on the open template.
+    await userEvent.click(screen.getByRole('button', { name: /New template/ }))
+    expect(screen.getByLabelText('Template')).toHaveValue('f1')
+    // Saving changes to an open one is still fine.
+    await userEvent.type(screen.getByLabelText('Title: Total'), 'Sum')
+    expect(save()).toBeEnabled()
+  })
+
+  it('opened from the quotation form to add one: a new template (a copy of the picked one), nothing is replaced, and the form is told which was saved', async () => {
+    serve([fmt('f1', 'Wine premium', { labels: { total: 'GRAND TOTAL' } }, true), fmt('f2', 'Plain')])
+    vi.mocked(api.post).mockImplementation(async (_u: string, body: unknown) => ({ ...fmt('f9', (body as { name: string }).name), config: (body as { config: CqFormatConfig }).config }) as never)
+    const onSaved = vi.fn()
+    renderPage(<CqFormatDesigner onClose={() => undefined} startNew={{ fromId: 'f1' }} onSaved={onSaved} />)
+    expect(await screen.findByLabelText('Template name')).toHaveValue('Template 3')
+    expect(screen.getByLabelText('Template')).toHaveValue('new')
+    expect(screen.getByLabelText('Title: Total')).toHaveValue('GRAND TOTAL')
+    // An untouched new template can be saved as it is; it is created, never put over another.
+    await userEvent.click(save())
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1))
+    expect(api.put).not.toHaveBeenCalled()
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'f9', name: 'Template 3' }))
+  })
+
+  it('opened to add one from Classic (nothing picked): the new template starts as the original design', async () => {
+    serve([fmt('f1', 'Wine premium', { labels: { total: 'GRAND TOTAL' } }, true)])
+    renderPage(<CqFormatDesigner onClose={() => undefined} startNew={{}} />)
+    expect(await screen.findByLabelText('Template name')).toHaveValue('Template 2')
+    expect(screen.getByLabelText('Title: Total')).toHaveValue('')
+  })
+
   it('leaving a template with unsaved changes asks first', async () => {
     serve([fmt('f1', 'Wine premium', {}, true), fmt('f2', 'Plain')])
     renderPage(<CqFormatDesigner onClose={() => undefined} />)

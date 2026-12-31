@@ -253,7 +253,7 @@ export class CustomerQuotationsService {
 
   async createFormat(studioId: string, body: CqFormatBody): Promise<CqFormatDto> {
     await this.usage.assertWritable(studioId)
-    if ((await this.prisma.quotationFormat.count({ where: { studioId } })) >= CQ_FORMATS_MAX) throw badRequest(`You can have at most ${CQ_FORMATS_MAX} templates`)
+    if ((await this.prisma.quotationFormat.count({ where: { studioId } })) >= CQ_FORMATS_MAX) throw badRequest(`You can have at most ${CQ_FORMATS_MAX} templates besides Classic. Delete one to add another.`)
     await this.assertFreeName(studioId, body.name)
     const f = await this.prisma.quotationFormat.create({ data: { studioId, name: body.name, config: body.config as unknown as Prisma.InputJsonValue } })
     return this.formatDto(f)

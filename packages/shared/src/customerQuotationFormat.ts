@@ -5,7 +5,8 @@ import { z } from 'zod'
 // a quotation with no format shows exactly the design it always had. Only fixed choices are allowed here (a hex colour,
 // a section name, short plain text), so nothing a studio types can change the page's code.
 
-export const CQ_FORMATS_MAX = 20
+/** Templates a studio can keep (Classic, the built-in design, is not counted). */
+export const CQ_FORMATS_MAX = 3
 export const CQ_FORMAT_NAME_MAX = 40
 export const CQ_LABEL_MAX = 40
 

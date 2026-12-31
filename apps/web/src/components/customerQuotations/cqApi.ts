@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CQ_FORMATS_MAX } from '@weddyzone/shared'
 import type { BookingDto, CqBrandingDto, CqDefaultsDto, CqFormatDto, CqRenderData, CqRenderInfoDto, CqSuggestionDto, CustomerQuotationDetailDto, CustomerQuotationDto, Paginated } from '@weddyzone/shared'
 import { useMeQuery } from '../../auth/AuthProvider'
 import { api } from '../../lib/api'
@@ -52,6 +53,9 @@ export function useEnquiryFormsHidden() {
   const f = useMeQuery({ cached: true }).data?.features
   return f?.customerQuotations === true && f.enquiryFormsUiHidden === true
 }
+
+/** Shown when a studio already keeps the most templates it can (Classic is not counted). */
+export const CQ_LIMIT_MESSAGE = `You can keep ${CQ_FORMATS_MAX} templates besides Classic. Delete one to add another.`
 
 export const cqKeys = {
   all: ['customer-quotations'] as const,

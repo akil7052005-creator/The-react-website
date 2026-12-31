@@ -239,11 +239,21 @@
 /* The template picker in the quotation form's footer (the empty space left of Save draft). */
 .cq-tpl {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-right: auto;
   font-size: 0.85rem;
   font-weight: 600;
+}
+.cq-tpl-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* "Add" on a wide footer (so the buttons stay on one line), "Add template" on a phone. */
+.cq-tpl-long {
+  display: none;
 }
 .cq-tpl select,
 .cqd-pick select,
@@ -271,6 +281,12 @@
   .cq-tpl {
     width: 100%;
   }
+  .cq-tpl-pick {
+    flex: 1 1 100%;
+  }
+  .cq-tpl-long {
+    display: inline;
+  }
   .cq-tpl select {
     flex: 1;
     max-width: none;
@@ -289,6 +305,12 @@
 }
 
 /* Customize format window */
+.cqd-count {
+  align-self: flex-end;
+  padding-bottom: 12px;
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
 .cqd-top {
   display: flex;
   flex-wrap: wrap;

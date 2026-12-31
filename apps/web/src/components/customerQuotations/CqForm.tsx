@@ -1,6 +1,7 @@
 import {
   CQ_DESCRIPTIONS_MAX,
   CQ_EVENTS_MAX,
+  CQ_FORMATS_MAX,
   CQ_ICON_SVG,
   CQ_ITEMS_MAX,
   cqIconFor,
@@ -16,11 +17,12 @@ import {
   type CustomerQuotationInput,
 } from '@weddyzone/shared'
 import { useQueryClient } from '@tanstack/react-query'
-import { memo, useCallback, useEffect, useMemo, useState, type DragEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { get, useFieldArray, useFormState, useWatch, type FieldValues, type UseFormReturn } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { toastError } from '../../lib/query'
 import { formatDate } from '../../utils/format'
 import { applyApiErrors, FieldShell, TextField, useGuardedClose, useZodForm } from '../form/form'
 import { SuggestField } from '../form/SuggestField'
@@ -28,7 +30,8 @@ import { Modal, useConfirm } from '../Modal'
 import { categoryKeys, useStudioCategories } from '../categories/categoriesApi'
 import { CategoryManager, NewServiceForm } from '../categories/ServiceCategories'
 import { CardSkeleton, ErrorState, Spinner } from '../ui'
-import { fetchPreview, generateCq, useCqDefaults, useCustomerSuggestions, useRefreshCq, type CustomerSuggestion } from './cqApi'
+import { CqFormatDesigner } from './CqFormatDesigner'
+import { CQ_LIMIT_MESSAGE, fetchPreview, generateCq, useCqDefaults, useCustomerSuggestions, useRefreshCq, type CustomerSuggestion } from './cqApi'
 
 type Form = ReturnType<typeof useZodForm<typeof customerQuotationSchema>>
 
@@ -516,6 +519,81 @@ function Items({ form }: { form: Form }) {
   )
 }
 
+/**
+ * The Template box in the footer: pick a template for this quotation, add one (Customize format opens on a new template,
+ * so nothing that exists is replaced; the new one is picked here when it is saved) or remove the picked one.
+ */
+function TemplateBox({ form, formats, disabled }: { form: Form; formats: CqDefaultsDto['formats']; disabled: boolean }) {
+  const confirm = useConfirm()
+  const refresh = useRefreshCq()
+  const current = useWatch({ control: form.control, name: 'formatId' }) as string | undefined
+  const [adding, setAdding] = useState(false)
+  /** The template just saved in Customize format, picked here as soon as the list has it. */
+  const added = useRef<string | null>(null)
+  const open = formats.find((f) => f.id === current)
+
+  useEffect(() => {
+    if (added.current && formats.some((f) => f.id === added.current)) {
+      form.setValue('formatId', added.current, { shouldDirty: true })
+      added.current = null
+    }
+  }, [formats, form])
+  // The picked template was deleted (here or in Customize format): this quotation is Classic again.
+  useEffect(() => {
+    if (current && !formats.some((f) => f.id === current)) form.setValue('formatId', '')
+  }, [current, formats, form])
+
+  const add = () => (formats.length >= CQ_FORMATS_MAX ? toast.error(CQ_LIMIT_MESSAGE) : setAdding(true))
+  const remove = () => {
+    if (!open) return
+    void confirm({
+      title: `Remove “${open.name}”?`,
+      message: 'The template is deleted for good. Quotations that use it go back to the Classic design the next time their image is made. Images already sent stay as they are.',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+      icon: 'trash',
+      onConfirm: async () => {
+        try {
+          await api.delete(`/customer-quotations/formats/${open.id}`)
+          form.setValue('formatId', '')
+          await refresh()
+          toast.success(`Template “${open.name}” removed`)
+        } catch (err) {
+          toastError(err)
+          throw err
+        }
+      },
+    })
+  }
+
+  return (
+    <div className="cq-tpl">
+      <label className="cq-tpl-pick">
+        <span>Template</span>
+        <select aria-label="Template" {...form.register('formatId')} disabled={disabled}>
+          <option value="">Classic</option>
+          {formats.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {open && (
+        <button type="button" className="icon-btn rm-danger" onClick={remove} disabled={disabled} aria-label={`Remove template ${open.name}`} title="Remove this template">
+          <i className="bi bi-trash" />
+        </button>
+      )}
+      <button type="button" className="btn btn-ghost btn-sm" onClick={add} disabled={disabled} aria-label="Add template" title="Add a template (opens Customize format)" data-testid="cq-add-template">
+        <i className="bi bi-plus-lg" /> <span>
+          Add<span className="cq-tpl-long"> template</span>
+        </span>
+      </button>
+      {adding && <CqFormatDesigner onClose={() => setAdding(false)} startNew={{ fromId: open?.id }} onSaved={(t) => (formats.some((f) => f.id === t.id) ? form.setValue('formatId', t.id, { shouldDirty: true }) : (added.current = t.id))} />}
+    </div>
+  )
+}
+
 function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: CustomerQuotationDetailDto | null; defaults: CqDefaultsDto; onClose: () => void; onGenerated: (q: CustomerQuotationDetailDto) => void }) {
   const refresh = useRefreshCq()
   const qc = useQueryClient()
@@ -598,17 +676,7 @@ function CqFormBody({ quotation, defaults, onClose, onGenerated }: { quotation: 
       className="qt-modal cq-modal"
       footer={
         <>
-          <label className="cq-tpl">
-            <span>Template</span>
-            <select aria-label="Template" {...form.register('formatId')} disabled={busy !== null}>
-              <option value="">Classic</option>
-              {defaults.formats.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <TemplateBox form={form} formats={defaults.formats} disabled={busy !== null} />
           <button type="button" className="btn btn-ghost" onClick={() => void run('save')} disabled={busy !== null}>
             {busy === 'save' ? <Spinner size={14} /> : <i className="bi bi-save" />} Save draft
           </button>

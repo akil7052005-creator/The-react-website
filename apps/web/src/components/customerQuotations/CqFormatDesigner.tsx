@@ -30,7 +30,7 @@ import { Modal, useConfirm } from '../Modal'
 import { Spinner } from '../ui'
 import { cqSampleData } from './cqSample'
 import { renderQuoteJpeg } from './renderQuote'
-import { useCqDefaults, useCqFormats, useRefreshCq } from './cqApi'
+import { CQ_LIMIT_MESSAGE, useCqDefaults, useCqFormats, useRefreshCq } from './cqApi'
 
 // Quotations → Customize format: the studio makes its own quotation templates (colours, the order of the parts, what
 // shows, and every heading) and sees them change live. A template is picked per quotation in the quotation form.
@@ -44,6 +44,10 @@ const HEX = /^#[0-9a-fA-F]{6}$/
 const CLASSIC = 'classic'
 const NEW = 'new'
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** Open the window on a new template (copied from the template with this id, or from Classic). */
+export interface StartNew {
+  fromId?: string
+}
 
 const COLOURS: { key: CqColourKey; label: string; hint: string }[] = [
   { key: 'brand', label: 'Main colour', hint: 'Table heading, Total box and the contact footer' },
@@ -133,14 +137,23 @@ function Preview({ data }: { data: CqRenderData }) {
   )
 }
 
-function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defaults: CqDefaultsDto | undefined; onClose: () => void }) {
+/** A free name for a new template: "Template 2", "Template 3", … */
+const nextName = (formats: CqFormatDto[]) => {
+  let n = formats.length + 1
+  while (formats.some((f) => f.name.toLowerCase() === `template ${n}`)) n++
+  return `Template ${n}`
+}
+
+function Designer({ formats, defaults, onClose, startNew, onSaved }: { formats: CqFormatDto[]; defaults: CqDefaultsDto | undefined; onClose: () => void; startNew?: StartNew; onSaved?: (f: CqFormatDto) => void }) {
   const refresh = useRefreshCq()
   const confirm = useConfirm()
-  const start = formats.find((f) => f.isDefault) ?? formats[0]
+  // Opened to add a template (from the quotation form): start on a new one, a copy of the one the form had (or Classic).
+  const adding = startNew && formats.length < CQ_FORMATS_MAX ? { name: nextName(formats), config: formats.find((f) => f.id === startNew.fromId)?.config ?? CQ_DEFAULT_FORMAT, isDefault: false } : null
+  const start = adding ? undefined : (formats.find((f) => f.isDefault) ?? formats[0])
   const [selected, setSelected] = useState<string>(start?.id ?? NEW)
-  const [draft, setDraft] = useState<Draft>(() => (start ? { name: start.name, config: start.config, isDefault: start.isDefault } : { name: 'My template', config: CQ_DEFAULT_FORMAT, isDefault: false }))
+  const [draft, setDraft] = useState<Draft>(() => adding ?? (start ? { name: start.name, config: start.config, isDefault: start.isDefault } : { name: 'My template', config: CQ_DEFAULT_FORMAT, isDefault: false }))
   /** What a not-yet-saved template started as, so an untouched one is not "unsaved work". */
-  const [fresh, setFresh] = useState<Draft | null>(() => (start ? null : { name: 'My template', config: CQ_DEFAULT_FORMAT, isDefault: false }))
+  const [fresh, setFresh] = useState<Draft | null>(() => adding ?? (start ? null : { name: 'My template', config: CQ_DEFAULT_FORMAT, isDefault: false }))
   const [two, setTwo] = useState(false)
   const [busy, setBusy] = useState<'save' | 'delete' | 'image' | null>(null)
   const [nameError, setNameError] = useState<string | null>(null)
@@ -169,15 +182,14 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
     setDraft(f ? { name: f.name, config: f.config, isDefault: f.isDefault } : { name: 'Classic', config: CQ_DEFAULT_FORMAT, isDefault: false })
   }
 
+  const full = formats.length >= CQ_FORMATS_MAX
   const newTemplate = async () => {
-    if (formats.length >= CQ_FORMATS_MAX) return toast.error(`You can have at most ${CQ_FORMATS_MAX} templates`)
+    if (full) return toast.error(CQ_LIMIT_MESSAGE)
     if (dirty && !(await discard())) return
     // A copy of what is on screen, with a free name.
-    let n = formats.length + 1
-    while (formats.some((f) => f.name.toLowerCase() === `template ${n}`)) n++
     setSelected(NEW)
     setNameError(null)
-    const copy = { name: `Template ${n}`, config: draft.config, isDefault: false }
+    const copy = { name: nextName(formats), config: draft.config, isDefault: false }
     setFresh(copy)
     setDraft(copy)
   }
@@ -213,6 +225,8 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
         await api.put('/customer-quotations/formats/default', { formatId: want ? f.id : null })
         f = { ...f, isDefault: want }
       }
+      // Told before the lists are fetched again, so the quotation form can pick it as soon as its list has it.
+      onSaved?.(f)
       await refresh()
       setSelected(f.id)
       setDraft({ name: f.name, config: f.config, isDefault: f.isDefault })
@@ -329,7 +343,7 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
           </button>
           {!isClassic && saved && (
             // An open template: change it, or keep it and make another one from what is on screen.
-            <button type="button" className="btn btn-ghost" onClick={() => void save(true)} disabled={busy !== null || !nameOk}>
+            <button type="button" className="btn btn-ghost" onClick={() => void save(true)} disabled={busy !== null || !nameOk || full} title={full ? CQ_LIMIT_MESSAGE : undefined}>
               <i className="bi bi-files" /> Save as new template
             </button>
           )}
@@ -358,6 +372,9 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void newTemplate()} disabled={busy !== null}>
           <i className="bi bi-plus-lg" /> New template
         </button>
+        <small className="cqd-count" data-testid="cqd-count">
+          {formats.length} of {CQ_FORMATS_MAX} templates{full ? ' · delete one to add another' : ''}
+        </small>
         {!isClassic && (
           <label className="cqd-name">
             <span>Name</span>
@@ -509,7 +526,7 @@ function Designer({ formats, defaults, onClose }: { formats: CqFormatDto[]; defa
 }
 
 /** The window behind the Customize format button on the Quotations page. */
-export function CqFormatDesigner({ onClose }: { onClose: () => void }) {
+export function CqFormatDesigner({ onClose, startNew, onSaved }: { onClose: () => void; startNew?: StartNew; onSaved?: (f: CqFormatDto) => void }) {
   const formats = useCqFormats()
   const defaults = useCqDefaults()
   if (formats.isPending)
@@ -528,5 +545,5 @@ export function CqFormatDesigner({ onClose }: { onClose: () => void }) {
         </p>
       </Modal>
     )
-  return <Designer formats={formats.data} defaults={defaults.data} onClose={onClose} />
+  return <Designer formats={formats.data} defaults={defaults.data} onClose={onClose} startNew={startNew} onSaved={onSaved} />
 }

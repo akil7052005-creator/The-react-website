@@ -186,6 +186,71 @@ test('editing keeps both events and the template; removing an event asks first; 
   await expect(row).not.toContainText('more event')
 })
 
+test('in New customer quotation: Add template opens Customize format on a new one (nothing replaced) and picks it; Remove deletes the picked one; at 3 templates Add says so', async ({ page }) => {
+  await openQuotations(page)
+  await page.getByRole('button', { name: 'New customer quotation' }).first().click()
+  const form = page.getByRole('dialog', { name: 'New customer quotation' })
+  const tpl = form.getByLabel('Template', { exact: true })
+  await expect(tpl.locator('option:checked')).toHaveText(template)
+  const add = form.getByTestId('cq-add-template')
+  const d = designer(page)
+
+  // Add: Customize format opens on a NEW template (a copy of the picked one), not on the existing one.
+  const addOne = async (name: string, total: string) => {
+    await add.click()
+    await expect(d).toBeVisible()
+    await expect(d.getByLabel('Template', { exact: true })).toHaveValue('new')
+    await expect(d.getByLabel('Template name')).toHaveValue(/^Template \d+$/)
+    await d.getByLabel('Template name').fill(name)
+    await d.getByLabel('Title: Total').fill(total)
+    await d.getByRole('button', { name: /Save template/ }).click()
+    await expect(page.getByText(`Template “${name}” saved`)).toBeVisible()
+    await d.locator('footer').getByRole('button', { name: 'Close' }).click()
+    await expect(d).toHaveCount(0)
+    // The one just saved is the one picked in the form.
+    await expect(tpl.locator('option:checked')).toHaveText(name)
+  }
+  await addOne(`${template} Two`, 'Package price')
+  await expect(tpl.locator('option')).toHaveText(['Classic', template, `${template} Two`])
+  // Nothing was replaced: the first template keeps its own settings (no Total heading of its own).
+  const list = (await (await page.request.get('/api/v1/customer-quotations/formats')).json()) as { name: string; config: { labels: Record<string, string> } }[]
+  expect(list.map((f) => f.name)).toEqual([template, `${template} Two`])
+  expect(list[0].config.labels.total).toBeUndefined()
+  expect(list[1].config.labels.total).toBe('Package price')
+
+  await addOne(`${template} Three`, 'Sum')
+  await expect(tpl.locator('option')).toHaveCount(4) // Classic + 3
+
+  // At 3 templates (besides Classic): Add says so and opens nothing; Customize format shows the count.
+  await add.click()
+  await expect(page.getByText(/You can keep 3 templates besides Classic/).first()).toBeVisible()
+  await expect(d).toHaveCount(0)
+
+  // Remove: the picked one (asks first), then Classic is picked and Add works again.
+  await form.getByRole('button', { name: `Remove template ${template} Three` }).click()
+  await page.getByRole('dialog', { name: `Remove “${template} Three”?` }).getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByText(`Template “${template} Three” removed`)).toBeVisible()
+  await expect(tpl.locator('option')).toHaveText(['Classic', template, `${template} Two`])
+  await expect(tpl).toHaveValue('')
+  await expect(form.getByRole('button', { name: /^Remove template/ })).toHaveCount(0) // nothing to remove on Classic
+  await add.click()
+  await expect(d).toBeVisible()
+  await expect(d.getByTestId('cqd-count')).toHaveText('2 of 3 templates')
+  await d.locator('footer').getByRole('button', { name: 'Close' }).click()
+
+  // Remove one that is not the last; the default one stays.
+  await tpl.selectOption({ label: `${template} Two` })
+  await form.getByRole('button', { name: `Remove template ${template} Two` }).click()
+  await page.getByRole('dialog', { name: `Remove “${template} Two”?` }).getByRole('button', { name: 'Remove' }).click()
+  await expect(tpl.locator('option')).toHaveText(['Classic', template])
+  const after = (await (await page.request.get('/api/v1/customer-quotations/formats')).json()) as { name: string }[]
+  expect(after.map((f) => f.name)).toEqual([template])
+  // Picking a template made the form "changed": closing asks first.
+  await form.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('dialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard' }).click({ timeout: 3000 }).catch(() => undefined)
+  await expect(form).toHaveCount(0)
+})
+
 test('deleting a template: quotations that used it fall back to Classic; the form shows it', async ({ page }) => {
   await openQuotations(page)
   await page.getByRole('button', { name: 'Customize format' }).click()
