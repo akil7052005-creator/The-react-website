@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import type { FaceGalleryDto } from '@weddyzone/shared'
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
+import { findRemembered, forgetGallery } from '../../components/face/guestMemory'
 import { Spinner } from '../../components/ui'
 import { api, isApiError } from '../../lib/api'
 import { galleryRefreshMs } from '../../components/face/galleryRefresh'
@@ -27,7 +28,15 @@ export default function FaceGallery() {
   })
   const [open, setOpen] = useState<number | null>(null)
   const [deleted, setDeleted] = useState(false)
+  // The event link this phone registered this guest through, if it did: the way back to the form for someone else (or again).
+  const [remembered] = useState(() => findRemembered(token))
+  const gone = q.isError && isApiError(q.error) && q.error.status === 404
   const photos = q.data?.photos ?? []
+
+  // This page no longer exists (expired or deleted): the phone stops sending the event link here, so it asks for details again.
+  useEffect(() => {
+    if (gone) forgetGallery(token)
+  }, [gone, token])
 
   useEffect(() => {
     if (open === null) return
@@ -43,6 +52,7 @@ export default function FaceGallery() {
   async function deleteMine() {
     if (!window.confirm('Delete your selfie, phone number and this gallery now? This can’t be undone.')) return
     await api.post(`/public/face-gallery/${encodeURIComponent(token)}/delete`).catch(() => undefined)
+    forgetGallery(token)
     setDeleted(true)
   }
 
@@ -73,6 +83,11 @@ export default function FaceGallery() {
             <i className="bi bi-hourglass-bottom" aria-hidden="true" />
             <h1>This link has expired</h1>
             <p>Please ask the photographer if you still need your photos.</p>
+            {remembered && (
+              <Link className="btn btn-primary fg-big" to={`/f/${remembered.code}?new=1`}>
+                Register again
+              </Link>
+            )}
           </div>
         </main>
       )
@@ -117,6 +132,11 @@ export default function FaceGallery() {
           </li>
         ))}
       </ul>
+      {remembered && (
+        <Link className="link fg-delete" to={`/f/${remembered.code}?new=1`}>
+          Register someone else from this phone
+        </Link>
+      )}
       <button type="button" className="link fg-delete" onClick={() => void deleteMine()}>
         Delete my data
       </button>

@@ -1,6 +1,8 @@
-import { screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
 import type { FaceGalleryDto } from '@weddyzone/shared'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderPage } from '../../test/render'
 import FaceGallery from './FaceGallery'
 
@@ -50,5 +52,44 @@ describe('A guest’s link page (/p/<token>)', () => {
     expect(screen.getByText(/Available until/)).toBeInTheDocument()
     expect(screen.queryByText(/Live:/)).toBeNull()
     expect(screen.queryByText(/not ready yet/)).toBeNull()
+  })
+})
+
+describe('A guest’s link page and the phone’s memory of the event link', () => {
+  const tokenPath = '/p/tok-asha-aaaaaaaaaaaaaaaa'
+  const remember = () => localStorage.setItem('wm-face-del-evt1', JSON.stringify([{ name: 'Asha', phone: '9840033333', token: 'del', gallery: tokenPath }]))
+  const openAt = () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const router = createMemoryRouter([{ path: '/p/:token', element: <FaceGallery /> }], { initialEntries: [tokenPath] })
+    return render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+  }
+  beforeEach(() => localStorage.clear())
+
+  it('a phone that registered this guest offers "Register someone else", pointing at the form', async () => {
+    remember()
+    stubGallery({ live: true })
+    openAt()
+    const link = await screen.findByRole('link', { name: 'Register someone else from this phone' })
+    expect(link).toHaveAttribute('href', '/f/evt1?new=1')
+  })
+
+  it('a phone that did not register this guest (the link came from WhatsApp elsewhere) offers nothing extra', async () => {
+    stubGallery({ live: true })
+    openAt()
+    expect(await screen.findByText(/Hi Kavin/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Register someone else/ })).toBeNull()
+  })
+
+  it('a page that is gone says so, offers "Register again" and the phone stops sending the event link here', async () => {
+    remember()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })))
+    openAt()
+    expect(await screen.findByText('This link has expired')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Register again' })).toHaveAttribute('href', '/f/evt1?new=1')
+    await waitFor(() => expect(localStorage.getItem('wm-face-del-evt1')).toBeNull())
   })
 })

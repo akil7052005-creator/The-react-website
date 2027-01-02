@@ -1,8 +1,9 @@
 import { cleanFaceName, FACE_NAME_MAX, FACE_SIDE_LABELS, FACE_SIDES, faceRegisterSchema, faceRetentionIsNever, sameFaceName, type FacePageDto, type FaceRegisterResultDto } from '@weddyzone/shared'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { loadFaceFinder, warmUpFaceFinder } from '../../components/face/engine'
 import FaceGuide from '../../components/face/FaceGuide'
+import { memoryKey, readMine, store, type Mine } from '../../components/face/guestMemory'
 import { ownWhatsappLink } from '../../components/face/guestWhatsapp'
 import { cropToFace, prepareSelfie, SelfieError } from '../../components/face/selfie'
 import { checkFrame, checkPhoto, type PhotoProblem, type Placing } from '../../components/face/selfieCheck'
@@ -65,36 +66,6 @@ const CLOSED: Record<Exclude<FacePageDto['state'], 'open'>, [string, string, str
   inactive: ['info-circle', 'Registration isn’t available', 'Please ask the photographer.'],
 }
 
-const store = {
-  get(k: string) {
-    try {
-      return localStorage.getItem(k)
-    } catch {
-      return null
-    }
-  },
-  set(k: string, v: string) {
-    try {
-      localStorage.setItem(k, v)
-    } catch {
-      /* private mode */
-    }
-  },
-  del(k: string) {
-    try {
-      localStorage.removeItem(k)
-    } catch {
-      /* private mode */
-    }
-  },
-}
-
-/**
- * Who was registered from this phone, each with their "Delete my data" token (older phones kept the token alone) and, when
- * the studio's live gallery is on, the path of their private photo page (`gallery`).
- */
-type Mine = { name: string; phone: string; token: string; gallery?: string }
-
 /** The page's address without the site in front of it, so it opens on whatever address this page was opened from. */
 const pathOf = (url: string | undefined) => {
   if (!url) return undefined
@@ -103,17 +74,6 @@ const pathOf = (url: string | undefined) => {
   } catch {
     return undefined
   }
-}
-function readMine(key: string): Mine[] {
-  const raw = store.get(key)
-  if (!raw) return []
-  try {
-    const list: unknown = JSON.parse(raw)
-    if (Array.isArray(list)) return list as Mine[]
-  } catch {
-    /* a token on its own */
-  }
-  return [{ name: '', phone: '', token: raw }]
 }
 const lastTen = (phone: string) => phone.replace(/\D/g, '').slice(-10)
 
@@ -201,10 +161,15 @@ function FrontCamera({ guide, onShot, onClose, onUnavailable }: { guide: boolean
 
 export default function FaceRegister() {
   const { code = '' } = useParams()
+  // "?new=1" (from the photos page's "Register someone else") opens the form even on a phone that registered before.
+  const [search] = useSearchParams()
+  const startNew = search.get('new') === '1'
   const [page, setPage] = useState<FacePageDto | null>(null)
   const [missing, setMissing] = useState(false)
   const [loadError, setLoadError] = useState(false)
-  const [step, setStep] = useState<Step>('welcome')
+  // A phone that registered for this event before does not start at the form: several people on it see who to open (the done
+  // screen), one person is taken straight to their own photos (see below).
+  const [step, setStep] = useState<Step>(() => (!startNew && readMine(memoryKey(code)).filter((m) => m.gallery).length > 1 ? 'done' : 'welcome'))
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [side, setSide] = useState('')
@@ -226,7 +191,7 @@ export default function FaceRegister() {
   const [deleted, setDeleted] = useState(false)
   const pickRef = useRef<HTMLInputElement>(null)
   const captureRef = useRef<HTMLInputElement>(null)
-  const tokenKey = `wm-face-del-${code}`
+  const tokenKey = memoryKey(code)
   const [mine, setMine] = useState(() => readMine(tokenKey))
   const keep = (list: Mine[]) => {
     setMine(list)
@@ -420,6 +385,9 @@ export default function FaceRegister() {
   }
 
   if (missing) return <NotFound />
+  // The link was sent to a phone that already registered for this event: open that guest's own photos, do not ask again.
+  const back = startNew ? [] : mine.filter((m) => m.gallery)
+  if (step === 'welcome' && back.length === 1) return <Navigate to={back[0]!.gallery!} replace />
   if (!page) {
     return (
       <main className="fg-page">
