@@ -75,7 +75,7 @@ function PreviewImage({ src, width, height, layout, logo, caption }: { src: stri
   )
 }
 
-type Rules = Pick<EventSettings, 'allowSelection' | 'downloadOn' | 'highQuality' | 'limitOn' | 'selectionLimit' | 'videoSelection'> & { linkExpiresOn: string }
+type Rules = Pick<EventSettings, 'allowSelection' | 'downloadOn' | 'highQuality' | 'limitOn' | 'selectionLimit'> & { linkExpiresOn: string }
 
 const rulesOf = (d: EventSettings): Rules => ({
   allowSelection: d.allowSelection,
@@ -83,7 +83,6 @@ const rulesOf = (d: EventSettings): Rules => ({
   highQuality: d.highQuality,
   limitOn: d.limitOn,
   selectionLimit: d.selectionLimit,
-  videoSelection: d.videoSelection,
   linkExpiresOn: d.galleryExpiresOn ?? '',
 })
 
@@ -103,7 +102,6 @@ function SelectionRules({ data, onSaved, selectionId }: { data: EventSettings; s
         downloadOn: draft.downloadOn,
         highQuality: draft.highQuality,
         limitOn: draft.limitOn,
-        videoSelection: draft.videoSelection,
         ...(draft.limitOn ? { selectionLimit: draft.selectionLimit } : {}),
         ...(draft.linkExpiresOn !== (data.galleryExpiresOn ?? '') ? { linkExpiresOn: draft.linkExpiresOn || null } : {}),
       })
@@ -122,7 +120,6 @@ function SelectionRules({ data, onSaved, selectionId }: { data: EventSettings; s
         <SwitchPill label="Allow client selection" checked={draft.allowSelection} onChange={(v) => set({ allowSelection: v })} testId="allowSelection" />
         <SwitchPill label="Allow download" checked={draft.downloadOn} onChange={(v) => set({ downloadOn: v })} testId="allowDownload" />
         <SwitchPill label="Show photos in high quality" checked={draft.highQuality} onChange={(v) => set({ highQuality: v })} testId="highQuality" />
-        <SwitchPill label="Allow video selection" checked={draft.videoSelection} onChange={(v) => set({ videoSelection: v })} testId="videoSelection" />
         <div className="ss-pill ss-limit">
           <label className="ss-inline">
             <span>Selection limit</span>
