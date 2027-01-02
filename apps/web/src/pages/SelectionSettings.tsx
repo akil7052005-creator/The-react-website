@@ -25,7 +25,7 @@ import { fileUrl } from '../lib/env'
 import { toastError } from '../lib/query'
 import { formatDate } from '../utils/format'
 
-type Bool = 'allowClientView' | 'downloadOn' | 'downloadAllFolder' | 'instagramFollow' | 'favoriteOption' | 'photoNotes' | 'videoDownload'
+type Bool = 'allowClientView' | 'downloadOn' | 'downloadAllFolder' | 'instagramFollow' | 'favoriteOption' | 'photoNotes'
 type Layout = { position: WatermarkPosition; sizePct: number; spacingPct: number; opacityPct: number; enabled: boolean }
 
 /** A blue/grey switch in a white pill. */
@@ -390,18 +390,6 @@ export default function SelectionSettings() {
             computer until delivery.
           </p>
           <CloudStorageMeter />
-          {data.addons.videoDownload ? (
-            <SwitchPill label="Video Download" checked={data.videoDownload} onChange={(v) => toggle('videoDownload', v)} testId="videoDownload" />
-          ) : (
-            <div className="ss-notice">
-              <span>
-                <strong>Video Download:</strong> Requires active Video add-on bundle.
-              </span>
-              <Link to="/subscriptions" className="ss-upgrade">
-                UPGRADE
-              </Link>
-            </div>
-          )}
         </div>
         <hr className="ss-divider" />
 
